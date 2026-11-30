@@ -1,0 +1,67 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+build/
+out/
+*.tsbuildinfo
+
+# Nx
+.nx/cache/
+.nx/workspace-data/
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Agent files that stay on this machine
+CLAUDE.local.md
+.claude/settings.local.json
+.claude/worktrees/
+
+# Local runtime data
+storage/
+uploads/
+tmp/
+*.sqlite
+*.sqlite-journal
+
+# Tests and coverage
+coverage/
+.nyc_output/
+test-results/
+playwright-report/
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+bun-debug.log*
+
+# Caches
+.cache/
+.eslintcache
+.turbo/
+.vite/
+
+# Editors
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+*.swp
+*.swo
+
+# Operating system
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Lockfiles from other package managers (this repo uses bun.lock)
+package-lock.json
+yarn.lock
+pnpm-lock.yaml
