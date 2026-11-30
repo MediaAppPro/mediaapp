@@ -27,14 +27,14 @@ Security problems are the exception: do not open a public issue. See
 All work lives on the public GitHub project board of the `MediaAppPro`
 organization. The board is the source of truth.
 
-| Column | Meaning |
-|---|---|
-| `Backlog` | Accepted idea, not yet researched |
-| `Research` | Someone is writing the research section |
-| `Ready` | Researched and specified; open to be picked up |
-| `In progress` | Assigned and being built |
-| `In review` | Pull request open |
-| `Done` | Merged |
+| Column        | Meaning                                        |
+| ------------- | ---------------------------------------------- |
+| `Backlog`     | Accepted idea, not yet researched              |
+| `Research`    | Someone is writing the research section        |
+| `Ready`       | Researched and specified; open to be picked up |
+| `In progress` | Assigned and being built                       |
+| `In review`   | Pull request open                              |
+| `Done`        | Merged                                         |
 
 Before you start, comment on the issue so it can be assigned to you. This
 avoids two people building the same thing.

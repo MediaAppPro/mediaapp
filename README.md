@@ -16,15 +16,15 @@ place to plan, produce, review, archive, sell and publish their work.
 It is built as independent modules. You enable only the ones you need, and a
 team that only wants an archive never has to adopt project management to get it.
 
-| Module | What it does | Status |
-|---|---|---|
-| Projects | Media project management: tasks, assignments, deadlines | Planned, first |
-| Work monitoring | Follow work in progress and review each team's output | Planned, first |
-| Review | Timecoded review and approval of media | Planned, next |
-| Archive & MAM | Store, describe, search and retrieve media assets | Planned, next |
-| Production pipeline | Manage a production line from idea to delivery | Planned |
-| Orders & sales | Order intake and sales for media agencies | Planned |
-| Social publishing | Schedule and publish programs to social networks | Planned |
+| Module              | What it does                                            | Status         |
+| ------------------- | ------------------------------------------------------- | -------------- |
+| Projects            | Media project management: tasks, assignments, deadlines | Planned, first |
+| Work monitoring     | Follow work in progress and review each team's output   | Planned, first |
+| Review              | Timecoded review and approval of media                  | Planned, next  |
+| Archive & MAM       | Store, describe, search and retrieve media assets       | Planned, next  |
+| Production pipeline | Manage a production line from idea to delivery          | Planned        |
+| Orders & sales      | Order intake and sales for media agencies               | Planned        |
+| Social publishing   | Schedule and publish programs to social networks        | Planned        |
 
 Disabling a module never breaks another one. The only exception is an active
 workflow that uses the module: change the workflow first, then disable it.
@@ -52,18 +52,18 @@ Every module runs on the same core:
 
 ## Stack
 
-| Layer | Choice |
-|---|---|
-| Language | TypeScript |
-| Runtime | Bun, with Node.js as a supported fallback |
-| HTTP framework | Fastify |
-| Database | PostgreSQL |
-| Cache, sessions, pub/sub | Valkey (Redis also supported) |
-| Job queue | BullMQ |
-| Authentication | Better Auth |
-| Search | PostgreSQL full-text, optional OpenSearch |
-| Frontend | React |
-| Monorepo | Bun workspaces and Nx |
+| Layer                    | Choice                                    |
+| ------------------------ | ----------------------------------------- |
+| Language                 | TypeScript                                |
+| Runtime                  | Bun, with Node.js as a supported fallback |
+| HTTP framework           | Fastify                                   |
+| Database                 | PostgreSQL                                |
+| Cache, sessions, pub/sub | Valkey (Redis also supported)             |
+| Job queue                | BullMQ                                    |
+| Authentication           | Better Auth                               |
+| Search                   | PostgreSQL full-text, optional OpenSearch |
+| Frontend                 | React                                     |
+| Monorepo                 | Bun workspaces and Nx                     |
 
 ## Getting started
 

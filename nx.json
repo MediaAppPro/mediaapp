@@ -1,0 +1,7 @@
+{
+  "$schema": "./node_modules/nx/schemas/nx-schema.json",
+  "targetDefaults": {
+    "typecheck": { "cache": true },
+    "build": { "cache": true, "dependsOn": ["^build"] }
+  }
+}

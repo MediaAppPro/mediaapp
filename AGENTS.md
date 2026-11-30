@@ -14,21 +14,21 @@ keeps the rules below; do not build for hypothetical future needs.
 
 ## Stack
 
-| Part | Choice | Version rule |
-|---|---|---|
-| Language | TypeScript, strict mode, ESM only | latest stable |
-| Runtime | Bun; Node.js must keep working | Bun 1.4.x, minor pinned; Node.js 24 and 26 |
-| HTTP | Fastify | 5.12.2 or newer; never Fastify 4 |
-| Database | PostgreSQL with the `pg` driver and Drizzle | |
-| Cache, sessions, pub/sub | Valkey (Redis also supported) through `ioredis` | Valkey 9.x |
-| Jobs | BullMQ with the `ioredis` adapter | 6.x |
-| Auth and SSO | Better Auth with `@better-auth/sso` | 1.7.16 or newer |
-| Search | PostgreSQL full-text; optional OpenSearch behind an interface | |
-| Frontend | React, built with Vite | |
-| Docs site | Fumadocs; English root locale, Arabic (`rtl`) second | |
-| Tests | `bun test` on Bun, Vitest on Node.js, one shared suite | |
-| Lint and format | ESLint with typescript-eslint and the Nx module-boundary rule; Prettier | |
-| Monorepo | Bun workspaces (isolated installs, catalogs) and Nx | |
+| Part                     | Choice                                                                  | Version rule                                         |
+| ------------------------ | ----------------------------------------------------------------------- | ---------------------------------------------------- |
+| Language                 | TypeScript, strict mode, ESM only                                       | latest version supported by typescript-eslint and Nx |
+| Runtime                  | Bun; Node.js must keep working                                          | Bun 1.4.x, minor pinned; Node.js 24 and 26           |
+| HTTP                     | Fastify                                                                 | 5.12.2 or newer; never Fastify 4                     |
+| Database                 | PostgreSQL with the `pg` driver and Drizzle                             |                                                      |
+| Cache, sessions, pub/sub | Valkey (Redis also supported) through `ioredis`                         | Valkey 9.x                                           |
+| Jobs                     | BullMQ with the `ioredis` adapter                                       | 6.x                                                  |
+| Auth and SSO             | Better Auth with `@better-auth/sso`                                     | 1.7.16 or newer                                      |
+| Search                   | PostgreSQL full-text; optional OpenSearch behind an interface           |                                                      |
+| Frontend                 | React, built with Vite                                                  |                                                      |
+| Docs site                | Fumadocs; English root locale, Arabic (`rtl`) second                    |                                                      |
+| Tests                    | `bun test` on Bun, Vitest on Node.js, one shared suite                  |                                                      |
+| Lint and format          | ESLint with typescript-eslint and the Nx module-boundary rule; Prettier |                                                      |
+| Monorepo                 | Bun workspaces (isolated installs, catalogs) and Nx                     |                                                      |
 
 Container images are Linux only.
 
@@ -50,13 +50,17 @@ Update this section as scaffolding lands.
 ```sh
 bun install          # install everything
 bun run dev          # api and web in watch mode
+bunx nx dev @mediaapp/docs   # docs site on port 3001
 bun run check        # typecheck, lint, module-boundary lint, format check
 bun run format       # format with Prettier
 bun test             # tests on Bun
 bun run test:node    # the same tests on Node.js with Vitest
 ```
 
-Run `bun run check`, `bun test` and `bun run test:node` before every commit.
+`bun run check` is the gate: it refreshes the Nx project graph before linting,
+so it catches every module-boundary violation. Run `bun run check`, `bun test`
+and `bun run test:node` before every commit. `bun run lint` alone also
+refreshes the graph, but it does not typecheck or check formatting.
 
 ## Test rules
 

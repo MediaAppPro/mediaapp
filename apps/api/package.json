@@ -1,0 +1,23 @@
+{
+  "name": "@mediaapp/api",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bun --watch src/server.ts",
+    "dev:node": "node --watch src/server.ts",
+    "start": "bun src/server.ts",
+    "start:node": "node src/server.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@mediaapp/core": "workspace:*",
+    "@mediaapp/shared": "workspace:*",
+    "fastify": "catalog:"
+  },
+  "nx": {
+    "tags": [
+      "type:app"
+    ]
+  }
+}
