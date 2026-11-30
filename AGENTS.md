@@ -50,6 +50,7 @@ Update this section as scaffolding lands.
 ```sh
 bun install          # install everything
 bun run dev          # api and web in watch mode
+bunx nx dev @mediaapp/docs   # docs site on port 3001
 bun run check        # typecheck, lint, module-boundary lint, format check
 bun run format       # format with Prettier
 bun test             # tests on Bun

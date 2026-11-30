@@ -45,6 +45,10 @@ export default tseslint.config(
               sourceTag: "type:shared",
               onlyDependOnLibsWithTags: ["type:shared"],
             },
+            {
+              sourceTag: "type:docs",
+              onlyDependOnLibsWithTags: ["type:shared"],
+            },
           ],
         },
       ],

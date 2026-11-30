@@ -11,6 +11,11 @@ out/
 .nx/cache/
 .nx/workspace-data/
 
+# Next.js and Fumadocs generated files
+.next/
+.source/
+next-env.d.ts
+
 # Environment and secrets
 .env
 .env.*

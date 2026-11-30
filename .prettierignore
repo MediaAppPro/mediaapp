@@ -6,3 +6,4 @@ CLA.md
 .source/
 dist/
 coverage/
+next-env.d.ts
