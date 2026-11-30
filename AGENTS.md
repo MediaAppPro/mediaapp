@@ -24,7 +24,10 @@ keeps the rules below; do not build for hypothetical future needs.
 | Jobs | BullMQ with the `ioredis` adapter | 6.x |
 | Auth and SSO | Better Auth with `@better-auth/sso` | 1.7.16 or newer |
 | Search | PostgreSQL full-text; optional OpenSearch behind an interface | |
-| Frontend | React | |
+| Frontend | React, built with Vite | |
+| Docs site | Fumadocs; English root locale, Arabic (`rtl`) second | |
+| Tests | `bun test` on Bun, Vitest on Node.js, one shared suite | |
+| Lint and format | ESLint with typescript-eslint and the Nx module-boundary rule; Prettier | |
 | Monorepo | Bun workspaces (isolated installs, catalogs) and Nx | |
 
 Container images are Linux only.
@@ -33,8 +36,8 @@ Container images are Linux only.
 
 ```
 apps/api        Fastify server; composes core and modules
-apps/web        React app
-apps/docs       Documentation
+apps/web        React app (Vite)
+apps/docs       Documentation (Fumadocs)
 packages/core   Auth, organizations, permissions, workflows, settings
 packages/modules/<name>   One package per module
 packages/shared Schemas, types, error codes used by api and web
@@ -47,12 +50,33 @@ Update this section as scaffolding lands.
 ```sh
 bun install          # install everything
 bun run dev          # api and web in watch mode
-bun run check        # typecheck, lint, module-boundary lint
-bun test             # unit tests
-bun run test:node    # same tests on Node.js
+bun run check        # typecheck, lint, module-boundary lint, format check
+bun run format       # format with Prettier
+bun test             # tests on Bun
+bun run test:node    # the same tests on Node.js with Vitest
 ```
 
-Run `bun run check` and `bun test` before every commit.
+Run `bun run check`, `bun test` and `bun run test:node` before every commit.
+
+## Test rules
+
+- One set of test files runs on two runners: `bun test` on Bun and Vitest
+  on Node.js. Never split the suite per runner.
+- Write tests against the shared Jest-style API only: `describe`, `it`,
+  `expect`, `beforeEach`, `afterEach`, `beforeAll`, `afterAll`, `vi.fn`,
+  `vi.spyOn`. Use them as globals.
+- Test files never import from `bun:test` or `vitest`.
+- No module mocking (`vi.mock`, `mock.module`). Pass dependencies in and
+  replace them in tests (dependency injection).
+- If a test cannot run on both runners, stop and raise it with the owner
+  instead of working around it.
+
+## Lint and format rules
+
+- ESLint with typescript-eslint handles code rules; Prettier handles
+  formatting. Do not add formatting rules to ESLint.
+- The Nx module-boundary rule (`@nx/enforce-module-boundaries`) enforces the
+  architecture rules below. Do not disable it, inline or in config.
 
 ## Architecture rules
 
@@ -122,7 +146,8 @@ Run `bun run check` and `bun test` before every commit.
 - Request and response schemas live in `packages/shared` and are the single
   source for validation, TypeScript types and OpenAPI.
 - English and Arabic are both first-class. Every user-facing string ships in
-  both. Use CSS logical properties (`margin-inline-start`, not `margin-left`).
+  both, and so does every docs page in `apps/docs`. Use CSS logical
+  properties (`margin-inline-start`, not `margin-left`).
 
 ## Frontend rules
 

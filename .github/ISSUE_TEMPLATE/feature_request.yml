@@ -1,0 +1,32 @@
+name: Feature request
+description: Suggest a new feature or an improvement.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What are you trying to do, and what gets in the way today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: How you would like it to work.
+    validations:
+      required: true
+  - type: input
+    id: module
+    attributes:
+      label: Module or area
+      placeholder: projects, review, archive, core, ...
+  - type: textarea
+    id: research
+    attributes:
+      label: Research
+      description: |
+        Filled in before the issue moves to Ready. You can leave it empty.
+        1. How do established products solve this problem?
+        2. What do we adopt from them?
+        3. What do we leave out, and why?
