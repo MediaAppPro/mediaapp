@@ -1,6 +1,9 @@
 /**
  * Every module declares what it provides, what it requires, its permissions,
  * its routes and its migrations.
+ *
+ * Placeholder: this shape stands in until the module contract is designed.
+ * Expect it to change.
  */
 export interface ModuleManifest {
   name: string;

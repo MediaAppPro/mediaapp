@@ -57,7 +57,10 @@ bun test             # tests on Bun
 bun run test:node    # the same tests on Node.js with Vitest
 ```
 
-Run `bun run check`, `bun test` and `bun run test:node` before every commit.
+`bun run check` is the gate: it refreshes the Nx project graph before linting,
+so it catches every module-boundary violation. Run `bun run check`, `bun test`
+and `bun run test:node` before every commit. `bun run lint` alone also
+refreshes the graph, but it does not typecheck or check formatting.
 
 ## Test rules
 
