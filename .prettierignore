@@ -1,0 +1,8 @@
+bun.lock
+LICENSE.md
+CLA.md
+.nx/
+.next/
+.source/
+dist/
+coverage/
