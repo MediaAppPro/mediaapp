@@ -26,12 +26,16 @@ export default tseslint.config(
           allow: [],
           depConstraints: [
             {
-              sourceTag: "type:app",
+              sourceTag: "type:api",
               onlyDependOnLibsWithTags: [
                 "type:core",
                 "type:shared",
                 "type:module",
               ],
+            },
+            {
+              sourceTag: "type:web",
+              onlyDependOnLibsWithTags: ["type:shared"],
             },
             {
               sourceTag: "type:module",

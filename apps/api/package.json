@@ -17,7 +17,7 @@
   },
   "nx": {
     "tags": [
-      "type:app"
+      "type:api"
     ]
   }
 }
