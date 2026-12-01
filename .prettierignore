@@ -7,3 +7,4 @@ CLA.md
 dist/
 coverage/
 next-env.d.ts
+**/migrations/meta/

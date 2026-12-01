@@ -59,8 +59,12 @@ git clone https://github.com/MediaAppPro/mediaapp.git
 cd mediaapp
 bun install
 docker compose up -d      # PostgreSQL and Valkey
+cp .env.example .env      # then set ENCRYPTION_KEY (openssl rand -base64 32)
 bun run dev               # api and web in watch mode
 ```
+
+The tests use the database and the cache, so keep `docker compose up -d`
+running while you test.
 
 Use `bun` for installing packages. Do not commit lockfiles from npm, Yarn or
 pnpm.
