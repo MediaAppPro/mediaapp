@@ -46,7 +46,7 @@
     "check": "nx run-many -t typecheck && eslint . && prettier --check .",
     "format": "prettier --write .",
     "lint": "nx show projects && eslint .",
-    "test:node": "vitest run"
+    "test:node": "node node_modules/vitest/vitest.mjs run"
   },
   "devDependencies": {
     "@eslint/js": "catalog:",
