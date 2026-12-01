@@ -98,6 +98,8 @@ refreshes the graph, but it does not typecheck or check formatting.
    from another module, it asks for the interface and handles its absence.
    The only block on disabling is an active workflow that uses the module.
 6. **Core does not know module names.** No `if (module === "mam")` in core.
+7. **The web app imports only `shared`.** How module UI reaches the web app
+   will be decided in the module contract.
 
 ## Data rules
 

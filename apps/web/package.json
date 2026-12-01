@@ -21,7 +21,7 @@
   },
   "nx": {
     "tags": [
-      "type:app"
+      "type:web"
     ]
   }
 }
