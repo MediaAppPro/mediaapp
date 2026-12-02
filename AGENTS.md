@@ -49,12 +49,15 @@ Update this section as scaffolding lands.
 
 ```sh
 bun install          # install everything
+docker compose up -d # PostgreSQL and Valkey; copy .env.example to .env first
 bun run dev          # api and web in watch mode
 bunx nx dev @mediaapp/docs   # docs site on port 3001
 bun run check        # typecheck, lint, module-boundary lint, format check
 bun run format       # format with Prettier
 bun test             # tests on Bun
 bun run test:node    # the same tests on Node.js with Vitest
+bun run --filter @mediaapp/core db:generate   # generate core migrations
+bun run --filter @mediaapp/core db:migrate    # apply core migrations
 ```
 
 `bun run check` is the gate: it refreshes the Nx project graph before linting,
