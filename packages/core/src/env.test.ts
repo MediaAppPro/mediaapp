@@ -30,4 +30,39 @@ describe("loadEnv", () => {
       "ENCRYPTION_KEY",
     );
   });
+
+  describe("PUBLIC_URL", () => {
+    it("is required in production", () => {
+      expect(() => loadEnv({ ...valid, NODE_ENV: "production" })).toThrow(
+        "PUBLIC_URL",
+      );
+      const env = loadEnv({
+        ...valid,
+        NODE_ENV: "production",
+        PUBLIC_URL: "https://media.example.com",
+      });
+      expect(env.publicUrl).toBe("https://media.example.com");
+    });
+
+    it("is optional outside production", () => {
+      expect(loadEnv(valid).publicUrl).toBeUndefined();
+      expect(
+        loadEnv({ ...valid, PUBLIC_URL: "http://localhost:3000/" }).publicUrl,
+      ).toBe("http://localhost:3000");
+    });
+
+    it("must be an http or https origin with no path", () => {
+      for (const value of [
+        "media.example.com",
+        "ftp://media.example.com",
+        "https://media.example.com/api",
+        "https://media.example.com/?a=1",
+        "https://user:pass@media.example.com",
+      ]) {
+        expect(() =>
+          loadEnv({ ...valid, NODE_ENV: "production", PUBLIC_URL: value }),
+        ).toThrow("PUBLIC_URL");
+      }
+    });
+  });
 });

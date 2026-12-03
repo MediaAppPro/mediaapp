@@ -1,4 +1,9 @@
 {
   "title": "Docs",
-  "pages": ["index", "module-contract"]
+  "pages": [
+    "index",
+    "configuration",
+    "accounts-and-organizations",
+    "module-contract"
+  ]
 }

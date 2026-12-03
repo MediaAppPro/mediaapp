@@ -68,6 +68,8 @@ bun run --filter @mediaapp/core db:generate   # generate core migrations
 bun run --filter @mediaapp/core db:migrate    # apply core migrations
 ```
 
+The API also applies core migrations when it starts.
+
 `bun run check` is the gate: it refreshes the Nx project graph before linting,
 so it catches every module-boundary violation. Run `bun run check`, `bun test`
 and `bun run test:node` before every commit. `bun run lint` alone also
@@ -140,7 +142,10 @@ refreshes the graph, but it does not typecheck or check formatting.
 ## Data rules
 
 - Every table that holds organization data has an `org_id` column and a
-  PostgreSQL Row-Level Security policy. No exceptions, including join tables.
+  PostgreSQL Row-Level Security policy, including join tables.
+- The one exception: Better Auth's tables in the `auth` schema hold
+  identities, which exist across organizations. They have no `org_id` and no
+  Row-Level Security, and only core reads or writes them.
 - Each module owns one PostgreSQL schema named after its `id`. Its
   migrations live in its server package and touch only that schema.
   Migrations run for every installed module, enabled or not.
@@ -192,6 +197,8 @@ refreshes the graph, but it does not typecheck or check formatting.
   providers) is configured in the admin panel and stored in the database.
 - Secrets stored in the database are encrypted with the key from the
   environment. Never log them and never return them to the frontend.
+- The one secret ever logged is the first-run setup token, printed at startup
+  only while no organization exists.
 - Never add a setting to `.env.example` without being asked.
 
 ## API and i18n rules
