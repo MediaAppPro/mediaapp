@@ -46,6 +46,41 @@ proxy_set_header X-Forwarded-For $remote_addr;
 
 Caddy's `reverse_proxy` sets it on its own.
 
+### With Docker
+
+When the proxy runs in a container, Docker gives it an address when it
+starts, and the address can change on the next start. Trust the Docker
+network's range instead of one address. Give the network a fixed range in
+`compose.yaml` so the setting stays correct:
+
+```yaml
+services:
+  proxy:
+    image: caddy:2
+    ports:
+      - "443:443"
+    networks: [edge]
+  api:
+    environment:
+      TRUSTED_PROXIES: 172.30.0.0/24
+    networks: [edge]
+    # No "ports:" here: only the proxy can reach the API.
+
+networks:
+  edge:
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+```
+
+To see the range of an existing network, run
+`docker network inspect <network> --format '{{range .IPAM.Config}}{{.Subnet}}{{end}}'`.
+
+Do not publish the API's port while you trust the network's range. Docker
+forwards a published port from the network's gateway address, which is inside
+the range, so any client connecting to that port would be trusted and could
+set its own `X-Forwarded-For`.
+
 - The header is believed only on requests that come from a listed address.
 - By default no proxy is trusted, and `X-Forwarded-For` is ignored. Do not
   list a proxy you do not run: anyone who can reach the API from that
