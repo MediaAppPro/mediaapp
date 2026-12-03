@@ -86,6 +86,10 @@
       "name": "@mediaapp/shared",
       "version": "0.0.0",
     },
+    "packages/ui": {
+      "name": "@mediaapp/ui",
+      "version": "0.0.0",
+    },
   },
   "catalog": {
     "@eslint/js": "^10.0.1",
@@ -539,6 +543,8 @@
     "@mediaapp/docs": ["@mediaapp/docs@workspace:apps/docs"],
 
     "@mediaapp/shared": ["@mediaapp/shared@workspace:packages/shared"],
+
+    "@mediaapp/ui": ["@mediaapp/ui@workspace:packages/ui"],
 
     "@mediaapp/web": ["@mediaapp/web@workspace:apps/web"],
 
