@@ -5,7 +5,6 @@ import {
   CoreError,
   type Database,
   type InvitationSender,
-  ROLES,
   type Role,
   acceptInvitation,
   createFirstOrganization,
@@ -21,6 +20,8 @@ import {
   removeMember,
   setActiveOrganization,
 } from "@mediaapp/core";
+import type { ZodTypeProvider } from "@fastify/type-provider-zod";
+import { accountRoutes } from "@mediaapp/shared";
 import { fromNodeHeaders } from "better-auth/node";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 
@@ -57,23 +58,6 @@ const REVOKING_ROUTES = new Set([
   "/api/auth/reset-password",
   "/api/auth/delete-user",
 ]);
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-function text(body: unknown, field: string): string {
-  const value = (body as Record<string, unknown> | null | undefined)?.[field];
-  if (typeof value !== "string") {
-    throw new CoreError("error.request.invalid", 400, { field });
-  }
-  return value;
-}
-
-function uuid(value: string, field: string): string {
-  if (!UUID.test(value)) {
-    throw new CoreError("error.request.invalid", 400, { field });
-  }
-  return value.toLowerCase();
-}
 
 /**
  * Refuses a state-changing request from an origin that is not trusted, the
@@ -117,9 +101,13 @@ export function registerAuth(
 ): void {
   const { db, auth, multiTenant } = services;
 
-  /** Guards core's state-changing routes; see `checkOrigin`. */
+  /**
+   * Guards core's state-changing routes; see `checkOrigin`. It runs before
+   * validation, so a request from an untrusted origin learns nothing about
+   * what the route accepts.
+   */
   const trustedOrigin = {
-    preHandler: (request: FastifyRequest) => checkOrigin(auth, request),
+    preValidation: (request: FastifyRequest) => checkOrigin(auth, request),
   };
 
   const getSession = (request: FastifyRequest) =>
@@ -193,72 +181,85 @@ export function registerAuth(
     },
   });
 
-  app.get("/api/setup", async () => ({ open: await isSetupOpen(db) }));
+  const routes = app.withTypeProvider<ZodTypeProvider>();
+  const s = accountRoutes;
 
-  app.post("/api/setup", trustedOrigin, async (request, reply) => {
-    const { body } = request;
-    const token = text(body, "token");
-    const email = text(body, "email");
-    const password = text(body, "password");
-    const organization = (body as { organization?: unknown }).organization;
-    const orgInput = {
-      name: text(organization, "name"),
-      slug: text(organization, "slug"),
-    };
-
-    if (!(await isSetupOpen(db))) {
-      throw new CoreError("error.setup.completed", 409);
-    }
-    if (!(await isSetupToken(db, token))) {
-      throw new CoreError("error.setup.token_invalid", 403);
-    }
-    const userId = await createVerifiedAccount(auth, {
-      email,
-      name: text(body, "name"),
-      password,
-    });
-    let orgId: string;
-    try {
-      orgId = await createFirstOrganization(db, token, userId, orgInput);
-    } catch (error) {
-      await deleteAccount(auth, userId);
-      throw error;
-    }
-    await signIn(request, reply, email, password, orgId);
-    return reply.status(201).send({ orgId, userId });
+  routes.route({
+    ...s.setupStatus,
+    handler: async () => ({ open: await isSetupOpen(db) }),
   });
 
-  app.get("/api/organizations", async (request) => {
-    const session = await requireSession(request);
-    return listOrganizations(db, session.user.id);
+  routes.route({
+    ...s.setup,
+    ...trustedOrigin,
+    async handler(request, reply) {
+      const { token, email, name, password, organization } = request.body;
+      if (!(await isSetupOpen(db))) {
+        throw new CoreError("error.setup.completed", 409);
+      }
+      if (!(await isSetupToken(db, token))) {
+        throw new CoreError("error.setup.token_invalid", 403);
+      }
+      const userId = await createVerifiedAccount(auth, {
+        email,
+        name,
+        password,
+      });
+      let orgId: string;
+      try {
+        orgId = await createFirstOrganization(db, token, userId, organization);
+      } catch (error) {
+        await deleteAccount(auth, userId);
+        throw error;
+      }
+      await signIn(request, reply, email, password, orgId);
+      return reply.status(201).send({ orgId, userId });
+    },
   });
 
-  app.post("/api/organizations", trustedOrigin, async (request, reply) => {
-    const session = await requireSession(request);
-    const orgId = await createOrganization(db, multiTenant, session.user.id, {
-      name: text(request.body, "name"),
-      slug: text(request.body, "slug"),
-    });
-    return reply.status(201).send({ orgId });
-  });
-
-  app.post(
-    "/api/session/organization",
-    trustedOrigin,
-    async (request, reply) => {
+  routes.route({
+    ...s.listOrganizations,
+    async handler(request) {
       const session = await requireSession(request);
-      const orgId = uuid(text(request.body, "orgId"), "orgId");
+      return listOrganizations(db, session.user.id);
+    },
+  });
+
+  routes.route({
+    ...s.createOrganization,
+    ...trustedOrigin,
+    async handler(request, reply) {
+      const session = await requireSession(request);
+      const orgId = await createOrganization(
+        db,
+        multiTenant,
+        session.user.id,
+        request.body,
+      );
+      return reply.status(201).send({ orgId });
+    },
+  });
+
+  routes.route({
+    ...s.selectOrganization,
+    ...trustedOrigin,
+    async handler(request, reply) {
+      const session = await requireSession(request);
+      const { orgId } = request.body;
       if (!(await findRole(services, orgId, session.user.id))) {
         throw new CoreError("error.organization.not_member", 403);
       }
       await setActiveOrganization(auth, session.session.token, orgId);
       return reply.status(204).send();
     },
-  );
+  });
 
-  app.get("/api/organizations/current", async (request) => {
-    const { orgId, role } = await requireOrganization(request);
-    return { orgId, role };
+  routes.route({
+    ...s.currentOrganization,
+    async handler(request) {
+      const { orgId, role } = await requireOrganization(request);
+      return { orgId, role };
+    },
   });
 
   const requireAdmin = async (request: FastifyRequest) => {
@@ -269,101 +270,105 @@ export function registerAuth(
     return context;
   };
 
-  app.post(
-    "/api/organizations/current/invitations",
-    trustedOrigin,
-    async (request, reply) => {
+  routes.route({
+    ...s.createInvitation,
+    ...trustedOrigin,
+    async handler(request, reply) {
       const { orgId, role, session } = await requireAdmin(request);
-      const invitedRole = text(request.body, "role") as Role;
-      if (!ROLES.includes(invitedRole)) {
-        throw new CoreError("error.invitation.role_invalid", 400);
-      }
-      if (invitedRole === "owner" && role !== "owner") {
+      if (request.body.role === "owner" && role !== "owner") {
         throw new CoreError("error.permission.denied", 403);
       }
       const created = await createInvitation(
         db,
         {
           orgId,
-          email: text(request.body, "email"),
-          role: invitedRole,
+          email: request.body.email,
+          role: request.body.role,
           invitedBy: session.user.id,
         },
         services.sendInvitation,
       );
       return reply.status(201).send(created);
     },
-  );
+  });
 
   // Anyone may leave; an admin may remove only members; an owner may remove
   // anyone. Core checks both roles in the removing transaction.
-  app.delete<{ Params: { userId: string } }>(
-    "/api/organizations/current/members/:userId",
-    trustedOrigin,
-    async (request, reply) => {
+  routes.route({
+    ...s.removeMember,
+    ...trustedOrigin,
+    async handler(request, reply) {
       const { orgId, session } = await requireOrganization(request);
       await removeMember(
         services,
         orgId,
         session.user.id,
-        uuid(request.params.userId, "userId"),
+        request.params.userId,
       );
       return reply.status(204).send();
     },
-  );
+  });
 
-  app.get<{ Querystring: { org?: string; token?: string } }>(
-    "/api/invitations/preview",
-    async (request) =>
-      previewInvitation(
-        db,
-        text(request.query, "org"),
-        text(request.query, "token"),
-      ),
-  );
+  routes.route({
+    ...s.previewInvitation,
+    handler: (request) =>
+      previewInvitation(db, request.query.org, request.query.token),
+  });
 
-  app.post("/api/invitations/accept", trustedOrigin, async (request, reply) => {
-    const orgId = text(request.body, "org");
-    const token = text(request.body, "token");
-    const session = await getSession(request);
+  routes.route({
+    ...s.acceptInvitation,
+    ...trustedOrigin,
+    async handler(request, reply) {
+      const { org: orgId, token } = request.body;
+      const session = await getSession(request);
 
-    if (session) {
-      const role = await acceptInvitation(db, orgId, token, session.user);
-      await setActiveOrganization(auth, session.session.token, orgId);
-      return { orgId, role };
-    }
-
-    // No account yet: create one with the invited email, already verified.
-    const { email } = await previewInvitation(db, orgId, token);
-    const password = text(request.body, "password");
-    let userId: string;
-    try {
-      userId = await createVerifiedAccount(auth, {
-        email,
-        name: text(request.body, "name"),
-        password,
-      });
-    } catch (error) {
-      if (
-        error instanceof CoreError &&
-        error.code === "error.account.email_taken"
-      ) {
-        throw new CoreError("error.invitation.sign_in_required", 409);
+      if (session) {
+        const role = await acceptInvitation(db, orgId, token, session.user);
+        await setActiveOrganization(auth, session.session.token, orgId);
+        return reply.status(200).send({ orgId, role });
       }
-      throw error;
-    }
-    let role: Role;
-    try {
-      role = await acceptInvitation(db, orgId, token, {
-        id: userId,
-        email,
-        emailVerified: true,
-      });
-    } catch (error) {
-      await deleteAccount(auth, userId);
-      throw error;
-    }
-    await signIn(request, reply, email, password, orgId);
-    return reply.status(201).send({ orgId, role });
+
+      // No account yet: create one with the invited email, already verified.
+      const { name, password } = request.body;
+      const missing = [
+        ...(name === undefined ? ["name"] : []),
+        ...(password === undefined ? ["password"] : []),
+      ];
+      if (name === undefined || password === undefined) {
+        throw new CoreError("error.request.invalid", 400, {
+          issues: missing.map((field) => ({
+            in: "body",
+            field,
+            code: "missing",
+          })),
+        });
+      }
+      const { email } = await previewInvitation(db, orgId, token);
+      let userId: string;
+      try {
+        userId = await createVerifiedAccount(auth, { email, name, password });
+      } catch (error) {
+        if (
+          error instanceof CoreError &&
+          error.code === "error.account.email_taken"
+        ) {
+          throw new CoreError("error.invitation.sign_in_required", 409);
+        }
+        throw error;
+      }
+      let role: Role;
+      try {
+        role = await acceptInvitation(db, orgId, token, {
+          id: userId,
+          email,
+          emailVerified: true,
+        });
+      } catch (error) {
+        await deleteAccount(auth, userId);
+        throw error;
+      }
+      await signIn(request, reply, email, password, orgId);
+      return reply.status(201).send({ orgId, role });
+    },
   });
 }

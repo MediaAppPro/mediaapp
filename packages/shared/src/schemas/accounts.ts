@@ -1,0 +1,133 @@
+// Request and response schemas for setup, organizations, the session's
+// organization, members and invitations.
+import * as z from "zod";
+import {
+  displayName,
+  email,
+  id,
+  password,
+  role,
+  secret,
+  slug,
+} from "./common.ts";
+import { defineRoutes } from "./routes.ts";
+
+const organizationInput = z.strictObject({ name: displayName, slug });
+
+const invitationLink = z.strictObject({ org: id, token: secret });
+
+export const accountRoutes = defineRoutes({
+  setupStatus: {
+    method: "GET",
+    url: "/api/setup",
+    schema: {
+      response: { 200: z.object({ open: z.boolean() }) },
+    },
+  },
+
+  setup: {
+    method: "POST",
+    url: "/api/setup",
+    schema: {
+      body: z.strictObject({
+        token: secret,
+        email,
+        name: displayName,
+        password,
+        organization: organizationInput,
+      }),
+      response: { 201: z.object({ orgId: id, userId: id }) },
+    },
+  },
+
+  listOrganizations: {
+    method: "GET",
+    url: "/api/organizations",
+    schema: {
+      response: {
+        200: z.array(
+          z.object({ orgId: id, slug: z.string(), name: z.string(), role }),
+        ),
+      },
+    },
+  },
+
+  createOrganization: {
+    method: "POST",
+    url: "/api/organizations",
+    schema: {
+      body: organizationInput,
+      response: { 201: z.object({ orgId: id }) },
+    },
+  },
+
+  selectOrganization: {
+    method: "POST",
+    url: "/api/session/organization",
+    schema: {
+      body: z.strictObject({ orgId: id }),
+      response: { 204: z.undefined() },
+    },
+  },
+
+  currentOrganization: {
+    method: "GET",
+    url: "/api/organizations/current",
+    schema: {
+      response: { 200: z.object({ orgId: id, role }) },
+    },
+  },
+
+  createInvitation: {
+    method: "POST",
+    url: "/api/organizations/current/invitations",
+    schema: {
+      body: z.strictObject({ email, role }),
+      response: {
+        // The link is present only when no email sender is configured.
+        201: z.object({ id, link: z.string().optional() }),
+      },
+    },
+  },
+
+  removeMember: {
+    method: "DELETE",
+    url: "/api/organizations/current/members/:userId",
+    schema: {
+      params: z.strictObject({ userId: id }),
+      response: { 204: z.undefined() },
+    },
+  },
+
+  previewInvitation: {
+    method: "GET",
+    url: "/api/invitations/preview",
+    schema: {
+      querystring: invitationLink,
+      response: {
+        200: z.object({
+          email: z.string(),
+          role,
+          organizationName: z.string(),
+        }),
+      },
+    },
+  },
+
+  acceptInvitation: {
+    method: "POST",
+    url: "/api/invitations/accept",
+    schema: {
+      // Name and password are needed only to create an account, when the
+      // request has no session; the route checks that.
+      body: invitationLink.extend({
+        name: displayName.optional(),
+        password: password.optional(),
+      }),
+      response: {
+        200: z.object({ orgId: id, role }),
+        201: z.object({ orgId: id, role }),
+      },
+    },
+  },
+});

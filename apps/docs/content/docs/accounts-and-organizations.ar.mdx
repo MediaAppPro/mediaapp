@@ -109,3 +109,35 @@ Valkey غير متاح؛ وعندها تعدّ كل نسخة من الواجهة
 
 يُرجَع كل خطأ رمزًا مع معاملاته، مثل
 `{ "code": "error.setup.token_invalid", "params": {} }`.
+
+### الطلبات غير الصالحة
+
+الطلب الذي لا يطابق جسمُه أو استعلامُه أو معاملاتُ مساره ما يقبله المسار يُرفض
+بالحالة 400 وبالرمز `error.request.invalid`. ويسرد معاملُه `issues` كل قيمة
+مرفوضة:
+
+```json
+{
+  "code": "error.request.invalid",
+  "params": {
+    "issues": [
+      {
+        "in": "body",
+        "field": "organization.slug",
+        "code": "invalid_format",
+        "format": "pattern"
+      },
+      { "in": "body", "field": "name", "code": "too_long", "maximum": 200 },
+      { "in": "body", "field": "nickname", "code": "unknown_field" }
+    ]
+  }
+}
+```
+
+- `in` هو `body` أو `query` أو `params`؛ و`field` مسار تفصل بين أجزائه نقاط.
+- `code` واحد من `missing` و`invalid_type` و`too_short` و`too_long`
+  و`too_small` و`too_big` و`invalid_format` و`invalid_value` و`unknown_field`.
+- تعطي `minimum` و`maximum` و`format` و`allowed` الحدّ، أو الصيغة المتوقعة، أو
+  القيم المقبولة، عندما تنطبق.
+- الحقول التي لا يعرفها المسار تُرفض ولا تُتجاهل.
+- تُزال المسافات من أطراف عناوين البريد وتُحوَّل إلى أحرف صغيرة قبل فحصها.

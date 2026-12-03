@@ -612,4 +612,100 @@ describe("organizations and invitations", () => {
       expect((await currentOrg(owner)).statusCode).toBe(200);
     });
   });
+
+  describe("request validation", () => {
+    it("refuses an invalid body with our codes", async () => {
+      const response = await request(
+        "POST",
+        "/api/organizations/current/invitations",
+        owner,
+        { email: "not an address", role: "boss", note: "hi" },
+      );
+      expect(response.statusCode).toBe(400);
+      expect(response.json()).toEqual({
+        code: "error.request.invalid",
+        params: {
+          issues: [
+            {
+              in: "body",
+              field: "email",
+              code: "invalid_format",
+              format: "email",
+            },
+            {
+              in: "body",
+              field: "role",
+              code: "invalid_value",
+              allowed: ["owner", "admin", "member"],
+            },
+            { in: "body", field: "note", code: "unknown_field" },
+          ],
+        },
+      });
+    });
+
+    it("reports missing fields and limits", async () => {
+      const response = await request("POST", "/api/organizations", owner, {
+        name: "x".repeat(201),
+      });
+      expect(response.statusCode).toBe(400);
+      expect(response.json().params.issues).toEqual([
+        { in: "body", field: "name", code: "too_long", maximum: 200 },
+        { in: "body", field: "slug", code: "missing" },
+      ]);
+    });
+
+    it("refuses an invalid query", async () => {
+      const response = await request(
+        "GET",
+        `/api/invitations/preview?org=nope&token=${"t".repeat(129)}`,
+      );
+      expect(response.statusCode).toBe(400);
+      expect(response.json().params.issues).toEqual([
+        { in: "query", field: "org", code: "invalid_format", format: "uuid" },
+        { in: "query", field: "token", code: "too_long", maximum: 128 },
+      ]);
+    });
+
+    it("refuses an invalid route parameter", async () => {
+      const response = await request(
+        "DELETE",
+        "/api/organizations/current/members/42",
+        owner,
+      );
+      expect(response.statusCode).toBe(400);
+      expect(response.json().params.issues).toEqual([
+        {
+          in: "params",
+          field: "userId",
+          code: "invalid_format",
+          format: "uuid",
+        },
+      ]);
+    });
+
+    it("needs a name and password to accept as a new account", async () => {
+      const invitation = await invite(owner, "nameless@example.com");
+      const response = await request(
+        "POST",
+        "/api/invitations/accept",
+        undefined,
+        invitation,
+      );
+      expect(response.statusCode).toBe(400);
+      expect(response.json().params.issues).toEqual([
+        { in: "body", field: "name", code: "missing" },
+        { in: "body", field: "password", code: "missing" },
+      ]);
+    });
+
+    it("trims and lower-cases emails before they reach core", async () => {
+      const invitation = await invite(owner, "  Mixed@Example.COM ");
+      const preview = await request(
+        "GET",
+        `/api/invitations/preview?org=${invitation.org}&token=${invitation.token}`,
+      );
+      expect(preview.json().email).toBe("mixed@example.com");
+    });
+  });
 });

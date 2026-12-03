@@ -113,3 +113,36 @@ browser and sends no cookies.
 
 Every error is returned as a code with parameters, for example
 `{ "code": "error.setup.token_invalid", "params": {} }`.
+
+### Invalid requests
+
+A request whose body, query or route parameters do not match the route is
+refused with status 400 and `error.request.invalid`. Its `issues` parameter
+lists each refused value:
+
+```json
+{
+  "code": "error.request.invalid",
+  "params": {
+    "issues": [
+      {
+        "in": "body",
+        "field": "organization.slug",
+        "code": "invalid_format",
+        "format": "pattern"
+      },
+      { "in": "body", "field": "name", "code": "too_long", "maximum": 200 },
+      { "in": "body", "field": "nickname", "code": "unknown_field" }
+    ]
+  }
+}
+```
+
+- `in` is `body`, `query` or `params`; `field` is a dotted path.
+- `code` is one of `missing`, `invalid_type`, `too_short`, `too_long`,
+  `too_small`, `too_big`, `invalid_format`, `invalid_value` and
+  `unknown_field`.
+- `minimum`, `maximum`, `format` and `allowed` give the limit, the expected
+  format or the accepted values when they apply.
+- Fields a route does not know are refused, not ignored.
+- Email addresses are trimmed and lower-cased before they are checked.

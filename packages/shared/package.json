@@ -9,6 +9,9 @@
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"
   },
+  "dependencies": {
+    "zod": "catalog:"
+  },
   "nx": {
     "tags": [
       "type:shared"
