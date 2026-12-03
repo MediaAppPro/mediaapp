@@ -26,19 +26,28 @@ let reportCacheError: (operation: string, error: unknown) => void = () =>
 const onCacheError = (operation: string, error: unknown) =>
   reportCacheError(operation, error);
 
-const app = buildApp({ logger: true }, installed, {
-  db: database.db,
-  cache,
-  auth: createAuth({
+const app = buildApp(
+  {
+    logger: true,
+    // Behind nginx or Caddy, request.ip is the client from X-Forwarded-For,
+    // but only when the request arrives from a trusted proxy.
+    trustProxy: env.trustedProxies.length > 0 ? env.trustedProxies : false,
+  },
+  installed,
+  {
     db: database.db,
     cache,
-    encryptionKey: env.encryptionKey,
+    auth: createAuth({
+      db: database.db,
+      cache,
+      encryptionKey: env.encryptionKey,
+      onCacheError,
+      baseURL: publicUrl,
+    }),
+    multiTenant: env.multiTenant,
     onCacheError,
-    baseURL: publicUrl,
-  }),
-  multiTenant: env.multiTenant,
-  onCacheError,
-});
+  },
+);
 reportCacheError = (operation, error) =>
   app.log.warn(
     { err: error, operation },

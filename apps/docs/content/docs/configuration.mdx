@@ -6,12 +6,13 @@ description: The environment variables the API needs to start.
 The API reads only what it needs to start from the environment. Everything
 else is configured in the admin panel and stored in the database.
 
-| Variable         | Required                   | Value                                                                   |
-| ---------------- | -------------------------- | ----------------------------------------------------------------------- |
-| `DATABASE_URL`   | Always                     | PostgreSQL connection URL                                               |
-| `CACHE_URL`      | Always                     | Valkey (or Redis) connection URL                                        |
-| `ENCRYPTION_KEY` | Always                     | 32 random bytes, base64-encoded: `openssl rand -base64 32`              |
-| `PUBLIC_URL`     | When `NODE_ENV=production` | The address users reach the API at, such as `https://media.example.com` |
+| Variable          | Required                   | Value                                                                            |
+| ----------------- | -------------------------- | -------------------------------------------------------------------------------- |
+| `DATABASE_URL`    | Always                     | PostgreSQL connection URL                                                        |
+| `CACHE_URL`       | Always                     | Valkey (or Redis) connection URL                                                 |
+| `ENCRYPTION_KEY`  | Always                     | 32 random bytes, base64-encoded: `openssl rand -base64 32`                       |
+| `PUBLIC_URL`      | When `NODE_ENV=production` | The address users reach the API at, such as `https://media.example.com`          |
+| `TRUSTED_PROXIES` | Behind a reverse proxy     | Addresses or CIDR ranges of the proxies in front of the API, separated by commas |
 
 ## Public URL
 
@@ -22,6 +23,35 @@ something and comes from a browser page on another origin is refused with
 
 In production the API refuses to start without it. Outside production it
 defaults to `http://localhost:<PORT>`.
+
+## Behind a reverse proxy
+
+When nginx, Caddy or another reverse proxy sits in front of the API, every
+request reaches the API from the proxy's address. Set `TRUSTED_PROXIES` so
+the API takes the client's address from the `X-Forwarded-For` header the
+proxy adds. The client's address matters for the sign-in limit: without it,
+everyone behind the proxy shares one count.
+
+For one proxy in front, at `10.0.0.5`:
+
+```sh
+TRUSTED_PROXIES=10.0.0.5
+```
+
+and have the proxy set the header. In nginx:
+
+```nginx
+proxy_set_header X-Forwarded-For $remote_addr;
+```
+
+Caddy's `reverse_proxy` sets it on its own.
+
+- The header is believed only on requests that come from a listed address.
+- By default no proxy is trusted, and `X-Forwarded-For` is ignored. Do not
+  list a proxy you do not run: anyone who can reach the API from that
+  address could then choose the client address it reports.
+- The API refuses to start if an entry is not an IP address or CIDR range,
+  such as `10.0.0.5`, `172.16.0.0/12` or `fd00::/8`.
 
 ## Database role
 
