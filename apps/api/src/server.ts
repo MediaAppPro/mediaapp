@@ -18,6 +18,8 @@ const cache = createCache(env.cacheUrl, { failFast: true });
 
 const port = Number(process.env["PORT"] ?? 3000);
 const host = process.env["HOST"] ?? "0.0.0.0";
+// Required in production; loadEnv refuses to start without it.
+const publicUrl = env.publicUrl ?? `http://localhost:${port}`;
 
 let reportCacheError: (operation: string, error: unknown) => void = () =>
   undefined;
@@ -32,6 +34,7 @@ const app = buildApp({ logger: true }, installed, {
     cache,
     encryptionKey: env.encryptionKey,
     onCacheError,
+    baseURL: publicUrl,
   }),
   multiTenant: env.multiTenant,
   onCacheError,

@@ -1,8 +1,9 @@
 // First-run setup, sign-in and sign-out, the single organization while
 // multi-tenancy is off, and sessions that survive a Valkey outage.
 import {
+  CLIENT_IP_HEADER,
   type Cache,
-  createCache,
+  RATE_LIMITS,
   isSetupOpen,
   openSetup,
   syncMultiTenant,
@@ -11,15 +12,17 @@ import {
 import { sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import {
+  TEST_ORIGIN,
   type TestDatabase,
   buildTestApp,
   cookiesFrom,
+  createTestCache,
   createTestDatabase,
-  serviceUrls,
+  freshAddress,
   unreachableCache,
 } from "./testing.ts";
 
-const ORIGIN = { origin: "http://localhost:3000" };
+const ORIGIN = { origin: TEST_ORIGIN };
 const OWNER = {
   email: "Owner@Example.com",
   name: "Owner",
@@ -35,8 +38,7 @@ describe("first-run setup and sessions", () => {
 
   beforeAll(async () => {
     database = await createTestDatabase();
-    cache = createCache(serviceUrls().cacheUrl, { failFast: true });
-    await new Promise((resolve) => cache.once("ready", resolve));
+    cache = await createTestCache();
     app = buildTestApp(database.client, cache);
     token = (await openSetup(database.client.db)) ?? "";
   });
@@ -151,6 +153,7 @@ describe("first-run setup and sessions", () => {
     const signIn = await app.inject({
       method: "POST",
       url: "/api/auth/sign-in/email",
+      remoteAddress: freshAddress(),
       headers: ORIGIN,
       payload: { email: OWNER.email, password: OWNER.password },
     });
@@ -176,6 +179,7 @@ describe("first-run setup and sessions", () => {
     const response = await app.inject({
       method: "POST",
       url: "/api/auth/sign-in/email",
+      remoteAddress: freshAddress(),
       headers: ORIGIN,
       payload: { email: OWNER.email, password: "wrong password" },
     });
@@ -232,6 +236,7 @@ describe("first-run setup and sessions", () => {
       const response = await target.inject({
         method: "POST",
         url: "/api/auth/sign-in/email",
+        remoteAddress: freshAddress(),
         headers: ORIGIN,
         payload: { email: OWNER.email, password: OWNER.password },
       });
@@ -288,6 +293,64 @@ describe("first-run setup and sessions", () => {
       });
       expect(signOut.statusCode).toBe(200);
       expect(await isSignedIn(app, session)).toBe(false);
+    });
+  });
+
+  describe("sign-in rate limiting", () => {
+    const LIMIT = RATE_LIMITS.rules["/sign-in/*"].max;
+
+    const attempt = (
+      target: FastifyInstance,
+      remoteAddress: string,
+      password = "wrong password",
+      headers: Record<string, string> = {},
+    ) =>
+      target.inject({
+        method: "POST",
+        url: "/api/auth/sign-in/email",
+        remoteAddress,
+        headers: { ...ORIGIN, ...headers },
+        payload: { email: OWNER.email, password },
+      });
+
+    it("refuses repeated wrong passwords from one address", async () => {
+      const address = freshAddress();
+      for (let i = 0; i < LIMIT; i++) {
+        expect((await attempt(app, address)).statusCode).toBe(401);
+      }
+      expect((await attempt(app, address)).statusCode).toBe(429);
+      // The right password is refused too until the window ends.
+      expect((await attempt(app, address, OWNER.password)).statusCode).toBe(
+        429,
+      );
+      // Another address is counted on its own.
+      expect(
+        (await attempt(app, freshAddress(), OWNER.password)).statusCode,
+      ).toBe(200);
+    });
+
+    it("ignores a client address the client claims for itself", async () => {
+      const address = freshAddress();
+      for (let i = 0; i < LIMIT; i++) {
+        const response = await attempt(app, address, "wrong password", {
+          [CLIENT_IP_HEADER]: freshAddress(),
+          "x-forwarded-for": freshAddress(),
+        });
+        expect(response.statusCode).toBe(401);
+      }
+      expect((await attempt(app, address)).statusCode).toBe(429);
+    });
+
+    it("still limits attempts while Valkey is down", async () => {
+      const down = unreachableCache();
+      const outage = buildTestApp(database.client, down);
+      const address = freshAddress();
+      for (let i = 0; i < LIMIT; i++) {
+        expect((await attempt(outage, address)).statusCode).toBe(401);
+      }
+      expect((await attempt(outage, address)).statusCode).toBe(429);
+      await outage.close();
+      down.disconnect();
     });
   });
 });

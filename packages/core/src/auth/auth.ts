@@ -15,9 +15,29 @@ export interface AuthOptions {
   encryptionKey: Buffer;
   /** Called when Valkey fails and the session store falls back. */
   onCacheError: CacheErrorReporter;
-  /** The public URL of the API. Inferred from each request when absent. */
-  baseURL?: string;
+  /** The origin users reach the API at. */
+  baseURL: string;
 }
+
+/** The header the API sets to the client's address, for rate limiting. */
+export const CLIENT_IP_HEADER = "x-mediaapp-client-ip";
+
+/**
+ * Attempts allowed per client address within a window, in seconds. Paths are
+ * relative to `/api/auth`. Counted in Valkey, or in each process while Valkey
+ * is down.
+ */
+export const RATE_LIMITS = {
+  window: 60,
+  max: 100,
+  rules: {
+    "/sign-in/*": { window: 60, max: 5 },
+    "/change-password": { window: 60, max: 5 },
+    "/change-email": { window: 60, max: 5 },
+    "/request-password-reset": { window: 300, max: 3 },
+    "/send-verification-email": { window: 300, max: 3 },
+  },
+} as const;
 
 /**
  * Better Auth, used only for identity and sessions. No plugins are enabled.
@@ -33,7 +53,8 @@ export function createAuth({
   return betterAuth({
     appName: "MediaApp",
     basePath: "/api/auth",
-    ...(baseURL ? { baseURL } : {}),
+    baseURL,
+    trustedOrigins: [baseURL],
     secret: deriveAuthSecret(encryptionKey),
     database: drizzleAdapter(db, { provider: "pg", schema: authTables }),
     secondaryStorage: createSessionStorage(cache, onCacheError),
@@ -52,9 +73,21 @@ export function createAuth({
       disableSignUp: true,
       requireEmailVerification: true,
     },
+    rateLimit: {
+      enabled: true,
+      storage: "secondary-storage",
+      window: RATE_LIMITS.window,
+      max: RATE_LIMITS.max,
+      customRules: RATE_LIMITS.rules,
+    },
     advanced: {
       cookiePrefix: "mediaapp",
       database: { generateId: "uuid" },
+      // The API replaces this header with the address Fastify resolved.
+      ipAddress: { ipAddressHeaders: [CLIENT_IP_HEADER] },
+      // Checked in every environment, tests included.
+      disableOriginCheck: false,
+      disableCSRFCheck: false,
     },
     telemetry: { enabled: false },
     logger: { level: "error" },

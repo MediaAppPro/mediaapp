@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { hashSecret } from "../auth/secret.ts";
 import type { Cache } from "../cache.ts";
 import {
@@ -206,25 +206,57 @@ async function forgetRole(
 }
 
 /**
- * Removes a member. The cached membership is deleted inside the transaction,
- * so if Valkey is down the removal fails instead of leaving a stale entry,
- * and again after commit in case a request cached it in between.
+ * Whether `actor` may remove `target` from an organization. Anyone may leave;
+ * an admin may remove only members; an owner may remove anyone. The last
+ * owner is kept by the database either way.
+ */
+export function mayRemoveMember(
+  actor: Role,
+  target: Role,
+  self: boolean,
+): boolean {
+  if (self || actor === "owner") return true;
+  return actor === "admin" && target === "member";
+}
+
+/**
+ * Removes `userId` from the organization on behalf of `actorId`. Both roles
+ * are read and locked in the transaction that deletes, so a role change in
+ * between cannot slip past the check. The cached membership is deleted inside
+ * the transaction, so if Valkey is down the removal fails instead of leaving
+ * a stale entry, and again after commit in case a request cached it in
+ * between.
  */
 export async function removeMember(
   services: MembershipServices,
   orgId: string,
+  actorId: string,
   userId: string,
 ): Promise<void> {
   const key = membershipKey(orgId, userId);
   try {
     await withOrgContext(services.db, orgId, async (tx) => {
-      const removed = await tx
-        .delete(membership)
-        .where(and(eq(membership.orgId, orgId), eq(membership.userId, userId)))
-        .returning({ userId: membership.userId });
-      if (removed.length === 0) {
-        throw new CoreError("error.organization.not_member", 404);
+      const rows = await tx
+        .select({ userId: membership.userId, role: membership.role })
+        .from(membership)
+        .where(
+          and(
+            eq(membership.orgId, orgId),
+            inArray(membership.userId, [actorId, userId]),
+          ),
+        )
+        .for("update");
+      const actor = rows.find((row) => row.userId === actorId);
+      const target = rows.find((row) => row.userId === userId);
+      if (!actor) throw new CoreError("error.organization.not_member", 403);
+      if (!target)
+        throw new CoreError("error.organization.member_not_found", 404);
+      if (!mayRemoveMember(actor.role, target.role, actorId === userId)) {
+        throw new CoreError("error.permission.denied", 403);
       }
+      await tx
+        .delete(membership)
+        .where(and(eq(membership.orgId, orgId), eq(membership.userId, userId)));
       await forgetRole(services, key);
     });
   } catch (error) {

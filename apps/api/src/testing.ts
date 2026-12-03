@@ -44,6 +44,20 @@ export async function createTestDatabase(): Promise<TestDatabase> {
   };
 }
 
+/**
+ * A Valkey client whose keys are prefixed for this test file, so files and
+ * runs sharing one Valkey never see each other's rate-limit counters or
+ * cached sessions.
+ */
+export async function createTestCache(): Promise<Cache> {
+  const cache = createCache(serviceUrls().cacheUrl, {
+    failFast: true,
+    keyPrefix: `test:${randomBytes(6).toString("hex")}:`,
+  });
+  await new Promise((resolve) => cache.once("ready", resolve));
+  return cache;
+}
+
 /** A Valkey client that can never connect, to act out an outage. */
 export function unreachableCache(): Cache {
   const cache = createCache("redis://127.0.0.1:1", { failFast: true });
@@ -52,6 +66,20 @@ export function unreachableCache(): Cache {
 }
 
 export const TEST_KEY = randomBytes(32);
+
+let addresses = 0;
+
+/**
+ * A client address no other request in this process has used, for requests
+ * that count against a per-address rate limit.
+ */
+export function freshAddress(): string {
+  addresses += 1;
+  return `10.${(addresses >> 16) & 255}.${(addresses >> 8) & 255}.${addresses & 255}`;
+}
+
+/** The public URL the test API runs at, and so its one trusted origin. */
+export const TEST_ORIGIN = "http://localhost:3000";
 
 /** The API with auth routes, on the given database and cache. */
 export function buildTestApp(
@@ -67,7 +95,7 @@ export function buildTestApp(
       cache,
       encryptionKey: TEST_KEY,
       onCacheError: () => undefined,
-      baseURL: "http://localhost:3000",
+      baseURL: TEST_ORIGIN,
     }),
     multiTenant: false,
     ...overrides,

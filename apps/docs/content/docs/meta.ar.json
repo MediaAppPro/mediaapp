@@ -1,4 +1,9 @@
 {
   "title": "التوثيق",
-  "pages": ["index", "accounts-and-organizations", "module-contract"]
+  "pages": [
+    "index",
+    "configuration",
+    "accounts-and-organizations",
+    "module-contract"
+  ]
 }

@@ -18,6 +18,8 @@ export type CacheErrorReporter = (operation: string, error: unknown) => void;
  *
  * - a failed read is a miss, and Better Auth reads the session table;
  * - a failed write is reported and skipped;
+ * - a failed increment, used for rate limiting, counts in this process
+ *   instead, so attempts stay limited while Valkey is down;
  * - a failed delete fails the operation with `error.service.unavailable`.
  *   Better Auth deletes from the cache before the database, so a revoked
  *   session can never come back from the cache when Valkey returns.
@@ -26,6 +28,7 @@ export function createSessionStorage(
   cache: Cache,
   report: CacheErrorReporter,
 ): SessionStorage {
+  const fallbackCounts = createLocalCounter();
   const tolerate = async <T>(
     operation: string,
     fallback: T,
@@ -45,17 +48,23 @@ export function createSessionStorage(
     // the verification rather than accepting it twice.
     getAndDelete: (key) =>
       tolerate("getAndDelete", null, () => cache.getdel(key)),
-    // Used for rate limiting: a failure counts as the first attempt.
-    increment: (key, ttl) =>
-      tolerate("increment", 1, async () => {
+    // Used for rate limiting. While Valkey is down each process counts on
+    // its own, which limits attempts per process instead of not at all.
+    increment: async (key, ttl) => {
+      try {
         const result = await cache
           .multi()
           .incr(key)
           .expire(key, ttl, "NX")
           .exec();
         const count = result?.[0]?.[1];
-        return typeof count === "number" ? count : 1;
-      }),
+        if (typeof count !== "number") throw new Error("no count returned");
+        return count;
+      } catch (error) {
+        report("increment", error);
+        return fallbackCounts.increment(key, ttl);
+      }
+    },
     set: (key, value, ttl) =>
       tolerate("set", undefined, async () => {
         if (ttl && ttl > 0) await cache.set(key, value, "EX", ttl);
@@ -71,6 +80,38 @@ export function createSessionStorage(
           message: "error.service.unavailable",
         });
       }
+    },
+  };
+}
+
+/** The most keys the fallback counter holds before it drops the oldest. */
+const LOCAL_COUNTER_MAX_KEYS = 100_000;
+
+/** Counters with an expiry, kept in this process's memory. */
+function createLocalCounter() {
+  const counts = new Map<string, { count: number; expiresAt: number }>();
+
+  const prune = (now: number) => {
+    for (const [key, entry] of counts) {
+      if (entry.expiresAt <= now) counts.delete(key);
+    }
+    for (const key of counts.keys()) {
+      if (counts.size <= LOCAL_COUNTER_MAX_KEYS) break;
+      counts.delete(key);
+    }
+  };
+
+  return {
+    increment(key: string, ttlSeconds: number): number {
+      const now = Date.now();
+      if (counts.size >= LOCAL_COUNTER_MAX_KEYS) prune(now);
+      const entry = counts.get(key);
+      if (entry && entry.expiresAt > now) {
+        entry.count += 1;
+        return entry.count;
+      }
+      counts.set(key, { count: 1, expiresAt: now + ttlSeconds * 1000 });
+      return 1;
     },
   };
 }

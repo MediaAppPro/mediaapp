@@ -1,0 +1,34 @@
+---
+title: Configuration
+description: The environment variables the API needs to start.
+---
+
+The API reads only what it needs to start from the environment. Everything
+else is configured in the admin panel and stored in the database.
+
+| Variable         | Required                   | Value                                                                   |
+| ---------------- | -------------------------- | ----------------------------------------------------------------------- |
+| `DATABASE_URL`   | Always                     | PostgreSQL connection URL                                               |
+| `CACHE_URL`      | Always                     | Valkey (or Redis) connection URL                                        |
+| `ENCRYPTION_KEY` | Always                     | 32 random bytes, base64-encoded: `openssl rand -base64 32`              |
+| `PUBLIC_URL`     | When `NODE_ENV=production` | The address users reach the API at, such as `https://media.example.com` |
+
+## Public URL
+
+`PUBLIC_URL` is an `http` or `https` origin with no path. The API uses it to
+build its own links and as the one trusted origin: a request that changes
+something and comes from a browser page on another origin is refused with
+`error.request.origin_untrusted`.
+
+In production the API refuses to start without it. Outside production it
+defaults to `http://localhost:<PORT>`.
+
+## Database role
+
+The API connects as a PostgreSQL role that is not a superuser and cannot
+bypass Row-Level Security.
+
+The role created by `docker compose` for development also has `CREATEDB`,
+because each test file creates and drops a database of its own. `CREATEDB` is
+for development and CI only. Do not grant it to the role a production
+installation uses.

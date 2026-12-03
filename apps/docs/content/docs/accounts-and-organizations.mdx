@@ -37,6 +37,11 @@ PostgreSQL, with Valkey as a fast cache in front of it:
   refused with `error.service.unavailable`. Try again once Valkey is back.
   This makes sure an ended session cannot come back from the cache.
 
+Sign-in attempts are limited per client address: after 5 attempts in a
+minute, further attempts are refused with status 429 until the minute ends.
+The limit still applies while Valkey is unreachable; each API instance then
+counts on its own.
+
 There is no public sign-up. Accounts are created by first-run setup and by
 accepting an invitation.
 
@@ -50,8 +55,15 @@ Every member has one role in an organization:
 | `admin`  | Invite members and admins, and remove members.         |
 | `member` | Use the organization's modules.                        |
 
-An organization always keeps at least one owner. Removing the last owner is
-refused with `error.organization.last_owner`.
+Removing someone from an organization:
+
+- an owner can remove anyone, including another owner;
+- an admin can remove members only, not admins or owners;
+- anyone can remove themselves, which is how you leave an organization.
+
+Anything else is refused with `error.permission.denied`. An organization
+always keeps at least one owner: removing the last owner, even by themselves,
+is refused with `error.organization.last_owner`.
 
 When you belong to several organizations, you choose the one you work in. A
 member who is removed loses access on their very next request.
@@ -91,9 +103,13 @@ An invitation:
 | `POST /api/session/organization`                | Choose the organization to work in                         |
 | `GET /api/organizations/current`                | The chosen organization and your role                      |
 | `POST /api/organizations/current/invitations`   | Invite someone                                             |
-| `DELETE /api/organizations/current/members/:id` | Remove a member                                            |
+| `DELETE /api/organizations/current/members/:id` | Remove a member, or leave                                  |
 | `GET /api/invitations/preview?org=…&token=…`    | What an invitation offers                                  |
 | `POST /api/invitations/accept`                  | Accept an invitation                                       |
+
+Requests that change something must come from the API's
+[public URL](/docs/configuration#public-url), or from a client that is not a
+browser and sends no cookies.
 
 Every error is returned as a code with parameters, for example
 `{ "code": "error.setup.token_invalid", "params": {} }`.

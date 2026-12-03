@@ -1,5 +1,6 @@
 import {
   type Auth,
+  CLIENT_IP_HEADER,
   type Cache,
   CoreError,
   type Database,
@@ -74,6 +75,29 @@ function uuid(value: string, field: string): string {
   return value.toLowerCase();
 }
 
+/**
+ * Refuses a state-changing request from an origin that is not trusted, the
+ * way Better Auth checks its own routes: a request that carries cookies must
+ * name a trusted Origin (or Referer), and so must one a browser marks with
+ * an Origin or Fetch Metadata. A request with neither cookies nor browser
+ * headers has no session to abuse and passes.
+ */
+async function checkOrigin(auth: Auth, request: FastifyRequest): Promise<void> {
+  const { headers } = request;
+  const fromBrowser = Boolean(headers.origin || headers["sec-fetch-site"]);
+  if (!headers.cookie && !fromBrowser) return;
+  const claimed = headers.origin ?? headers.referer ?? "";
+  const origin = URL.canParse(claimed) ? new URL(claimed).origin : "";
+  const context = await auth.$context;
+  if (
+    !origin ||
+    origin === "null" ||
+    !context.isTrustedOrigin(origin, { allowRelativePaths: false })
+  ) {
+    throw new CoreError("error.request.origin_untrusted", 403);
+  }
+}
+
 /** Copies Better Auth's response headers, keeping every Set-Cookie. */
 function forwardHeaders(headers: Headers, reply: FastifyReply): void {
   for (const cookie of headers.getSetCookie())
@@ -92,6 +116,11 @@ export function registerAuth(
   services: AuthServices,
 ): void {
   const { db, auth, multiTenant } = services;
+
+  /** Guards core's state-changing routes; see `checkOrigin`. */
+  const trustedOrigin = {
+    preHandler: (request: FastifyRequest) => checkOrigin(auth, request),
+  };
 
   const getSession = (request: FastifyRequest) =>
     auth.api.getSession({ headers: fromNodeHeaders(request.headers) });
@@ -147,10 +176,14 @@ export function registerAuth(
           throw new CoreError("error.service.unavailable", 503);
         }
       }
+      // Rate limits are per client address. Replace whatever the client
+      // sent with the address Fastify resolved.
+      const headers = fromNodeHeaders(request.headers);
+      headers.set(CLIENT_IP_HEADER, request.ip);
       const response = await auth.handler(
         new Request(url, {
           method: request.method,
-          headers: fromNodeHeaders(request.headers),
+          headers,
           ...(request.body ? { body: JSON.stringify(request.body) } : {}),
         }),
       );
@@ -162,7 +195,7 @@ export function registerAuth(
 
   app.get("/api/setup", async () => ({ open: await isSetupOpen(db) }));
 
-  app.post("/api/setup", async (request, reply) => {
+  app.post("/api/setup", trustedOrigin, async (request, reply) => {
     const { body } = request;
     const token = text(body, "token");
     const email = text(body, "email");
@@ -200,7 +233,7 @@ export function registerAuth(
     return listOrganizations(db, session.user.id);
   });
 
-  app.post("/api/organizations", async (request, reply) => {
+  app.post("/api/organizations", trustedOrigin, async (request, reply) => {
     const session = await requireSession(request);
     const orgId = await createOrganization(db, multiTenant, session.user.id, {
       name: text(request.body, "name"),
@@ -209,15 +242,19 @@ export function registerAuth(
     return reply.status(201).send({ orgId });
   });
 
-  app.post("/api/session/organization", async (request, reply) => {
-    const session = await requireSession(request);
-    const orgId = uuid(text(request.body, "orgId"), "orgId");
-    if (!(await findRole(services, orgId, session.user.id))) {
-      throw new CoreError("error.organization.not_member", 403);
-    }
-    await setActiveOrganization(auth, session.session.token, orgId);
-    return reply.status(204).send();
-  });
+  app.post(
+    "/api/session/organization",
+    trustedOrigin,
+    async (request, reply) => {
+      const session = await requireSession(request);
+      const orgId = uuid(text(request.body, "orgId"), "orgId");
+      if (!(await findRole(services, orgId, session.user.id))) {
+        throw new CoreError("error.organization.not_member", 403);
+      }
+      await setActiveOrganization(auth, session.session.token, orgId);
+      return reply.status(204).send();
+    },
+  );
 
   app.get("/api/organizations/current", async (request) => {
     const { orgId, role } = await requireOrganization(request);
@@ -232,35 +269,43 @@ export function registerAuth(
     return context;
   };
 
-  app.post("/api/organizations/current/invitations", async (request, reply) => {
-    const { orgId, role, session } = await requireAdmin(request);
-    const invitedRole = text(request.body, "role") as Role;
-    if (!ROLES.includes(invitedRole)) {
-      throw new CoreError("error.invitation.role_invalid", 400);
-    }
-    if (invitedRole === "owner" && role !== "owner") {
-      throw new CoreError("error.permission.denied", 403);
-    }
-    const created = await createInvitation(
-      db,
-      {
-        orgId,
-        email: text(request.body, "email"),
-        role: invitedRole,
-        invitedBy: session.user.id,
-      },
-      services.sendInvitation,
-    );
-    return reply.status(201).send(created);
-  });
+  app.post(
+    "/api/organizations/current/invitations",
+    trustedOrigin,
+    async (request, reply) => {
+      const { orgId, role, session } = await requireAdmin(request);
+      const invitedRole = text(request.body, "role") as Role;
+      if (!ROLES.includes(invitedRole)) {
+        throw new CoreError("error.invitation.role_invalid", 400);
+      }
+      if (invitedRole === "owner" && role !== "owner") {
+        throw new CoreError("error.permission.denied", 403);
+      }
+      const created = await createInvitation(
+        db,
+        {
+          orgId,
+          email: text(request.body, "email"),
+          role: invitedRole,
+          invitedBy: session.user.id,
+        },
+        services.sendInvitation,
+      );
+      return reply.status(201).send(created);
+    },
+  );
 
+  // Anyone may leave; an admin may remove only members; an owner may remove
+  // anyone. Core checks both roles in the removing transaction.
   app.delete<{ Params: { userId: string } }>(
     "/api/organizations/current/members/:userId",
+    trustedOrigin,
     async (request, reply) => {
-      const { orgId } = await requireAdmin(request);
+      const { orgId, session } = await requireOrganization(request);
       await removeMember(
         services,
         orgId,
+        session.user.id,
         uuid(request.params.userId, "userId"),
       );
       return reply.status(204).send();
@@ -277,7 +322,7 @@ export function registerAuth(
       ),
   );
 
-  app.post("/api/invitations/accept", async (request, reply) => {
+  app.post("/api/invitations/accept", trustedOrigin, async (request, reply) => {
     const orgId = text(request.body, "org");
     const token = text(request.body, "token");
     const session = await getSession(request);

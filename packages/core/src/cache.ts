@@ -10,21 +10,23 @@ export interface CacheOptions {
    * fallback rather than seconds per request.
    */
   failFast?: boolean;
+  /** Prefixes every key, so tests sharing one Valkey stay apart. */
+  keyPrefix?: string;
 }
 
 /** Connects to Valkey (or Redis) through ioredis. */
 export function createCache(
   url: string,
-  { failFast = false }: CacheOptions = {},
+  { failFast = false, keyPrefix }: CacheOptions = {},
 ): Cache {
-  return new Redis(
-    url,
-    failFast
+  return new Redis(url, {
+    ...(failFast
       ? {
           maxRetriesPerRequest: 0,
           enableOfflineQueue: false,
           commandTimeout: 500,
         }
-      : { maxRetriesPerRequest: 3 },
-  );
+      : { maxRetriesPerRequest: 3 }),
+    ...(keyPrefix ? { keyPrefix } : {}),
+  });
 }

@@ -4,7 +4,7 @@ export {
   setActiveOrganization,
 } from "./auth/accounts.ts";
 export type { NewAccount } from "./auth/accounts.ts";
-export { createAuth } from "./auth/auth.ts";
+export { CLIENT_IP_HEADER, RATE_LIMITS, createAuth } from "./auth/auth.ts";
 export type { Auth, AuthOptions } from "./auth/auth.ts";
 export { createCache } from "./cache.ts";
 export type { Cache, CacheOptions } from "./cache.ts";
@@ -76,6 +76,7 @@ export {
   createOrganization,
   findRole,
   listOrganizations,
+  mayRemoveMember,
   removeMember,
 } from "./organizations/organizations.ts";
 export type {

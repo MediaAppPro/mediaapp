@@ -2,7 +2,6 @@
 import {
   type Cache,
   acceptInvitation,
-  createCache,
   openSetup,
   syncMultiTenant,
   withOrgContext,
@@ -10,14 +9,15 @@ import {
 import { sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import {
+  TEST_ORIGIN,
   type TestDatabase,
   buildTestApp,
   cookiesFrom,
+  createTestCache,
   createTestDatabase,
-  serviceUrls,
 } from "./testing.ts";
 
-const ORIGIN = { origin: "http://localhost:3000" };
+const ORIGIN = { origin: TEST_ORIGIN };
 const PASSWORD = "correct horse battery";
 
 describe("organizations and invitations", () => {
@@ -110,8 +110,7 @@ describe("organizations and invitations", () => {
 
   beforeAll(async () => {
     database = await createTestDatabase();
-    cache = createCache(serviceUrls().cacheUrl, { failFast: true });
-    await new Promise((resolve) => cache.once("ready", resolve));
+    cache = await createTestCache();
     await syncMultiTenant(database.client.db, true);
     app = buildTestApp(database.client, cache, { multiTenant: true });
 
@@ -417,6 +416,200 @@ describe("organizations and invitations", () => {
     it("signs in existing users with their password", async () => {
       const cookie = await signIn("plain@example.com");
       expect((await select(cookie, orgA)).statusCode).toBe(204);
+    });
+  });
+
+  describe("removing members", () => {
+    let orgC: string;
+    let otherOwner: string;
+    let admin: string;
+    let otherAdmin: string;
+    let member: string;
+
+    const userId = async (email: string): Promise<string> => {
+      const { rows } = await database.client.pool.query(
+        "select id from auth.user where email = $1",
+        [email],
+      );
+      return rows[0].id;
+    };
+
+    const remove = async (cookie: string, email: string) =>
+      request(
+        "DELETE",
+        `/api/organizations/current/members/${await userId(email)}`,
+        cookie,
+      );
+
+    beforeAll(async () => {
+      const created = await request("POST", "/api/organizations", owner, {
+        name: "Gamma",
+        slug: "gamma",
+      });
+      orgC = created.json().orgId;
+      expect((await select(owner, orgC)).statusCode).toBe(204);
+      otherOwner = await join(
+        await invite(owner, "owner2@gamma.example", "owner"),
+      );
+      admin = await join(await invite(owner, "admin1@gamma.example", "admin"));
+      otherAdmin = await join(
+        await invite(owner, "admin2@gamma.example", "admin"),
+      );
+      member = await join(await invite(owner, "member1@gamma.example"));
+    });
+
+    afterAll(async () => {
+      await select(owner, orgA);
+    });
+
+    it("refuses an admin removing an owner", async () => {
+      const response = await remove(admin, "owner@example.com");
+      expect(response.statusCode).toBe(403);
+      expect(response.json().code).toBe("error.permission.denied");
+      expect(await membershipCount(orgC, "owner@example.com")).toBe(1);
+    });
+
+    it("refuses an admin removing another admin", async () => {
+      const response = await remove(admin, "admin2@gamma.example");
+      expect(response.statusCode).toBe(403);
+      expect(response.json().code).toBe("error.permission.denied");
+      expect(await membershipCount(orgC, "admin2@gamma.example")).toBe(1);
+    });
+
+    it("refuses a member removing anyone else", async () => {
+      const response = await remove(member, "admin1@gamma.example");
+      expect(response.statusCode).toBe(403);
+      expect(response.json().code).toBe("error.permission.denied");
+      expect(await membershipCount(orgC, "admin1@gamma.example")).toBe(1);
+    });
+
+    it("lets an admin remove a member", async () => {
+      const removed = await join(await invite(owner, "member2@gamma.example"));
+      expect((await currentOrg(removed)).statusCode).toBe(200);
+      const response = await remove(admin, "member2@gamma.example");
+      expect(response.statusCode).toBe(204);
+      expect(await membershipCount(orgC, "member2@gamma.example")).toBe(0);
+    });
+
+    it("lets an owner remove an admin and another owner", async () => {
+      const adminRemoval = await remove(owner, "admin2@gamma.example");
+      expect(adminRemoval.statusCode).toBe(204);
+      expect((await currentOrg(otherAdmin)).statusCode).toBe(403);
+      const ownerRemoval = await remove(otherOwner, "owner@example.com");
+      expect(ownerRemoval.statusCode).toBe(204);
+      expect(await membershipCount(orgC, "owner@example.com")).toBe(0);
+    });
+
+    it("lets anyone remove themselves", async () => {
+      const memberLeaves = await remove(member, "member1@gamma.example");
+      expect(memberLeaves.statusCode).toBe(204);
+      const adminLeaves = await remove(admin, "admin1@gamma.example");
+      expect(adminLeaves.statusCode).toBe(204);
+      expect(await membershipCount(orgC, "member1@gamma.example")).toBe(0);
+      expect(await membershipCount(orgC, "admin1@gamma.example")).toBe(0);
+    });
+
+    it("keeps the last owner even when they remove themselves", async () => {
+      const response = await remove(otherOwner, "owner2@gamma.example");
+      expect(response.statusCode).toBe(409);
+      expect(response.json().code).toBe("error.organization.last_owner");
+      expect(await membershipCount(orgC, "owner2@gamma.example")).toBe(1);
+    });
+
+    it("answers for a user who is not a member", async () => {
+      const response = await remove(otherOwner, "member1@gamma.example");
+      expect(response.statusCode).toBe(404);
+      expect(response.json().code).toBe("error.organization.member_not_found");
+    });
+  });
+
+  describe("trusted origins", () => {
+    const UNTRUSTED = "https://evil.example";
+
+    const stateChanging: [
+      "POST" | "DELETE",
+      string,
+      Record<string, unknown>?,
+    ][] = [
+      ["POST", "/api/setup", {}],
+      ["POST", "/api/organizations", { name: "Delta", slug: "delta" }],
+      ["POST", "/api/session/organization", {}],
+      [
+        "POST",
+        "/api/organizations/current/invitations",
+        { email: "x@example.com", role: "member" },
+      ],
+      [
+        "DELETE",
+        "/api/organizations/current/members/00000000-0000-0000-0000-000000000000",
+      ],
+      ["POST", "/api/invitations/accept", {}],
+    ];
+
+    for (const [method, url, payload] of stateChanging) {
+      it(`refuses ${method} ${url} from an untrusted origin`, async () => {
+        const response = await app.inject({
+          method,
+          url,
+          headers: { origin: UNTRUSTED, cookie: owner },
+          ...(payload ? { payload } : {}),
+        });
+        expect(response.statusCode).toBe(403);
+        expect(response.json().code).toBe("error.request.origin_untrusted");
+      });
+    }
+
+    it("refuses a request with cookies and no origin", async () => {
+      const response = await app.inject({
+        method: "POST",
+        url: "/api/organizations",
+        headers: { cookie: owner },
+        payload: { name: "Delta", slug: "delta" },
+      });
+      expect(response.statusCode).toBe(403);
+      expect(response.json().code).toBe("error.request.origin_untrusted");
+    });
+
+    it("refuses a cross-site browser request without cookies", async () => {
+      const response = await app.inject({
+        method: "POST",
+        url: "/api/invitations/accept",
+        headers: { origin: UNTRUSTED, "sec-fetch-site": "cross-site" },
+        payload: {},
+      });
+      expect(response.statusCode).toBe(403);
+      expect(response.json().code).toBe("error.request.origin_untrusted");
+    });
+
+    it("accepts a trusted Referer when Origin is absent", async () => {
+      const response = await app.inject({
+        method: "POST",
+        url: "/api/session/organization",
+        headers: { cookie: owner, referer: `${TEST_ORIGIN}/settings` },
+        payload: { orgId: orgA },
+      });
+      expect(response.statusCode).toBe(204);
+    });
+
+    it("lets a client with no cookies and no browser headers through", async () => {
+      const response = await app.inject({
+        method: "POST",
+        url: "/api/invitations/accept",
+        payload: {},
+      });
+      // Past the origin check, the request fails its own validation.
+      expect(response.statusCode).toBe(400);
+      expect(response.json().code).toBe("error.request.invalid");
+    });
+
+    it("is enforced by Better Auth on its own routes too", async () => {
+      const response = await app.inject({
+        method: "POST",
+        url: "/api/auth/sign-out",
+        headers: { origin: UNTRUSTED, cookie: owner },
+      });
+      expect(response.statusCode).toBe(403);
+      expect((await currentOrg(owner)).statusCode).toBe(200);
     });
   });
 });
