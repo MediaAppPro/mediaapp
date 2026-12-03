@@ -1,0 +1,491 @@
+---
+title: Module contract
+description: What a module is, what it may touch, and how modules cooperate without depending on each other.
+---
+
+Status: **approved v0.3.** All decisions so far are recorded in section 16. Code samples show intent, not final signatures.
+
+## 1. Purpose
+
+MediaApp is a set of modules on one core. This document defines what a module
+is, what it may touch, and how modules cooperate without depending on each
+other. Every module follows the same contract.
+
+The contract exists to keep three promises:
+
+1. An organization can enable only the modules it needs.
+2. Disabling a module never breaks another module.
+3. The only thing that blocks disabling a module is an active workflow that
+   uses it.
+
+### Not in scope
+
+- The internal design of any single module.
+- The workflow engine itself (only how modules plug into it).
+- Plans and limits.
+
+## 2. Terms
+
+| Term           | Meaning                                                                                                                            |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| **Core**       | Auth, organizations, permissions, settings, events, workflows, the module registry. Always present.                                |
+| **Module**     | A unit of product functionality, such as Projects or Review.                                                                       |
+| **Capability** | A named interface that a module or core provides and others may use, such as `work-items`. A capability is not tied to one module. |
+| **Provider**   | The module (or core default) that implements a capability in this build. An optional capability may have none.                     |
+| **Installed**  | The module's code is part of this build. Decided at build time.                                                                    |
+| **Enabled**    | The module is switched on for one organization. Stored in the database.                                                            |
+
+## 3. Package layout
+
+A module has a server package and, if it has a user interface, a web package.
+They are separate Nx projects so that server code can never reach the browser.
+
+```
+packages/modules/projects/
+  server/     @mediaapp/module-projects-server   tag: type:module-server   (required)
+  web/        @mediaapp/module-projects-web      tag: type:module-web      (optional)
+packages/ui/  @mediaapp/ui                       tag: type:ui   (shared React components)
+packages/shared/src/contracts/                   capability interfaces and event schemas
+```
+
+A module with no user interface, such as one that only provides a capability,
+ships the server package alone.
+
+Allowed imports:
+
+| From            | May import                            |
+| --------------- | ------------------------------------- |
+| `apps/api`      | `core`, `shared`, any `module-server` |
+| `apps/web`      | `shared`, `ui`, any `module-web`      |
+| `module-server` | `core`, `shared`                      |
+| `module-web`    | `shared`, `ui`                        |
+| `core`          | `shared`                              |
+| `ui`            | `shared`                              |
+| `shared`        | nothing else                          |
+
+A module never imports another module, on either side. The Nx boundary rule
+enforces this table.
+
+## 4. The server manifest
+
+A module's server package exports exactly one manifest.
+
+```ts
+export default defineModule({
+  id: "projects", // lower-case kebab, unique, never changes
+
+  provides: {
+    // capabilities this module implements
+    "work-items": (ctx) => createWorkItems(ctx),
+  },
+  uses: ["assets"], // capabilities it can use if present
+
+  permissions: [
+    { key: "projects.task.create", defaultRoles: ["admin", "manager"] },
+    { key: "projects.task.read", defaultRoles: ["admin", "manager", "member"] },
+  ],
+
+  events: {
+    emits: ["work-items.task.created", "work-items.task.completed"],
+    subscribes: { "assets.asset.deleted": onAssetDeleted },
+  },
+
+  routes: registerRoutes, // a Fastify plugin, mounted at /api/m/projects
+  jobs: {
+    "projects.reminders": {
+      run: sendReminders,
+      whenDisabled: "expire",
+      expireAfter: "7d",
+    },
+  },
+  migrations: "./migrations",
+  settings: projectsSettingsSchema, // per-organization settings
+  workflowSteps: [assignTaskStep], // step types offered to the workflow engine
+
+  onEnable: reconcile, // per organization; see section 9
+  onDisable: async (ctx) => {},
+});
+```
+
+Rules:
+
+- **`uses` is always optional.** A module may not require another module. If a
+  used capability is absent, the feature that needs it is hidden or returns an
+  empty result. Core capabilities are always present and are not listed.
+- **`id` is permanent.** It appears in the database schema name, routes,
+  permission keys and stored workflow definitions.
+- **Every job declares `whenDisabled`.** It is required; a manifest with a job
+  that omits it is rejected at startup. See section 8.
+- **Reserved for later, not in the first version:** MCP tools, search
+  providers, dashboard widgets, notification types.
+
+## 5. The module context
+
+A module receives everything through `ctx`. It never imports a database pool,
+a cache client or another module directly.
+
+| Member                           | Purpose                                                            |
+| -------------------------------- | ------------------------------------------------------------------ |
+| `ctx.db.tx(fn)`                  | Run `fn` in a short transaction scoped to the current organization |
+| `ctx.events.emit(name, payload)` | Publish an event through the outbox; called inside a transaction   |
+| `ctx.capability(name)`           | Get a capability, or `undefined` if its provider is not enabled    |
+| `ctx.can(permission, resource?)` | Ask core whether the current user may do something                 |
+| `ctx.settings`                   | Read this module's settings for the current organization           |
+| `ctx.queue(name)`                | Enqueue a job on one of the module's own queues                    |
+| `ctx.log`                        | Logger with module and request context                             |
+| `ctx.org`, `ctx.user`            | Current organization and user                                      |
+
+## 6. Transactions
+
+There is no request-wide transaction. A module opens a transaction only around
+the statements that must succeed or fail together, and closes it before doing
+anything slow.
+
+- The organization context for Row-Level Security is set inside each
+  transaction and disappears when it ends. A query outside a transaction sees
+  no organization data.
+- **No external I/O inside a transaction:** no HTTP calls, no storage, no AI
+  providers, no waiting on a queue.
+- **No capability calls inside a transaction.** The other side may open its
+  own transaction, and nested waits on the connection pool can deadlock under
+  load.
+- A data change and the outbox row for its event are written in the same
+  transaction.
+
+Slow work follows one pattern:
+
+1. Transaction 1 records the intent (for example a row in state `pending`)
+   and enqueues a job through the outbox.
+2. The job does the external work with no transaction open.
+3. Transaction 2 records the result.
+
+Two guards back the rule, since lint cannot see it:
+
+- A database-side timeout on transactions and on idle-in-transaction sessions.
+- In development, a warning when a transaction stays open longer than a small
+  threshold.
+
+## 7. Installed and enabled
+
+**Installed** is a list in the application, one per side:
+
+```ts
+// apps/api/src/modules.ts
+export const installed = [projects, monitoring];
+```
+
+**Enabled** is a row per organization and module in a core table
+(`org_id`, `module_id`, `enabled`, timestamps), cached in Valkey and
+invalidated on change.
+
+Core enforces enabled state; modules do not check it themselves:
+
+| Where               | Behavior when the module is disabled for the organization             |
+| ------------------- | --------------------------------------------------------------------- |
+| HTTP routes         | Request is rejected with `error.module.disabled`                      |
+| Jobs                | Handled by each job's `whenDisabled` policy (section 8)               |
+| Event subscriptions | Event is not delivered to the module and is not stored for later      |
+| Capabilities        | `ctx.capability()` returns `undefined` to other modules               |
+| Web app             | Navigation and routes are hidden; the module's code is not downloaded |
+
+Further rules:
+
+- Migrations run for every installed module, whether or not any organization
+  has enabled it. The schema is the same for everyone.
+- Disabling keeps the module's data. Enabling again restores it. Deleting a
+  module's data is a separate, explicit admin action.
+- Before an admin confirms disabling, core shows how much pending work the
+  module has (held jobs, transfers in progress). This informs; it does not
+  block.
+
+## 8. Jobs of a disabled module
+
+A reminder, a file transfer and a scheduled post are different promises to the
+user, so each job declares what happens to it while its module is disabled.
+
+| Policy   | Behavior                                                                                | Example                                                     |
+| -------- | --------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| `expire` | Dropped once its `expireAfter` has passed                                               | A reminder                                                  |
+| `resume` | Progress is recorded; the job continues automatically after the module is enabled again | A file transfer to archive storage that was already running |
+| `hold`   | Kept, and run only after an explicit decision by the user                               | A scheduled post whose time has passed                      |
+
+The line between `resume` and `hold`:
+
+- **`resume` is for work the user already authorized and that was under way.**
+  It may continue on its own after enabling, including its outside effects. A
+  half-finished transfer finishes.
+- **`hold` is for work whose moment or meaning may have changed while the
+  module was off.** It runs only when a user explicitly says so. A post whose
+  publish time passed is not published by surprise.
+
+Further rules:
+
+- `whenDisabled` is required on every job. There is no default. When unsure,
+  choose `hold`: it is the only policy that can never surprise a user.
+- A resumed job checks its preconditions again before continuing (the target
+  still exists, the settings it relied on are unchanged) and fails visibly if
+  they no longer hold.
+- No job policy can block disabling.
+
+## 9. Data that goes stale while a module is disabled
+
+A disabled module receives no events, so the world can change without it. Two
+rules keep it correct after it is enabled again.
+
+1. **References are resolved when read.** A module stores another
+   capability's id as a plain value. Each time it shows or uses that
+   reference, it asks the capability and handles "not found" and "capability
+   absent". This needs no repair step.
+2. **Copied or computed data is reconciled in `onEnable`.** Anything a module
+   derives from another capability's data (a cached title, a counter, a
+   denormalized status) must be rebuilt from the source when the module is
+   enabled.
+
+`onEnable` runs as a job, may be slow, and must be safe to run more than once.
+Events are not queued for a disabled module, because that queue would have no
+bound.
+
+### Between enabling and the end of reconciliation
+
+Enabling takes effect at once; reconciliation continues in the background.
+During that window:
+
+- The module is usable. Its own data is complete and correct.
+- Derived data that has not been reconciled yet is never shown as if it were
+  current. The module either reads it from the source capability at that
+  moment or shows it as updating.
+- Events are delivered from the moment of enabling. If a new event and the
+  reconciliation touch the same item, the newer source state wins: the
+  reconciliation never overwrites a value written from an event that is more
+  recent than what the reconciliation read.
+
+How a module tracks "not reconciled yet" and compares source versions is an
+implementation detail of the first module that needs it. The behavior above is
+the contract.
+
+## 10. How modules talk
+
+There are two channels. Both are defined in `packages/shared/src/contracts`,
+named after the capability, never after the module.
+
+### Events (asynchronous)
+
+Used to tell others that something happened.
+
+- Name: `<capability>.<entity>.<past-tense-verb>`, for example
+  `work-items.task.completed`.
+- Envelope: `id`, `name`, `version`, `orgId`, `occurredAt`, `actor`, `payload`.
+- Written to the outbox table in the same transaction as the data change, then
+  relayed to BullMQ.
+- Delivery is at-least-once. Every handler must be idempotent.
+- Payload schemas only gain optional fields. A breaking change is a new
+  version of the event, published alongside the old one for a transition
+  period.
+
+### Capabilities (synchronous)
+
+Used to ask a question or request an action and get an answer.
+
+```ts
+const workItems = ctx.capability("work-items");
+const tasks = workItems ? await workItems.listForUser(userId) : [];
+```
+
+- The caller must handle `undefined`.
+- A capability call runs in the caller's request and organization context, and
+  never inside the caller's transaction.
+- Only the owning module writes its data; others ask it through a capability.
+
+### Routes
+
+| Kind             | Path                     | Owner                                                                                  |
+| ---------------- | ------------------------ | -------------------------------------------------------------------------------------- |
+| Module route     | `/api/m/<module-id>/...` | The module. Specific to that module.                                                   |
+| Capability route | `/api/<capability>/...`  | The capability contract. Core registers the route and passes the call to the provider. |
+
+An operation that must keep the same address whichever module provides it,
+such as a request to the AI capability, is a capability route. Its request
+and response schemas live in the contract.
+
+### What is never allowed
+
+- Querying another module's tables.
+- Foreign keys between modules.
+- Importing another module's code or types. Shared types live in the contract.
+
+Foreign keys to core tables (organizations, users) are allowed.
+
+## 11. Data and tenancy
+
+- Each module owns a PostgreSQL schema named after its `id`
+  (`projects.tasks`).
+- Every table has `org_id` and a Row-Level Security policy.
+- The application connects as a role that is neither a superuser nor exempt
+  from Row-Level Security.
+- A module reaches the database only through `ctx.db.tx`.
+- Migrations live in the module's server package and touch only its own
+  schema.
+
+Verified in issue #9 on Bun and Node.js: several hundred concurrent requests
+for four organizations on a five-connection pool, with no row seen across
+organizations and no rows visible outside a transaction.
+
+## 12. Permissions
+
+- A module declares permission keys, namespaced by its `id`, with default
+  roles.
+- Core stores roles, assignments and overrides, and answers `ctx.can()`.
+- A module never implements its own role logic and never reads role tables.
+- When a module is disabled, its permissions disappear from the admin UI but
+  stay stored.
+
+## 13. Workflows and the disable check
+
+- The workflow engine is part of core.
+- A module offers step types through `workflowSteps`. A step type's full name
+  is `<module-id>/<step>`, for example `projects/assign-task`.
+- Workflow definitions are versioned. Each version stores the full names of
+  the steps it uses.
+- A running workflow instance stays bound to the version it started with.
+  Editing the definition creates a new version and does not change running
+  instances.
+
+When an admin asks to disable a module for an organization, core:
+
+1. Finds active workflow versions and running workflow instances in that
+   organization that reference any of the module's step types.
+2. If there are none, disables the module and runs `onDisable`.
+3. If there are some, refuses with `error.module.in_use` and returns the list.
+   The admin changes the active workflows, and waits for or cancels the
+   running instances.
+
+This is the only check that can block disabling. A module cannot add its own.
+
+### Guarantee under concurrency
+
+Disabling a module and activating a workflow that uses it can never both
+succeed. Both operations take the same per-organization lock and make their
+check inside the same transaction as their change: activation checks that
+every referenced module is enabled, and disabling checks that nothing active
+references the module.
+
+The guarantee is fixed here; it is implemented together with the workflow
+engine.
+
+## 14. The web side
+
+A module's web package exports one web manifest:
+
+```ts
+export default defineWebModule({
+  id: "projects",
+  routes: () => import("./routes"), // lazy; downloaded only when enabled
+  navigation: [
+    {
+      key: "projects.nav.tasks",
+      path: "/projects/tasks",
+      permission: "projects.task.read",
+    },
+  ],
+  messages: { en: () => import("./en.json"), ar: () => import("./ar.json") },
+});
+```
+
+- On sign-in the server tells the web app which modules are enabled and which
+  permissions the user has. The web app builds navigation and routes from
+  that.
+- The web package talks to the server only over HTTP, using the request and
+  response schemas in `shared`.
+- Every string exists in English and Arabic. Layout uses logical CSS
+  properties.
+- A module's web package shows another capability's data only by calling the
+  API; it never imports another module's components.
+
+## 15. At most one provider per capability
+
+In one build, a capability never has two providers. How many it must have
+depends on its kind:
+
+| Kind         | Declared by                                                       | Providers in a build                                                             |
+| ------------ | ----------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| **Required** | Core. Core cannot run without it and ships a default.             | Exactly one: an installed module if one provides it, otherwise the core default. |
+| **Optional** | The contract in `shared/contracts`. Modules list it under `uses`. | Zero or one. Zero is valid: the modules that use it see `undefined`.             |
+
+Startup validation:
+
+- If two installed modules provide the same capability, the application
+  refuses to start and names both.
+- If a required capability has neither a module provider nor a core default,
+  the application refuses to start.
+- An optional capability with no provider is not an error.
+
+Zero providers in the build and a provider that is disabled for one
+organization look the same to a caller: `ctx.capability()` returns
+`undefined`.
+
+- Changing which module provides a capability is a change to the installed
+  list, made at build time. Core and other modules do not change, because they
+  depend on the capability and not on its provider.
+
+This is different from configuration inside a provider. Which storage backend
+or which AI vendor an organization uses is a setting of the provider, stored
+per organization and changed in the admin panel.
+
+## 16. Decisions
+
+| #   | Decision                                             | Outcome                                                                                                                                                                                                              |
+| --- | ---------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| D1  | Where capability contracts live                      | `shared/contracts`                                                                                                                                                                                                   |
+| D2  | Separate server and web packages, plus `packages/ui` | Yes; the web package is optional                                                                                                                                                                                     |
+| D3  | No module may require another module                 | Yes                                                                                                                                                                                                                  |
+| D4  | Disabling keeps data                                 | Yes                                                                                                                                                                                                                  |
+| D5  | Migrations run for all installed modules             | Yes                                                                                                                                                                                                                  |
+| D6  | One PostgreSQL schema per module                     | Yes                                                                                                                                                                                                                  |
+| D7  | Routes                                               | `/api/m/<module-id>` for module routes; fixed `/api/<capability>` routes owned by the contract                                                                                                                       |
+| D8  | Jobs of a disabled module                            | Per-job policy: `expire`, `resume` or `hold`. Required on every job, no default. `resume` continues authorized work automatically; `hold` needs an explicit user decision                                            |
+| D9  | Provider selection                                   | Never two providers. Required capabilities have exactly one; optional ones have zero or one. No priorities, no per-organization choice                                                                               |
+| D10 | Transactions                                         | Short and explicit; no external I/O or capability calls inside                                                                                                                                                       |
+| D11 | Stale data after disabling                           | References resolved on read; derived data reconciled in `onEnable`. The module is usable during reconciliation, unreconciled data is read from source or shown as updating, and newer events win over reconciliation |
+| D12 | Workflow concurrency                                 | Shared lock and versioned definitions; guarantee fixed now, built with the engine                                                                                                                                    |
+
+## 17. Adding a module: checklist
+
+1. Add the capability interfaces and event schemas to `shared/contracts`.
+2. Create the server package, and the web package if the module has a user
+   interface, with their Nx tags.
+3. Write the manifest: id, permissions, events, routes, jobs with their
+   `whenDisabled` policy, migrations.
+4. Add the module to the installed lists.
+5. Add English and Arabic messages.
+
+Tests every module must have:
+
+- With the module disabled, nothing else in the product errors.
+- Every used capability can be absent.
+- Disable the module, delete or change something it references elsewhere,
+  enable it again: no stale reference is shown and derived data is correct.
+- Each job behaves according to its policy across disable and enable.
+- `onEnable` gives the same result when run twice.
+- While `onEnable` is still running, no stale derived value is shown as
+  current, and an event that arrives during it is not overwritten.
+- The module works in a build where an optional capability it uses has no
+  provider at all.
+
+## 18. First implementation slice
+
+Enough to build the first module on, and no more:
+
+1. `defineModule`, the installed list, manifest validation and the startup
+   checks from section 15 (no duplicate providers, every required capability
+   has one, every job declares `whenDisabled`).
+2. The enabled table, its cache and the route guard.
+3. `ctx` with `db.tx`, `log`, `org`, `user`, `can`, and the transaction
+   timeout and development warning.
+4. Permission declaration and registration.
+5. Events with the outbox and one subscriber.
+6. The capability registry and capability routes.
+7. Job registration with the three `whenDisabled` policies.
+8. `defineWebModule`, the bootstrap response and lazy routes.
+
+Workflow step types, definition versioning and the disable check follow when
+the workflow engine is built.

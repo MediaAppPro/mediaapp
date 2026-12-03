@@ -35,13 +35,21 @@ Container images are Linux only.
 ## Layout
 
 ```
-apps/api        Fastify server; composes core and modules
-apps/web        React app (Vite)
+apps/api        Fastify server; composes core and module server packages
+apps/web        React app (Vite); composes module web packages
 apps/docs       Documentation (Fumadocs)
-packages/core   Auth, organizations, permissions, workflows, settings
-packages/modules/<name>   One package per module
-packages/shared Schemas, types, error codes used by api and web
+packages/core   Auth, organizations, permissions, settings, events,
+                workflows, the module registry
+packages/shared Schemas, types, error codes; capability contracts and
+                event schemas in src/contracts
+packages/ui     Shared React components
+packages/modules/<id>/server   A module's server package (required)
+packages/modules/<id>/web      A module's web package (only if it has a UI)
 ```
+
+The module contract (`apps/docs/content/docs/module-contract.mdx`) is the
+source of truth for module design. The rules below summarize it; where they
+seem to differ, the contract wins and this file must be fixed.
 
 ## Commands
 
@@ -87,32 +95,72 @@ refreshes the graph, but it does not typecheck or check formatting.
 
 ## Architecture rules
 
-1. **Modules never import each other.** A module may import `core` and
-   `shared` only. Modules talk through events and through interfaces declared
-   in `shared`. The Nx boundary lint enforces this; do not disable it.
-2. **Every module has a manifest** declaring what it provides, what it
-   requires, its permissions, its routes and its migrations.
-3. **A module is a Fastify plugin.** It registers its own routes, hooks and
-   decorators inside its own scope.
-4. **Installed and enabled are different.** Installed is decided at build time.
-   Enabled is a per-organization setting in the database. Always check enabled
-   state at the route and job level.
-5. **Disabling a module must not break another.** If code needs a capability
-   from another module, it asks for the interface and handles its absence.
-   The only block on disabling is an active workflow that uses the module.
-6. **Core does not know module names.** No `if (module === "mam")` in core.
-7. **The web app imports only `shared`.** How module UI reaches the web app
-   will be decided in the module contract.
+1. **Imports follow one table.** The Nx boundary lint enforces it; do not
+   disable it.
+
+   | From          | May import                          | Nx tag               |
+   | ------------- | ----------------------------------- | -------------------- |
+   | `apps/api`    | `core`, `shared`, any module server | `type:api`           |
+   | `apps/web`    | `shared`, `ui`, any module web      | `type:web`           |
+   | module server | `core`, `shared`                    | `type:module-server` |
+   | module web    | `shared`, `ui`                      | `type:module-web`    |
+   | `core`        | `shared`                            | `type:core`          |
+   | `ui`          | `shared`                            | `type:ui`            |
+   | `shared`      | nothing else                        | `type:shared`        |
+
+2. **Modules never import each other,** on either side. They talk through
+   events and capabilities whose interfaces and schemas live in
+   `packages/shared/src/contracts`, named after the capability, never after
+   the module. A module never queries another module's tables and never adds
+   a foreign key to them; foreign keys to core tables are allowed.
+3. **Every module has a manifest.** The server package exports one
+   `defineModule(...)`; a web package exports one `defineWebModule(...)`.
+   A module lists the capabilities it can use under `uses`; it may never
+   require another module, and must work when a used capability is absent.
+4. **A module reaches everything through `ctx`.** It never imports a database
+   pool, a cache client or another module directly. Its routes are a Fastify
+   plugin mounted at `/api/m/<module-id>`.
+5. **Installed and enabled are different.** Installed is the list in the app,
+   decided at build time. Enabled is a per-organization row in the database.
+   Core enforces enabled state for routes, jobs, event delivery, capabilities
+   and the web app; modules do not check it themselves.
+6. **Disabling a module must not break another.** Disabling keeps the
+   module's data. The only block on disabling is an active workflow that uses
+   the module.
+7. **Every job declares `whenDisabled`:** `expire` (with `expireAfter`),
+   `resume` or `hold`. There is no default; a manifest with a job that omits
+   it is rejected at startup. When unsure, choose `hold`.
+8. **At most one provider per capability.** A required capability has exactly
+   one provider (an installed module, otherwise the core default); an
+   optional one has zero or one. Two installed providers of the same
+   capability stop the application at startup. There are no priorities and no
+   per-organization choice of provider.
+9. **Core does not know module names.** No `if (module === "mam")` in core.
 
 ## Data rules
 
 - Every table that holds organization data has an `org_id` column and a
   PostgreSQL Row-Level Security policy. No exceptions, including join tables.
-- Set the organization context inside the request transaction with
+- Each module owns one PostgreSQL schema named after its `id`. Its
+  migrations live in its server package and touch only that schema.
+  Migrations run for every installed module, enabled or not.
+- Set the organization context inside each transaction with
   `set_config('app.org_id', $1, true)`. Never set it on a pooled connection
   outside a transaction.
 - Use named prepared statements for hot queries.
 - Schema changes go through migrations owned by the package that owns the table.
+
+## Transaction rules
+
+- There is no request-wide transaction. Open a transaction (`ctx.db.tx`)
+  only around the statements that must succeed or fail together, and close it
+  before doing anything slow.
+- No external I/O inside a transaction: no HTTP calls, no storage, no AI
+  providers, no waiting on a queue.
+- No capability calls inside a transaction.
+- Slow work follows one pattern: transaction 1 records the intent and
+  enqueues a job through the outbox; the job does the external work with no
+  transaction open; transaction 2 records the result.
 - Flexible metadata goes in `jsonb` columns, not in new tables per field.
 - Events that must not be lost are written to an outbox table in the same
   transaction as the data change, then relayed to BullMQ.

@@ -24,25 +24,38 @@ export default tseslint.config(
         {
           enforceBuildableLibDependency: false,
           allow: [],
+          // The allowed-imports table from the module contract, section 3.
           depConstraints: [
             {
               sourceTag: "type:api",
               onlyDependOnLibsWithTags: [
                 "type:core",
                 "type:shared",
-                "type:module",
+                "type:module-server",
               ],
             },
             {
               sourceTag: "type:web",
-              onlyDependOnLibsWithTags: ["type:shared"],
+              onlyDependOnLibsWithTags: [
+                "type:shared",
+                "type:ui",
+                "type:module-web",
+              ],
             },
             {
-              sourceTag: "type:module",
+              sourceTag: "type:module-server",
               onlyDependOnLibsWithTags: ["type:core", "type:shared"],
             },
             {
+              sourceTag: "type:module-web",
+              onlyDependOnLibsWithTags: ["type:shared", "type:ui"],
+            },
+            {
               sourceTag: "type:core",
+              onlyDependOnLibsWithTags: ["type:shared"],
+            },
+            {
+              sourceTag: "type:ui",
               onlyDependOnLibsWithTags: ["type:shared"],
             },
             {
