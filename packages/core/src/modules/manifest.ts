@@ -78,10 +78,22 @@ const RESERVED_IDS: readonly string[] = [
   "public",
 ];
 
+/**
+ * Capabilities core itself provides. They are always present, so modules never
+ * list them under `uses`, and any module may subscribe to their events. None
+ * yet; core adds them as it grows.
+ */
+export const CORE_CAPABILITIES: readonly string[] = [];
+
 /** `<capability>.<entity>.<past-tense-verb>`, each part lower-case kebab. */
 function isEventName(name: string): boolean {
   const parts = name.split(".");
   return parts.length === 3 && parts.every((part) => KEBAB.test(part));
+}
+
+/** The capability an event belongs to: the first part of its name. */
+export function eventCapability(name: string): string {
+  return name.split(".", 1)[0] ?? "";
 }
 
 export function isModuleId(id: string): boolean {
@@ -97,8 +109,15 @@ export function isCapabilityName(name: string): boolean {
   return KEBAB.test(name);
 }
 
-/** Every rule the manifest breaks, as messages for the operator. */
-export function validateManifest(manifest: ModuleManifest): string[] {
+/**
+ * Every rule the manifest breaks, as messages for the operator.
+ * `coreCapabilities` are the capabilities whose events any module may
+ * subscribe to.
+ */
+export function validateManifest(
+  manifest: ModuleManifest,
+  coreCapabilities: readonly string[] = CORE_CAPABILITIES,
+): string[] {
   const { id } = manifest;
   if (typeof id !== "string" || !isModuleId(id)) {
     return [
@@ -138,20 +157,47 @@ export function validateManifest(manifest: ModuleManifest): string[] {
     seenPermissions.add(permission.key);
   }
 
+  const provided = Object.keys(manifest.provides ?? {});
   const events = manifest.events ?? {};
-  for (const name of [
-    ...(events.emits ?? []),
-    ...Object.keys(events.subscribes ?? {}),
-  ]) {
+  const badEventName = (name: string) =>
+    `${at} names event "${name}", which must be <capability>.<entity>.<past-tense-verb>`;
+
+  const emits = events.emits ?? [];
+  for (const name of emits) {
     if (!isEventName(name)) {
+      problems.push(badEventName(name));
+    } else if (!provided.includes(eventCapability(name))) {
       problems.push(
-        `${at} names event "${name}", which must be <capability>.<entity>.<past-tense-verb>`,
+        `${at} emits "${name}", but a module may only emit events of a capability it provides`,
+      );
+    }
+  }
+  if (new Set(emits).size !== emits.length) {
+    problems.push(`${at} lists an event under "emits" more than once`);
+  }
+
+  for (const name of Object.keys(events.subscribes ?? {})) {
+    if (!isEventName(name)) {
+      problems.push(badEventName(name));
+      continue;
+    }
+    const capability = eventCapability(name);
+    if (
+      !uses.includes(capability) &&
+      !provided.includes(capability) &&
+      !coreCapabilities.includes(capability)
+    ) {
+      problems.push(
+        `${at} subscribes to "${name}", but "${capability}" is not under its "uses", not a capability it provides and not a core capability`,
       );
     }
   }
 
   for (const [name, job] of Object.entries(manifest.jobs ?? {})) {
     const where = `${at} job "${name}"`;
+    if (!name.startsWith(`${id}.`)) {
+      problems.push(`${where} must have a key that starts with "${id}."`);
+    }
     if (typeof job.run !== "function") {
       problems.push(`${where} has no run function`);
     }

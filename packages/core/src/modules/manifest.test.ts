@@ -129,6 +129,7 @@ describe("validateManifest", () => {
   it("requires event names of three kebab parts", () => {
     const problems = validateManifest({
       id: "projects",
+      provides: { "work-items": () => ({}) },
       events: {
         emits: ["work-items.task.created", "task.created", "a.b.c.d"],
         subscribes: { "Assets.asset.deleted": run },
@@ -137,7 +138,97 @@ describe("validateManifest", () => {
     expect(problems).toHaveLength(3);
   });
 
+  describe("emits", () => {
+    it("accepts events of a capability the module provides", () => {
+      expect(
+        validateManifest({
+          id: "projects",
+          provides: { "work-items": () => ({}) },
+          events: { emits: ["work-items.task.created"] },
+        }),
+      ).toEqual([]);
+    });
+
+    it("rejects events of a capability the module does not provide", () => {
+      for (const name of [
+        "projects.task.created",
+        "assets.asset.deleted",
+        "work-items.task.created",
+      ]) {
+        const problems = validateManifest({
+          id: "projects",
+          uses: ["assets", "work-items"],
+          events: { emits: [name] },
+        });
+        expect(problems).toHaveLength(1);
+        expect(problems[0]).toContain(name);
+      }
+    });
+
+    it("rejects an event listed twice", () => {
+      expect(
+        validateManifest({
+          id: "projects",
+          provides: { "work-items": () => ({}) },
+          events: {
+            emits: ["work-items.task.created", "work-items.task.created"],
+          },
+        }),
+      ).toHaveLength(1);
+    });
+  });
+
+  describe("subscribes", () => {
+    it("accepts events of a used, a provided or a core capability", () => {
+      expect(
+        validateManifest(
+          {
+            id: "projects",
+            provides: { "work-items": () => ({}) },
+            uses: ["assets"],
+            events: {
+              subscribes: {
+                "assets.asset.deleted": run,
+                "work-items.task.created": run,
+                "members.member.removed": run,
+              },
+            },
+          },
+          ["members"],
+        ),
+      ).toEqual([]);
+    });
+
+    it("rejects events of any other capability", () => {
+      const problems = validateManifest({
+        id: "projects",
+        uses: ["assets"],
+        events: {
+          subscribes: {
+            "review.item.approved": run,
+            "members.member.removed": run,
+          },
+        },
+      });
+      expect(problems).toHaveLength(2);
+      expect(problems[0]).toContain("review.item.approved");
+      expect(problems[1]).toContain("members.member.removed");
+    });
+  });
+
   describe("jobs", () => {
+    it("requires a job key that starts with the module id", () => {
+      for (const key of ["reminders", "projectsx.reminders", "review.sync"]) {
+        const problems = validateManifest({
+          id: "projects",
+          jobs: { [key]: { run, whenDisabled: "hold" } },
+        });
+        expect(problems).toEqual([
+          `module "projects" job "${key}" must have a key that starts with "projects."`,
+        ]);
+      }
+    });
+
     it("rejects a job without whenDisabled", () => {
       const problems = validateManifest(
         loose({ id: "projects", jobs: { "projects.sync": { run } } }),

@@ -10,8 +10,10 @@ export type {
 export { loadEnv } from "./env.ts";
 export type { Env } from "./env.ts";
 export {
+  CORE_CAPABILITIES,
   ModuleDefinitionError,
   defineModule,
+  eventCapability,
   validateManifest,
 } from "./modules/manifest.ts";
 export type {
@@ -32,6 +34,7 @@ export {
 } from "./modules/registry.ts";
 export type {
   CapabilityProvider,
+  CoreDeclarations,
   ModuleRegistry,
   RequiredCapability,
 } from "./modules/registry.ts";

@@ -1,4 +1,5 @@
 import {
+  CORE_CAPABILITIES,
   type CapabilityFactory,
   type ModuleManifest,
   isCapabilityName,
@@ -17,6 +18,14 @@ export interface RequiredCapability {
 
 /** The capabilities core requires. None yet; core adds them as it grows. */
 export const CORE_REQUIRED_CAPABILITIES: readonly RequiredCapability[] = [];
+
+/** What core declares to the registry. Defaults to core's own lists. */
+export interface CoreDeclarations {
+  /** Capabilities core cannot run without. */
+  required?: readonly RequiredCapability[];
+  /** Capabilities core provides itself; any module may subscribe to their events. */
+  capabilities?: readonly string[];
+}
 
 /** Who provides a capability in this build. */
 export type CapabilityProvider =
@@ -54,19 +63,24 @@ export class ModuleStartupError extends Error {
  * - a manifest breaks the contract (including a job without `whenDisabled`);
  * - two installed modules share an id;
  * - two installed modules provide the same capability;
+ * - two installed modules emit the same event;
  * - a required capability has neither a module provider nor a core default.
  * An optional capability with no provider is not an error.
  */
 export function createModuleRegistry(
   installed: readonly ModuleManifest[],
-  required: readonly RequiredCapability[] = CORE_REQUIRED_CAPABILITIES,
+  {
+    required = CORE_REQUIRED_CAPABILITIES,
+    capabilities = CORE_CAPABILITIES,
+  }: CoreDeclarations = {},
 ): ModuleRegistry {
   const problems: string[] = [];
   const modules = new Map<string, ModuleManifest>();
   const providers = new Map<string, CapabilityProvider>();
+  const emitters = new Map<string, string>();
 
   for (const manifest of installed) {
-    const manifestProblems = validateManifest(manifest);
+    const manifestProblems = validateManifest(manifest, capabilities);
     if (manifestProblems.length > 0) {
       problems.push(...manifestProblems);
       continue;
@@ -86,6 +100,17 @@ export function createModuleRegistry(
         continue;
       }
       providers.set(name, { kind: "module", moduleId: manifest.id, create });
+    }
+
+    for (const event of manifest.events?.emits ?? []) {
+      const emitter = emitters.get(event);
+      if (emitter !== undefined) {
+        problems.push(
+          `event "${event}" is emitted by both "${emitter}" and "${manifest.id}"; an event has one emitter`,
+        );
+        continue;
+      }
+      emitters.set(event, manifest.id);
     }
   }
 

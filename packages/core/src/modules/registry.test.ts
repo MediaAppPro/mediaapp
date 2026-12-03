@@ -70,10 +70,9 @@ describe("createModuleRegistry", () => {
 
   describe("required capabilities", () => {
     it("uses the core default when no module provides it", () => {
-      const registry = createModuleRegistry(
-        [],
-        [{ name: "storage", coreDefault: factory }],
-      );
+      const registry = createModuleRegistry([], {
+        required: [{ name: "storage", coreDefault: factory }],
+      });
       expect(registry.provider("storage")).toEqual({
         kind: "core",
         create: factory,
@@ -84,7 +83,7 @@ describe("createModuleRegistry", () => {
       const moduleFactory = () => ({ module: true });
       const registry = createModuleRegistry(
         [{ id: "s3-storage", provides: { storage: moduleFactory } }],
-        [{ name: "storage", coreDefault: factory }],
+        { required: [{ name: "storage", coreDefault: factory }] },
       );
       expect(registry.provider("storage")).toEqual({
         kind: "module",
@@ -96,14 +95,14 @@ describe("createModuleRegistry", () => {
     it("accepts a module provider when core has no default", () => {
       const registry = createModuleRegistry(
         [{ id: "s3-storage", provides: { storage: factory } }],
-        [{ name: "storage" }],
+        { required: [{ name: "storage" }] },
       );
       expect(registry.provider("storage")?.kind).toBe("module");
     });
 
     it("refuses to start when there is neither a module provider nor a core default", () => {
       const problems = startupProblems(() =>
-        createModuleRegistry([], [{ name: "storage" }]),
+        createModuleRegistry([], { required: [{ name: "storage" }] }),
       );
       expect(problems).toHaveLength(1);
       expect(problems[0]).toContain('"storage"');
@@ -112,15 +111,62 @@ describe("createModuleRegistry", () => {
     it("rejects a required capability declared twice", () => {
       expect(
         startupProblems(() =>
-          createModuleRegistry(
-            [],
-            [
+          createModuleRegistry([], {
+            required: [
               { name: "storage", coreDefault: factory },
               { name: "storage", coreDefault: factory },
             ],
-          ),
+          }),
         ),
       ).toHaveLength(1);
+    });
+  });
+
+  describe("events", () => {
+    it("refuses to start when two modules emit the same event, naming both", () => {
+      // Each manifest is valid on its own; only together do they clash.
+      const problems = startupProblems(() =>
+        createModuleRegistry([
+          {
+            id: "projects",
+            provides: { "work-items": factory },
+            events: { emits: ["work-items.task.created"] },
+          },
+          {
+            id: "tickets",
+            provides: { "work-items": factory },
+            events: { emits: ["work-items.task.created"] },
+          },
+        ]),
+      );
+      const clash = problems.find((p) =>
+        p.startsWith('event "work-items.task.created"'),
+      );
+      expect(clash).toContain('"projects"');
+      expect(clash).toContain('"tickets"');
+    });
+
+    it("refuses to start when a module emits an event of a capability it does not provide", () => {
+      const problems = startupProblems(() =>
+        createModuleRegistry([
+          { id: "projects", events: { emits: ["assets.asset.deleted"] } },
+        ]),
+      );
+      expect(problems).toHaveLength(1);
+      expect(problems[0]).toContain("assets.asset.deleted");
+    });
+
+    it("lets a module subscribe to the events of a core capability", () => {
+      const projects: ModuleManifest = {
+        id: "projects",
+        events: { subscribes: { "members.member.removed": factory } },
+      };
+      expect(() =>
+        createModuleRegistry([projects], { capabilities: ["members"] }),
+      ).not.toThrow();
+      const problems = startupProblems(() => createModuleRegistry([projects]));
+      expect(problems).toHaveLength(1);
+      expect(problems[0]).toContain('"members.member.removed"');
     });
   });
 
@@ -139,7 +185,7 @@ describe("createModuleRegistry", () => {
           { id: "tickets", provides: { "work-items": factory } },
           { id: "Bad" },
         ],
-        [{ name: "storage" }],
+        { required: [{ name: "storage" }] },
       ),
     );
     expect(problems).toHaveLength(3);
