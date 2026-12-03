@@ -16,6 +16,7 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
+import type { Role } from "@mediaapp/shared";
 import { user } from "./auth-schema.ts";
 
 export * from "./auth-schema.ts";
@@ -29,8 +30,8 @@ const currentOrg = sql`nullif(current_setting('app.org_id', true), '')::uuid`;
 /** The user set with `set_config('app.user_id', ..., true)`. */
 const currentUser = sql`nullif(current_setting('app.user_id', true), '')::uuid`;
 
-export const ROLES = ["owner", "admin", "member"] as const;
-export type Role = (typeof ROLES)[number];
+// The roles are defined once, in the shared schemas.
+export { ROLES, type Role } from "@mediaapp/shared";
 
 export const organization = coreSchema
   .table(

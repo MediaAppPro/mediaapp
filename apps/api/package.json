@@ -11,10 +11,12 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
+    "@fastify/type-provider-zod": "catalog:",
     "@mediaapp/core": "workspace:*",
     "@mediaapp/shared": "workspace:*",
     "better-auth": "catalog:",
-    "fastify": "catalog:"
+    "fastify": "catalog:",
+    "zod": "catalog:"
   },
   "nx": {
     "tags": [

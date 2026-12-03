@@ -208,7 +208,15 @@ refreshes the graph, but it does not typecheck or check formatting.
 - Emails, notifications and exports are rendered on the server using the
   locale saved in the user's profile.
 - Request and response schemas live in `packages/shared` and are the single
-  source for validation, TypeScript types and OpenAPI.
+  source for validation, TypeScript types and OpenAPI. They are Zod schemas,
+  built from the shared blocks in `packages/shared/src/schemas/common.ts`
+  (`id`, `timestamp`, `email`, `slug`), and routes declare them with
+  `defineRoutes`.
+- HTTP request schemas refuse unknown fields (strict objects). Event payload
+  schemas ignore unknown fields, because payloads only gain optional fields
+  and a handler must accept a payload from a newer emitter.
+- Every string and array in a request schema has an upper bound. A test in
+  `packages/shared` checks every route declared with `defineRoutes`.
 - English and Arabic are both first-class. Every user-facing string ships in
   both, and so does every docs page in `apps/docs`. Use CSS logical
   properties (`margin-inline-start`, not `margin-left`).
