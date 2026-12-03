@@ -1,0 +1,99 @@
+---
+title: Accounts and organizations
+description: First-run setup, signing in, organizations, members and invitations.
+---
+
+<Callout>
+  The web pages for these steps are not built yet. Until they are, each step is
+  available through the API routes listed at the end of this page.
+</Callout>
+
+## First-run setup
+
+A new installation has no accounts and no organization. While that is true,
+the API writes a one-time **setup token** to its log when it starts:
+
+```
+First-run setup is open. Use this setup token to create the first account and organization: <token> .
+```
+
+Open the setup page and enter the token, your name, email and password, and
+the organization's name and short name (lower-case letters, digits and
+hyphens). This creates your account as the organization's **owner** and signs
+you in.
+
+- Only the token from the latest startup works. Restarting the API, or
+  starting another API instance, replaces it.
+- The token works once. After setup no token is made or logged, and the setup
+  page answers that setup is complete.
+
+## Signing in
+
+You sign in with your email and password. Your session is stored in
+PostgreSQL, with Valkey as a fast cache in front of it:
+
+- If Valkey stops or loses its data, everyone stays signed in.
+- While Valkey is unreachable, signing out and ending other sessions are
+  refused with `error.service.unavailable`. Try again once Valkey is back.
+  This makes sure an ended session cannot come back from the cache.
+
+There is no public sign-up. Accounts are created by first-run setup and by
+accepting an invitation.
+
+## Organizations and roles
+
+Every member has one role in an organization:
+
+| Role     | Can                                                    |
+| -------- | ------------------------------------------------------ |
+| `owner`  | Everything an admin can, and invite or promote owners. |
+| `admin`  | Invite members and admins, and remove members.         |
+| `member` | Use the organization's modules.                        |
+
+An organization always keeps at least one owner. Removing the last owner is
+refused with `error.organization.last_owner`.
+
+When you belong to several organizations, you choose the one you work in. A
+member who is removed loses access on their very next request.
+
+## Invitations
+
+Owners and admins invite people by email address and role.
+
+- **No email sender configured:** the invitation is created and its link is
+  shown once, to copy and send any way you like. To get a new link, invite the
+  same address again; the earlier link stops working.
+- **Email sender configured:** the link is emailed to the invited address.
+
+The link opens a page that shows the organization, the email address and the
+role. The person sets their name and password, and their account is created
+with the invited email address. Someone who already has an account signs in
+first and then accepts.
+
+An invitation:
+
+- expires after 7 days;
+- works once;
+- works only for the invited email address (`error.invitation.email_mismatch`
+  otherwise, and the invitation stays valid for the right person);
+- is answered with `error.invitation.invalid` when it is unknown, expired,
+  used or replaced, without saying which.
+
+## API routes
+
+| Route                                           | Purpose                                                    |
+| ----------------------------------------------- | ---------------------------------------------------------- |
+| `GET /api/setup`                                | Whether first-run setup is open                            |
+| `POST /api/setup`                               | Create the owner and the organization with the setup token |
+| `POST /api/auth/sign-in/email`                  | Sign in                                                    |
+| `POST /api/auth/sign-out`                       | Sign out                                                   |
+| `GET /api/organizations`                        | Your organizations and your role in each                   |
+| `POST /api/session/organization`                | Choose the organization to work in                         |
+| `GET /api/organizations/current`                | The chosen organization and your role                      |
+| `POST /api/organizations/current/invitations`   | Invite someone                                             |
+| `DELETE /api/organizations/current/members/:id` | Remove a member                                            |
+| `GET /api/invitations/preview?org=…&token=…`    | What an invitation offers                                  |
+| `POST /api/invitations/accept`                  | Accept an invitation                                       |
+
+Every error is returned as a code with parameters, for example
+`{ "code": "error.setup.token_invalid", "params": {} }`.

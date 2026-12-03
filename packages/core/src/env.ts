@@ -4,6 +4,7 @@ export interface Env {
   cacheUrl: string;
   /** 32 bytes, decoded from base64. */
   encryptionKey: Buffer;
+  multiTenant: boolean;
 }
 
 type Source = Readonly<Record<string, string | undefined>>;
@@ -32,5 +33,6 @@ export function loadEnv(source: Source = process.env): Env {
     databaseUrl: required(source, "DATABASE_URL"),
     cacheUrl: required(source, "CACHE_URL"),
     encryptionKey: decodeKey(required(source, "ENCRYPTION_KEY")),
+    multiTenant: source["MEDIAAPP_MULTI_TENANT"]?.trim() === "true",
   };
 }

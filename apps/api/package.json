@@ -13,6 +13,7 @@
   "dependencies": {
     "@mediaapp/core": "workspace:*",
     "@mediaapp/shared": "workspace:*",
+    "better-auth": "catalog:",
     "fastify": "catalog:"
   },
   "nx": {
