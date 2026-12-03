@@ -3,7 +3,7 @@ title: Module contract
 description: What a module is, what it may touch, and how modules cooperate without depending on each other.
 ---
 
-Status: **approved v0.3.** All decisions so far are recorded in section 16. Code samples show intent, not final signatures.
+Status: **approved v0.4.** All decisions so far are recorded in section 16. Code samples show intent, not final signatures.
 
 ## 1. Purpose
 
@@ -116,6 +116,15 @@ Rules:
   permission keys and stored workflow definitions.
 - **Every job declares `whenDisabled`.** It is required; a manifest with a job
   that omits it is rejected at startup. See section 8.
+- **Job keys start with the module id,** for example `projects.reminders`.
+- **A module emits only the events of a capability it provides.** The first
+  part of an event name is its capability (section 10), so `projects` may
+  emit `work-items.task.created` only if it provides `work-items`. An event
+  name is emitted by one installed module only. The registry reports both at
+  startup.
+- **A module subscribes only to events it may know about:** events of a
+  capability listed under its `uses`, of a capability it provides, or of a
+  capability core declares.
 - **Reserved for later, not in the first version:** MCP tools, search
   providers, dashboard widgets, notification types.
 
