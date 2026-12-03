@@ -1,3 +1,5 @@
+import { isIP } from "node:net";
+
 /** The only values MediaApp reads from the environment. */
 export interface Env {
   databaseUrl: string;
@@ -10,6 +12,11 @@ export interface Env {
    * Required in production; absent otherwise.
    */
   publicUrl?: string;
+  /**
+   * Reverse proxies whose `X-Forwarded-For` is believed: addresses or CIDR
+   * ranges. Empty trusts none.
+   */
+  trustedProxies: string[];
 }
 
 type Source = Readonly<Record<string, string | undefined>>;
@@ -50,6 +57,29 @@ function decodePublicUrl(value: string): string {
   return url.origin;
 }
 
+function isProxyEntry(entry: string): boolean {
+  const [address = "", prefix, ...rest] = entry.split("/");
+  const family = isIP(address);
+  if (family === 0 || rest.length > 0) return false;
+  if (prefix === undefined) return true;
+  if (!/^\d{1,3}$/.test(prefix)) return false;
+  return Number(prefix) <= (family === 4 ? 32 : 128);
+}
+
+function decodeProxies(value: string | undefined): string[] {
+  const entries = (value ?? "")
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+  const invalid = entries.filter((entry) => !isProxyEntry(entry));
+  if (invalid.length > 0) {
+    throw new Error(
+      `TRUSTED_PROXIES must list IP addresses or CIDR ranges separated by commas; not valid: ${invalid.join(", ")}.`,
+    );
+  }
+  return entries;
+}
+
 /** Reads and validates the boot configuration. Fails fast on anything missing. */
 export function loadEnv(source: Source = process.env): Env {
   const production = source["NODE_ENV"]?.trim() === "production";
@@ -62,5 +92,6 @@ export function loadEnv(source: Source = process.env): Env {
     encryptionKey: decodeKey(required(source, "ENCRYPTION_KEY")),
     multiTenant: source["MEDIAAPP_MULTI_TENANT"]?.trim() === "true",
     ...(publicUrl ? { publicUrl: decodePublicUrl(publicUrl) } : {}),
+    trustedProxies: decodeProxies(source["TRUSTED_PROXIES"]),
   };
 }

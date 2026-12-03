@@ -353,4 +353,78 @@ describe("first-run setup and sessions", () => {
       down.disconnect();
     });
   });
+
+  describe("client address behind a reverse proxy", () => {
+    const LIMIT = RATE_LIMITS.rules["/sign-in/*"].max;
+
+    const attempt = (
+      target: FastifyInstance,
+      remoteAddress: string,
+      forwardedFor: string,
+    ) =>
+      target.inject({
+        method: "POST",
+        url: "/api/auth/sign-in/email",
+        remoteAddress,
+        headers: { ...ORIGIN, "x-forwarded-for": forwardedFor },
+        payload: { email: OWNER.email, password: "wrong password" },
+      });
+
+    it("limits each client separately when the proxy is trusted", async () => {
+      const proxy = freshAddress();
+      const behindProxy = buildTestApp(
+        database.client,
+        cache,
+        {},
+        {
+          trustProxy: [proxy],
+        },
+      );
+      const client = freshAddress();
+      for (let i = 0; i < LIMIT; i++) {
+        expect((await attempt(behindProxy, proxy, client)).statusCode).toBe(
+          401,
+        );
+      }
+      expect((await attempt(behindProxy, proxy, client)).statusCode).toBe(429);
+      // Another client behind the same proxy has its own count.
+      expect(
+        (await attempt(behindProxy, proxy, freshAddress())).statusCode,
+      ).toBe(401);
+      await behindProxy.close();
+    });
+
+    it("ignores a forged X-Forwarded-For when no proxy is trusted", async () => {
+      const address = freshAddress();
+      for (let i = 0; i < LIMIT; i++) {
+        expect((await attempt(app, address, freshAddress())).statusCode).toBe(
+          401,
+        );
+      }
+      expect((await attempt(app, address, freshAddress())).statusCode).toBe(
+        429,
+      );
+    });
+
+    it("ignores X-Forwarded-For from an address that is not the proxy", async () => {
+      const behindProxy = buildTestApp(
+        database.client,
+        cache,
+        {},
+        {
+          trustProxy: [freshAddress()],
+        },
+      );
+      const direct = freshAddress();
+      for (let i = 0; i < LIMIT; i++) {
+        expect(
+          (await attempt(behindProxy, direct, freshAddress())).statusCode,
+        ).toBe(401);
+      }
+      expect(
+        (await attempt(behindProxy, direct, freshAddress())).statusCode,
+      ).toBe(429);
+      await behindProxy.close();
+    });
+  });
 });

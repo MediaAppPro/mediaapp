@@ -65,4 +65,34 @@ describe("loadEnv", () => {
       }
     });
   });
+
+  describe("TRUSTED_PROXIES", () => {
+    it("trusts no proxy by default", () => {
+      expect(loadEnv(valid).trustedProxies).toEqual([]);
+    });
+
+    it("reads addresses and CIDR ranges", () => {
+      expect(
+        loadEnv({
+          ...valid,
+          TRUSTED_PROXIES: " 10.0.0.5, 172.16.0.0/12 ,fd00::/8,::1",
+        }).trustedProxies,
+      ).toEqual(["10.0.0.5", "172.16.0.0/12", "fd00::/8", "::1"]);
+    });
+
+    it("refuses anything else", () => {
+      for (const value of [
+        "nginx",
+        "10.0.0.0/33",
+        "10.0.0.1/8/1",
+        "fd00::/129",
+        "10.0.0.300",
+        "true",
+      ]) {
+        expect(() => loadEnv({ ...valid, TRUSTED_PROXIES: value })).toThrow(
+          "TRUSTED_PROXIES",
+        );
+      }
+    });
+  });
 });

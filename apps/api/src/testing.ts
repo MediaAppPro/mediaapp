@@ -8,6 +8,7 @@ import {
   createDatabase,
   migrateCore,
 } from "@mediaapp/core";
+import type { FastifyServerOptions } from "fastify";
 import { type AuthServices } from "./auth.ts";
 import { buildApp } from "./app.ts";
 import { serviceUrls } from "./verification/services.ts";
@@ -86,6 +87,7 @@ export function buildTestApp(
   client: DatabaseClient,
   cache: Cache,
   overrides: Partial<AuthServices> = {},
+  serverOptions: FastifyServerOptions = {},
 ) {
   const services: AuthServices = {
     db: client.db,
@@ -100,7 +102,7 @@ export function buildTestApp(
     multiTenant: false,
     ...overrides,
   };
-  return buildApp({ logger: false }, [], services);
+  return buildApp({ logger: false, ...serverOptions }, [], services);
 }
 
 /** The `cookie` request header built from a response's Set-Cookie headers. */
