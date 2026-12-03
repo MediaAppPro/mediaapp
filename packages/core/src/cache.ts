@@ -1,4 +1,5 @@
 import { Redis } from "ioredis";
+import { CoreError } from "./errors.ts";
 
 export type Cache = Redis;
 
@@ -29,4 +30,25 @@ export function createCache(
       : { maxRetriesPerRequest: 3 }),
     ...(keyPrefix ? { keyPrefix } : {}),
   });
+}
+
+/** Reports a Valkey failure that a caller falls back from. */
+export type CacheErrorReporter = (operation: string, error: unknown) => void;
+
+/**
+ * Deletes a cached value that a change makes stale. Called inside the
+ * transaction that makes the change, so if Valkey is down the change fails
+ * with `error.service.unavailable` instead of leaving a stale value behind.
+ */
+export async function forgetCached(
+  cache: Cache,
+  key: string,
+  onCacheError?: CacheErrorReporter,
+): Promise<void> {
+  try {
+    await cache.del(key);
+  } catch (error) {
+    onCacheError?.("delete", error);
+    throw new CoreError("error.service.unavailable", 503);
+  }
 }

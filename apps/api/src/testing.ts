@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import {
   type Cache,
   type DatabaseClient,
+  type ModuleManifest,
   createAuth,
   createCache,
   createDatabase,
@@ -88,6 +89,7 @@ export function buildTestApp(
   cache: Cache,
   overrides: Partial<AuthServices> = {},
   serverOptions: FastifyServerOptions = {},
+  modules: readonly ModuleManifest[] = [],
 ) {
   const services: AuthServices = {
     db: client.db,
@@ -102,7 +104,7 @@ export function buildTestApp(
     multiTenant: false,
     ...overrides,
   };
-  return buildApp({ logger: false, ...serverOptions }, [], services);
+  return buildApp({ logger: false, ...serverOptions }, modules, services);
 }
 
 /** The `cookie` request header built from a response's Set-Cookie headers. */

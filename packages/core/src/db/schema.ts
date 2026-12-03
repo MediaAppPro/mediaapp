@@ -136,6 +136,37 @@ export const invitation = coreSchema
   .enableRLS();
 
 /**
+ * Which installed modules an organization has turned on (module contract,
+ * section 7). No row means disabled. Disabling keeps the module's data.
+ */
+export const organizationModule = coreSchema
+  .table(
+    "organization_module",
+    {
+      orgId: uuid("org_id")
+        .notNull()
+        .references(() => organization.orgId, { onDelete: "cascade" }),
+      moduleId: text("module_id").notNull(),
+      enabled: boolean("enabled").notNull(),
+      createdAt: timestamp("created_at", { withTimezone: true })
+        .notNull()
+        .defaultNow(),
+      updatedAt: timestamp("updated_at", { withTimezone: true })
+        .notNull()
+        .defaultNow(),
+    },
+    (table) => [
+      primaryKey({ columns: [table.orgId, table.moduleId] }),
+      pgPolicy("organization_module_current", {
+        for: "all",
+        using: sql`${table.orgId} = ${currentOrg}`,
+        withCheck: sql`${table.orgId} = ${currentOrg}`,
+      }),
+    ],
+  )
+  .enableRLS();
+
+/**
  * One row describing this installation. It holds no organization data, so it
  * has no `org_id`. Triggers on `organization` keep `organization_count`
  * current, and the check refuses a second organization while multi-tenancy

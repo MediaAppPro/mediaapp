@@ -33,6 +33,11 @@ export interface AuthServices {
   /** Absent while no email sender is configured: links are copied instead. */
   sendInvitation?: InvitationSender;
   onCacheError?: (operation: string, error: unknown) => void;
+  /**
+   * Warn when a module's transaction is still open after this many
+   * milliseconds. Undefined turns the warning off, as in production.
+   */
+  slowTransactionMs?: number;
 }
 
 type Session = NonNullable<Awaited<ReturnType<Auth["api"]["getSession"]>>>;
@@ -82,6 +87,50 @@ async function checkOrigin(auth: Auth, request: FastifyRequest): Promise<void> {
   }
 }
 
+export interface Access {
+  getSession(request: FastifyRequest): Promise<Session | null>;
+  requireSession(request: FastifyRequest): Promise<Session>;
+  /** The membership check that runs on every organization-scoped request. */
+  requireOrganization(request: FastifyRequest): Promise<OrganizationContext>;
+  /** Refuses a state-changing request from an untrusted origin. */
+  checkOrigin(request: FastifyRequest): Promise<void>;
+}
+
+/** The session and organization checks shared by core's and modules' routes. */
+export function createAccess(services: AuthServices): Access {
+  const { auth } = services;
+
+  const getSession = (request: FastifyRequest) =>
+    auth.api.getSession({ headers: fromNodeHeaders(request.headers) });
+
+  const requireSession = async (request: FastifyRequest) => {
+    const session = await getSession(request);
+    if (!session) throw new CoreError("error.auth.unauthenticated", 401);
+    return session;
+  };
+
+  const requireOrganization = async (
+    request: FastifyRequest,
+  ): Promise<OrganizationContext> => {
+    const session = await requireSession(request);
+    const orgId = session.session.activeOrgId;
+    if (!orgId) throw new CoreError("error.organization.not_selected", 409);
+    const role = await findRole(services, orgId, session.user.id);
+    if (!role) {
+      await setActiveOrganization(auth, session.session.token, null);
+      throw new CoreError("error.organization.not_member", 403);
+    }
+    return { session, orgId, role };
+  };
+
+  return {
+    getSession,
+    requireSession,
+    requireOrganization,
+    checkOrigin: (request) => checkOrigin(auth, request),
+  };
+}
+
 /** Copies Better Auth's response headers, keeping every Set-Cookie. */
 function forwardHeaders(headers: Headers, reply: FastifyReply): void {
   for (const cookie of headers.getSetCookie())
@@ -110,29 +159,8 @@ export function registerAuth(
     preValidation: (request: FastifyRequest) => checkOrigin(auth, request),
   };
 
-  const getSession = (request: FastifyRequest) =>
-    auth.api.getSession({ headers: fromNodeHeaders(request.headers) });
-
-  const requireSession = async (request: FastifyRequest) => {
-    const session = await getSession(request);
-    if (!session) throw new CoreError("error.auth.unauthenticated", 401);
-    return session;
-  };
-
-  /** The membership check that runs on every organization-scoped request. */
-  const requireOrganization = async (
-    request: FastifyRequest,
-  ): Promise<OrganizationContext> => {
-    const session = await requireSession(request);
-    const orgId = session.session.activeOrgId;
-    if (!orgId) throw new CoreError("error.organization.not_selected", 409);
-    const role = await findRole(services, orgId, session.user.id);
-    if (!role) {
-      await setActiveOrganization(auth, session.session.token, null);
-      throw new CoreError("error.organization.not_member", 403);
-    }
-    return { session, orgId, role };
-  };
+  const { getSession, requireSession, requireOrganization } =
+    createAccess(services);
 
   /** Signs in with a password just set, and selects the organization. */
   const signIn = async (

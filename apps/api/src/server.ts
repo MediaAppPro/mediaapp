@@ -1,7 +1,9 @@
 import {
+  SLOW_TRANSACTION_MS,
   createAuth,
   createCache,
   createDatabase,
+  createModuleSchemas,
   loadEnv,
   migrateCore,
   openSetup,
@@ -11,7 +13,11 @@ import { buildApp } from "./app.ts";
 import { installed } from "./modules.ts";
 
 const env = loadEnv();
-const database = createDatabase({ url: env.databaseUrl });
+let reportConnectionError: (error: Error) => void = () => undefined;
+const database = createDatabase({
+  url: env.databaseUrl,
+  onConnectionError: (error) => reportConnectionError(error),
+});
 // Sessions and membership checks fall back to PostgreSQL, so their cache
 // fails fast while Valkey is unreachable.
 const cache = createCache(env.cacheUrl, { failFast: true });
@@ -46,8 +52,14 @@ const app = buildApp(
     }),
     multiTenant: env.multiTenant,
     onCacheError,
+    // Outside production, warn about module transactions that stay open.
+    ...(process.env["NODE_ENV"] === "production"
+      ? {}
+      : { slowTransactionMs: SLOW_TRANSACTION_MS }),
   },
 );
+reportConnectionError = (error) =>
+  app.log.warn({ err: error }, "database connection closed");
 reportCacheError = (operation, error) =>
   app.log.warn(
     { err: error, operation },
@@ -56,6 +68,10 @@ reportCacheError = (operation, error) =>
 
 try {
   await migrateCore(database);
+  await createModuleSchemas(
+    database,
+    installed.map((manifest) => manifest.id),
+  );
   await syncMultiTenant(database.db, env.multiTenant);
 
   // While no organization exists, print a one-time token for first-run

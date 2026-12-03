@@ -1,13 +1,48 @@
+import type { Role } from "@mediaapp/shared";
+import type { Transaction } from "../db/client.ts";
+
 /**
  * The server manifest of a module (module contract, section 4).
  *
- * Members whose runtime shape is built in later issues (the module context,
- * routes, settings, workflow steps) are typed loosely here and tightened when
- * that part is implemented.
+ * Members whose runtime shape is built in later issues (routes, settings,
+ * workflow steps) are typed loosely here and tightened when that part is
+ * implemented.
  */
 
-/** What a module receives in every handler. Members arrive with #15. */
-export type ModuleContext = Readonly<Record<never, never>>;
+/**
+ * A logger with the module, organization and user attached. Messages are for
+ * operators; users never see them.
+ */
+export interface ModuleLogger {
+  debug(fields: object, message?: string): void;
+  info(fields: object, message?: string): void;
+  warn(fields: object, message?: string): void;
+  error(fields: object, message?: string): void;
+}
+
+/**
+ * What a module receives in every handler (module contract, section 5).
+ * `events`, `queue`, `capability` and `settings` arrive with later issues.
+ */
+export interface ModuleContext {
+  /** The organization the request works in. */
+  readonly org: { readonly id: string };
+  /** The signed-in user and their role in that organization. */
+  readonly user: { readonly id: string; readonly role: Role };
+  readonly log: ModuleLogger;
+  readonly db: {
+    /**
+     * Runs `work` in a short transaction scoped to the organization. No
+     * external I/O and no capability calls inside (section 6).
+     */
+    tx<T>(work: (tx: Transaction) => Promise<T>): Promise<T>;
+  };
+  /**
+   * Whether the user holds a permission declared by an installed module.
+   * `resource` is accepted for per-resource checks, which come later.
+   */
+  can(permission: string, resource?: unknown): Promise<boolean>;
+}
 
 /** Builds a capability's implementation for one request. */
 export type CapabilityFactory = (ctx: ModuleContext) => unknown;

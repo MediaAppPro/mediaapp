@@ -1,5 +1,5 @@
 import { APIError } from "better-auth/api";
-import type { Cache } from "../cache.ts";
+import type { Cache, CacheErrorReporter } from "../cache.ts";
 
 /** Better Auth's `secondaryStorage` interface. */
 export interface SessionStorage {
@@ -10,7 +10,7 @@ export interface SessionStorage {
   delete(key: string): Promise<void>;
 }
 
-export type CacheErrorReporter = (operation: string, error: unknown) => void;
+export type { CacheErrorReporter };
 
 /**
  * Better Auth's cache in front of PostgreSQL, on Valkey. Sessions are also
