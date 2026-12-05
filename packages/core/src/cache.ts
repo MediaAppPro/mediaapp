@@ -32,6 +32,14 @@ export function createCache(
   });
 }
 
+/**
+ * A Valkey connection for BullMQ. It waits through outages instead of
+ * failing commands, as BullMQ's workers require.
+ */
+export function createQueueConnection(url: string): Redis {
+  return new Redis(url, { maxRetriesPerRequest: null });
+}
+
 /** Reports a Valkey failure that a caller falls back from. */
 export type CacheErrorReporter = (operation: string, error: unknown) => void;
 

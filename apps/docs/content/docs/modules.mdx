@@ -38,10 +38,54 @@ from `@mediaapp/core`:
 | `ctx.log`             | A logger tagged with the module, organization and user               |
 | `ctx.db.tx(work)`     | Runs `work` in a transaction that sees only this organization's rows |
 | `ctx.can(permission)` | Whether the user holds a permission a module declares                |
+| `ctx.events.emit`     | Publishes one of the module's events (see below)                     |
+| `ctx.queue(name).add` | Queues one of the module's own jobs (see below)                      |
 
 `ctx.can` grants an owner every permission. Any other role holds a permission
 when the role is in the permission's `defaultRoles`. A permission of a module
 that is off in the organization grants nothing.
+
+## Events
+
+A module publishes an event with `ctx.events.emit(name, payload)`, inside
+`ctx.db.tx`. The event is saved in the same transaction as the change, so it
+is published only if the change commits. A module may publish only the events
+listed under `events.emits` in its manifest.
+
+Subscribers receive the event shortly after, with its `id`, `name`,
+`version`, `orgId`, `occurredAt`, `actor` and `payload`.
+
+- An event can arrive more than once, so every handler must be safe to run
+  twice.
+- A module that is off in the organization does not receive the event, and
+  does not get it later when turned on.
+- Event handlers get a `ctx` without a user.
+
+## Jobs
+
+A module queues one of its own jobs with `ctx.queue(name).add(data)`. Inside
+`ctx.db.tx` the job is saved with that transaction; outside it, in a short
+transaction of its own.
+
+When a job is due while its module is off in the organization, it is kept by
+its `whenDisabled` policy:
+
+| Policy   | What happens                                                                              |
+| -------- | ----------------------------------------------------------------------------------------- |
+| `expire` | Runs if the module is turned on within `expireAfter` of queueing; otherwise it is dropped |
+| `resume` | Runs on its own when the module is turned on again                                        |
+| `hold`   | Waits until a user releases or discards it                                                |
+
+A job handler receives `(ctx, data, job)`:
+
+- `job.saveProgress(value)` records progress. If the module was turned off
+  while the job was running, the job stops there and is kept with that
+  progress.
+- `job.resumed` is true when a kept job runs again, and `job.progress` holds
+  its last progress. The handler checks again that what it relied on still
+  holds before it continues.
+
+The admin screen for kept jobs is not built yet.
 
 ## Short transactions
 

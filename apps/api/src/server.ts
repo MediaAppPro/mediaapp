@@ -5,7 +5,9 @@ import {
   createAuth,
   createCache,
   createDatabase,
+  createModuleRuntime,
   createModuleSchemas,
+  createQueueConnection,
   loadEnv,
   migrateCore,
   openSetup,
@@ -60,6 +62,18 @@ const app = buildApp(
       : { slowTransactionMs: SLOW_TRANSACTION_MS }),
   },
 );
+// Events and jobs: the outbox relay and the workers.
+const runtime = createModuleRuntime({
+  services: { db: database.db, cache, onCacheError },
+  registry: app.modules,
+  connection: createQueueConnection(env.cacheUrl),
+  log: app.log,
+  ...(process.env["NODE_ENV"] === "production"
+    ? {}
+    : { slowTransactionMs: SLOW_TRANSACTION_MS }),
+});
+app.addHook("onClose", () => runtime.close());
+
 reportConnectionError = (error) =>
   app.log.warn({ err: error }, "database connection closed");
 reportCacheError = (operation, error) =>
@@ -87,6 +101,7 @@ try {
     );
   }
 
+  runtime.start();
   await app.listen({ port, host });
 } catch (error) {
   if (error instanceof DatabaseVersionError) app.log.fatal(error.message);

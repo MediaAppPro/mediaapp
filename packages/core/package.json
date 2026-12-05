@@ -19,6 +19,7 @@
   "dependencies": {
     "@mediaapp/shared": "workspace:*",
     "better-auth": "catalog:",
+    "bullmq": "catalog:",
     "drizzle-orm": "catalog:",
     "ioredis": "catalog:",
     "pg": "catalog:"
