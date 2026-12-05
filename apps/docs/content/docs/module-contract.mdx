@@ -287,6 +287,11 @@ Used to tell others that something happened.
 - Written to the outbox table in the same transaction as the data change, then
   relayed to BullMQ.
 - Delivery is at-least-once. Every handler must be idempotent.
+- Delivery order is not guaranteed, not even for two events from the same
+  emitter. A handler never assumes that one event arrives before another.
+  When order matters, it compares the source's version or `occurredAt` and
+  ignores an event older than what it already has, as section 9 requires for
+  reconciliation.
 - Payload schemas only gain optional fields. A breaking change is a new
   version of the event, published alongside the old one for a transition
   period.
