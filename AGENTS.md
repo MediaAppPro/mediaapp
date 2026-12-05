@@ -25,6 +25,11 @@ keeps the rules below; do not build for hypothetical future needs.
 | Auth and SSO             | Better Auth with `@better-auth/sso`                                     | 1.7.16 or newer                                      |
 | Search                   | PostgreSQL full-text; optional OpenSearch behind an interface           |                                                      |
 | Frontend                 | React, built with Vite                                                  |                                                      |
+| Routing and data loading | TanStack Router, routes built in code; module pages lazy                | exact version in the catalog                         |
+| Translations             | i18next with react-i18next; one namespace per module                    | exact version in the catalog                         |
+| Headless components      | React Aria Components                                                   | exact version in the catalog                         |
+| Styling                  | Tailwind CSS, logical properties only (enforced by ESLint)              | exact version in the catalog                         |
+| Forms                    | TanStack Form, validated by the Zod schemas in `packages/shared`        | exact version in the catalog                         |
 | Docs site                | Fumadocs; English root locale, Arabic (`rtl`) second                    |                                                      |
 | Tests                    | `bun test` on Bun, Vitest on Node.js, one shared suite                  |                                                      |
 | Lint and format          | ESLint with typescript-eslint and the Nx module-boundary rule; Prettier |                                                      |
@@ -94,6 +99,9 @@ refreshes the graph, but it does not typecheck or check formatting.
   formatting. Do not add formatting rules to ESLint.
 - The Nx module-boundary rule (`@nx/enforce-module-boundaries`) enforces the
   architecture rules below. Do not disable it, inline or in config.
+- `better-tailwindcss/enforce-logical-properties` refuses physical Tailwind
+  classes (`ml-4`, `text-left`) in favour of logical ones (`ms-4`,
+  `text-start`). Do not disable it, inline or in config.
 
 ## Architecture rules
 

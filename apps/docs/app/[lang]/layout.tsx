@@ -17,7 +17,7 @@ export default async function Layout({
 
   return (
     <html lang={lang} dir={dir} suppressHydrationWarning>
-      <body className="flex min-h-screen flex-col">
+      <body className="flex min-block-screen flex-col">
         <RootProvider dir={dir} i18n={i18nProvider(translations, lang)}>
           {children}
         </RootProvider>

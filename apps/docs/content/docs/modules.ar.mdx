@@ -198,3 +198,56 @@ export default defineModule({
   `org_id` وأمان مستوى الصفوف مفعّلًا ومفروضًا.
 - يوقف فشلُ ترحيل أو تحقق الواجهةَ البرمجية برسالة تسمّي الوحدة.
 - لا توجد ترحيلات عكسية. الإصلاح ترحيل جديد.
+
+## جانب الويب
+
+للوحدة التي لها واجهة مستخدم حزمةُ ويب تصدّر بيانًا واحدًا، يُنشأ بالدالة
+`defineWebModule` من `@mediaapp/ui`:
+
+```ts
+import { defineWebModule } from "@mediaapp/ui";
+import { createRoute, lazyRouteComponent } from "@tanstack/react-router";
+
+export default defineWebModule({
+  id: "notes",
+  routes: (parent) => [
+    createRoute({
+      getParentRoute: () => parent,
+      path: "list",
+      component: lazyRouteComponent(() => import("./list.tsx"), "List"),
+    }),
+  ],
+  navigation: [
+    { key: "notes.nav.list", path: "/notes/list", permission: "notes.read" },
+  ],
+  messages: { en: () => import("./en.json"), ar: () => import("./ar.json") },
+});
+```
+
+أضف البيان إلى قائمة الوحدات المثبّتة في تطبيق الويب في
+`apps/web/src/modules.ts`.
+
+- **المسارات** تقع تحت `/<id>`. اجعل تعريفات المسارات صغيرة وحمّل كل صفحة
+  بالدالة `lazyRouteComponent`، فتبقى شيفرتها خارج الحزمة الرئيسية.
+- **مفاتيح التنقل** وصلاحياته تبدأ بمعرّف الوحدة. ولا يظهر عنصر له صلاحية إلا
+  لمن يملكها.
+- **الرسائل** ملفات JSON مسطّحة، واحد لكل لغة، تبدأ مفاتيحها بمعرّف الوحدة.
+  وتأخذ صيغ الجمع العربية اللواحق `_zero` و`_one` و`_two` و`_few` و`_many`
+  و`_other`:
+
+  ```json
+  { "notes.count_one": "ملاحظة واحدة", "notes.count_few": "{{count}} ملاحظات" }
+  ```
+
+  في المكوّن، تُرجع `useTranslation("notes")` الدالة `t`، وتختار
+  `t("notes.count", { count })` الصيغة المناسبة.
+
+بعد تسجيل الدخول، يطلب تطبيق الويب من الخادم استجابة التمهيد
+(`GET /api/organizations/current/bootstrap`): الوحدات المفعّلة للمؤسسة
+وصلاحيات المستخدم. ثم:
+
+- يبني المسارات والتنقل للوحدات المفعّلة فقط. فلا توجد صفحات الوحدة المتوقفة،
+  ولا تُنزَّل شيفرتها ولا رسائلها أبدًا؛
+- يحمّل رسائل كل وحدة مفعّلة باللغة المعروضة.
+
+يسري تشغيل الوحدة أو إيقافها عند تحميل الصفحة في المرة التالية.

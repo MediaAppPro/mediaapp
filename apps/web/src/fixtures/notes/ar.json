@@ -1,0 +1,11 @@
+{
+  "notes.nav.list": "الملاحظات",
+  "notes.nav.admin": "إعدادات الملاحظات",
+  "notes.page.title": "كل الملاحظات",
+  "notes.count_zero": "لا ملاحظات",
+  "notes.count_one": "ملاحظة واحدة",
+  "notes.count_two": "ملاحظتان",
+  "notes.count_few": "{{count}} ملاحظات",
+  "notes.count_many": "{{count}} ملاحظة",
+  "notes.count_other": "{{count}} ملاحظة"
+}

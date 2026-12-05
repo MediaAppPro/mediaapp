@@ -1,6 +1,7 @@
 import js from "@eslint/js";
 import nx from "@nx/eslint-plugin";
 import prettier from "eslint-config-prettier";
+import tailwind from "eslint-plugin-better-tailwindcss";
 import tseslint from "typescript-eslint";
 
 export default tseslint.config(
@@ -70,6 +71,17 @@ export default tseslint.config(
         },
       ],
     },
+  },
+  {
+    // Layout uses logical CSS properties, so it works in both directions:
+    // `ms-4`, not `ml-4`. Physical classes are allowed only behind `ltr:` or
+    // `rtl:`.
+    files: ["**/*.{tsx,jsx}"],
+    plugins: { "better-tailwindcss": tailwind },
+    settings: {
+      "better-tailwindcss": { entryPoint: "apps/web/src/app.css" },
+    },
+    rules: { "better-tailwindcss/enforce-logical-properties": "error" },
   },
   prettier,
 );

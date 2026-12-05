@@ -1,0 +1,141 @@
+// The bootstrap response: enabled modules and the user's permissions (#17;
+// module contract, section 14).
+import { defineModule, openSetup, type Cache } from "@mediaapp/core";
+import type { FastifyInstance } from "fastify";
+import {
+  TEST_ORIGIN,
+  type TestDatabase,
+  buildTestApp,
+  cookiesFrom,
+  createTestCache,
+  createTestDatabase,
+} from "./testing.ts";
+
+const ORIGIN = { origin: TEST_ORIGIN };
+const PASSWORD = "correct horse battery";
+const URL = "/api/organizations/current/bootstrap";
+
+const notes = defineModule({
+  id: "notes",
+  permissions: [
+    { key: "notes.note.read", defaultRoles: ["admin", "member"] },
+    { key: "notes.note.delete", defaultRoles: ["admin"] },
+  ],
+});
+const billing = defineModule({
+  id: "billing",
+  permissions: [{ key: "billing.invoice.read", defaultRoles: ["member"] }],
+});
+/** A module without permissions, enabled. */
+const tasks = defineModule({ id: "tasks" });
+
+describe("bootstrap response", () => {
+  let database: TestDatabase;
+  let cache: Cache;
+  let app: FastifyInstance;
+  let owner: string;
+  let member: string;
+  let orgId: string;
+
+  const get = (cookie: string) =>
+    app.inject({ method: "GET", url: URL, headers: { cookie } });
+  const setEnabled = (moduleId: string, enabled: boolean) =>
+    app.inject({
+      method: "PUT",
+      url: `/api/organizations/current/modules/${moduleId}`,
+      headers: { ...ORIGIN, cookie: owner },
+      payload: { enabled },
+    });
+
+  beforeAll(async () => {
+    database = await createTestDatabase();
+    cache = await createTestCache();
+    app = buildTestApp(database.client, cache, {}, {}, [notes, billing, tasks]);
+
+    const setup = await app.inject({
+      method: "POST",
+      url: "/api/setup",
+      headers: ORIGIN,
+      payload: {
+        token: await openSetup(database.client.db),
+        email: "owner@example.com",
+        name: "Owner",
+        password: PASSWORD,
+        organization: { name: "Alpha", slug: "alpha" },
+      },
+    });
+    owner = cookiesFrom(setup.headers["set-cookie"]);
+    orgId = setup.json().orgId;
+
+    const invitation = await app.inject({
+      method: "POST",
+      url: "/api/organizations/current/invitations",
+      headers: { ...ORIGIN, cookie: owner },
+      payload: { email: "member@example.com", role: "member" },
+    });
+    const link = new globalThis.URL(invitation.json().link, "http://app");
+    const joined = await app.inject({
+      method: "POST",
+      url: "/api/invitations/accept",
+      headers: ORIGIN,
+      payload: {
+        org: link.searchParams.get("org"),
+        token: link.searchParams.get("token"),
+        name: "Member",
+        password: PASSWORD,
+      },
+    });
+    member = cookiesFrom(joined.headers["set-cookie"]);
+  });
+
+  afterAll(async () => {
+    await app.close();
+    cache.disconnect();
+    await database.drop();
+  });
+
+  it("lists no modules and no permissions before any module is enabled", async () => {
+    const response = await get(owner);
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({
+      orgId,
+      role: "owner",
+      modules: [],
+      permissions: [],
+    });
+  });
+
+  it("lists enabled modules in installation order, and their permissions for the role", async () => {
+    for (const id of ["tasks", "notes"]) {
+      expect((await setEnabled(id, true)).statusCode).toBe(200);
+    }
+    expect((await get(owner)).json()).toMatchObject({
+      role: "owner",
+      modules: ["notes", "tasks"],
+      permissions: ["notes.note.read", "notes.note.delete"],
+    });
+    expect((await get(member)).json()).toMatchObject({
+      role: "member",
+      modules: ["notes", "tasks"],
+      permissions: ["notes.note.read"],
+    });
+  });
+
+  it("drops a disabled module and the permissions it declares", async () => {
+    await setEnabled("billing", true);
+    expect((await get(member)).json().permissions).toEqual([
+      "notes.note.read",
+      "billing.invoice.read",
+    ]);
+    await setEnabled("notes", false);
+    expect((await get(member)).json()).toMatchObject({
+      modules: ["billing", "tasks"],
+      permissions: ["billing.invoice.read"],
+    });
+  });
+
+  it("needs a session", async () => {
+    const response = await app.inject({ method: "GET", url: URL });
+    expect(response.statusCode).toBe(401);
+  });
+});

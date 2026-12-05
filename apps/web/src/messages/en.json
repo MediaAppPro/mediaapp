@@ -1,0 +1,9 @@
+{
+  "app.name": "MediaApp",
+  "app.nav.label": "Main",
+  "app.nav.home": "Home",
+  "app.home.title": "Home",
+  "app.not_found": "This page does not exist, or its module is turned off.",
+  "app.signed_out": "Sign in to continue.",
+  "app.load_failed": "MediaApp could not load. Try again later."
+}

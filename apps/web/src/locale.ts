@@ -1,5 +1,6 @@
-export const locales = ["en", "ar"] as const;
-export type Locale = (typeof locales)[number];
+import { LOCALES, type Locale } from "@mediaapp/shared";
+
+export type { Locale };
 
 const rtl: ReadonlySet<Locale> = new Set(["ar"]);
 
@@ -7,7 +8,7 @@ const rtl: ReadonlySet<Locale> = new Set(["ar"]);
 export function resolveLocale(preferred: readonly string[]): Locale {
   for (const tag of preferred) {
     const language = tag.toLowerCase().split("-")[0];
-    const match = locales.find((locale) => locale === language);
+    const match = LOCALES.find((locale) => locale === language);
     if (match) return match;
   }
   return "en";

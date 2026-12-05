@@ -1,0 +1,9 @@
+{
+  "app.name": "MediaApp",
+  "app.nav.label": "الرئيسية",
+  "app.nav.home": "الصفحة الرئيسية",
+  "app.home.title": "الصفحة الرئيسية",
+  "app.not_found": "هذه الصفحة غير موجودة، أو أن وحدتها متوقفة.",
+  "app.signed_out": "سجّل الدخول للمتابعة.",
+  "app.load_failed": "تعذّر تحميل MediaApp. حاول مرة أخرى لاحقًا."
+}
