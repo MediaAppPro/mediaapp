@@ -20,8 +20,17 @@ services:
 
   valkey:
     image: valkey/valkey:9-alpine
+    # Queued and running jobs live here, so writes are kept on disk.
+    command:
+      - valkey-server
+      - --appendonly
+      - "yes"
+      - --appendfsync
+      - everysec
     ports:
       - "127.0.0.1:6379:6379"
+    volumes:
+      - valkey-data:/data
     healthcheck:
       test: ["CMD", "valkey-cli", "ping"]
       interval: 2s
@@ -30,3 +39,4 @@ services:
 
 volumes:
   postgres-data:
+  valkey-data:
