@@ -301,7 +301,7 @@ Used to tell others that something happened.
 Used to ask a question or request an action and get an answer.
 
 ```ts
-const workItems = ctx.capability("work-items");
+const workItems = await ctx.capability<WorkItems>("work-items");
 const tasks = workItems ? await workItems.listForUser(userId) : [];
 ```
 

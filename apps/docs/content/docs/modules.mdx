@@ -54,19 +54,38 @@ Before a handler runs, core checks, in this order:
 The handler then gets the request's context with `moduleContext(request)`
 from `@mediaapp/core`:
 
-| Member                | What it is                                                           |
-| --------------------- | -------------------------------------------------------------------- |
-| `ctx.org.id`          | The organization the request works in                                |
-| `ctx.user`            | The user's `id` and their `role` in the organization                 |
-| `ctx.log`             | A logger tagged with the module, organization and user               |
-| `ctx.db.tx(work)`     | Runs `work` in a transaction that sees only this organization's rows |
-| `ctx.can(permission)` | Whether the user holds a permission a module declares                |
-| `ctx.events.emit`     | Publishes one of the module's events (see below)                     |
-| `ctx.queue(name).add` | Queues one of the module's own jobs (see below)                      |
+| Member                 | What it is                                                           |
+| ---------------------- | -------------------------------------------------------------------- |
+| `ctx.org.id`           | The organization the request works in                                |
+| `ctx.user`             | The user's `id` and their `role` in the organization                 |
+| `ctx.log`              | A logger tagged with the module, organization and user               |
+| `ctx.db.tx(work)`      | Runs `work` in a transaction that sees only this organization's rows |
+| `ctx.can(permission)`  | Whether the user holds a permission a module declares                |
+| `ctx.events.emit`      | Publishes one of the module's events (see below)                     |
+| `ctx.queue(name).add`  | Queues one of the module's own jobs (see below)                      |
+| `ctx.capability(name)` | Another capability, or `undefined` (see below)                       |
 
 `ctx.can` grants an owner every permission. Any other role holds a permission
 when the role is in the permission's `defaultRoles`. A permission of a module
 that is off in the organization grants nothing.
+
+## Capabilities
+
+`await ctx.capability<WorkItems>("work-items")` returns the build's provider
+of a capability, typed with the contract's interface:
+
+- `undefined` when no installed module provides it, or when the providing
+  module is off in the organization. The caller always handles `undefined`.
+- A core default is always returned.
+- The provider's implementation gets the provider's own `ctx`, for the
+  caller's organization and user, so it writes its own data and emits its own
+  events.
+- It is built once per `ctx`. Whether the provider is on is checked on every
+  call.
+- A module may ask only for a capability under its `uses`, one it provides,
+  or one core declares. Anything else throws.
+- Calling it inside `ctx.db.tx` throws. Do not call what it returns inside a
+  transaction either.
 
 ## Events
 
