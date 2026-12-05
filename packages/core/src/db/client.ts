@@ -60,6 +60,50 @@ export function createDatabase({
 }
 
 /**
+ * The oldest PostgreSQL the API runs on. Version 17 added
+ * `transaction_timeout`, which every pooled connection sets.
+ */
+export const MINIMUM_POSTGRES_VERSION = 17;
+
+/** Thrown at startup when PostgreSQL is too old. */
+export class DatabaseVersionError extends Error {
+  override name = "DatabaseVersionError";
+}
+
+/**
+ * The problem with a server version, given as `server_version_num` (for
+ * example 170004 for 17.4), or undefined when it is new enough.
+ */
+export function postgresVersionProblem(
+  versionNum: number,
+  version = String(versionNum),
+): string | undefined {
+  const major = Math.floor(versionNum / 10_000);
+  if (major >= MINIMUM_POSTGRES_VERSION) return undefined;
+  return `PostgreSQL ${MINIMUM_POSTGRES_VERSION} or later is required; the database at DATABASE_URL runs PostgreSQL ${version}. Upgrade PostgreSQL and start the API again.`;
+}
+
+/**
+ * Refuses to go on with a PostgreSQL older than the minimum. It uses a plain
+ * connection, because the pool's connection options are refused by older
+ * servers before any query could report the version.
+ */
+export async function checkPostgresVersion(url: string): Promise<void> {
+  const client = new pg.Client({ connectionString: url });
+  await client.connect();
+  try {
+    const { rows } = await client.query<{ num: string; version: string }>(
+      "select current_setting('server_version_num') as num, current_setting('server_version') as version",
+    );
+    const row = rows[0];
+    const problem = row && postgresVersionProblem(Number(row.num), row.version);
+    if (problem) throw new DatabaseVersionError(problem);
+  } finally {
+    await client.end();
+  }
+}
+
+/**
  * Runs `work` in a transaction scoped to one organization. The setting is
  * local to the transaction, so it is gone when the connection returns to the
  * pool and Row-Level Security policies see no organization outside it.

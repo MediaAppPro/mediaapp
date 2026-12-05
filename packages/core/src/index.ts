@@ -9,9 +9,13 @@ export type { Auth, AuthOptions } from "./auth/auth.ts";
 export { createCache, forgetCached } from "./cache.ts";
 export type { Cache, CacheErrorReporter, CacheOptions } from "./cache.ts";
 export {
+  DatabaseVersionError,
   IDLE_IN_TRANSACTION_TIMEOUT_MS,
+  MINIMUM_POSTGRES_VERSION,
   TRANSACTION_TIMEOUT_MS,
+  checkPostgresVersion,
   createDatabase,
+  postgresVersionProblem,
   withOrgContext,
 } from "./db/client.ts";
 export type {

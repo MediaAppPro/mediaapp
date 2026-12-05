@@ -1,5 +1,7 @@
 import {
+  DatabaseVersionError,
   SLOW_TRANSACTION_MS,
+  checkPostgresVersion,
   createAuth,
   createCache,
   createDatabase,
@@ -67,6 +69,8 @@ reportCacheError = (operation, error) =>
   );
 
 try {
+  // Before the pool connects: its connection options need PostgreSQL 17.
+  await checkPostgresVersion(env.databaseUrl);
   await migrateCore(database);
   await createModuleSchemas(
     database,
@@ -85,6 +89,7 @@ try {
 
   await app.listen({ port, host });
 } catch (error) {
-  app.log.error(error);
+  if (error instanceof DatabaseVersionError) app.log.fatal(error.message);
+  else app.log.error(error);
   process.exit(1);
 }

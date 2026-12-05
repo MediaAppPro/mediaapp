@@ -1,9 +1,11 @@
 // The enabled table, the route guard and the module context (module
 // contract, sections 5, 6 and 7).
 import {
+  MINIMUM_POSTGRES_VERSION,
   type Cache,
   type DatabaseClient,
   type ModuleLogger,
+  checkPostgresVersion,
   createDatabase,
   createModuleContext,
   createModuleSchemas,
@@ -11,6 +13,7 @@ import {
   isModuleEnabled,
   moduleContext,
   openSetup,
+  postgresVersionProblem,
   setModuleEnabled,
   syncMultiTenant,
 } from "@mediaapp/core";
@@ -23,6 +26,7 @@ import {
   cookiesFrom,
   createTestCache,
   createTestDatabase,
+  serviceUrls,
   unreachableCache,
 } from "./testing.ts";
 
@@ -371,6 +375,19 @@ describe("modules", () => {
   });
 
   describe("transaction guards", () => {
+    it("needs PostgreSQL 17 or later for transaction_timeout", async () => {
+      expect(MINIMUM_POSTGRES_VERSION).toBe(17);
+      expect(postgresVersionProblem(170000)).toBeUndefined();
+      expect(postgresVersionProblem(180001, "18.1")).toBeUndefined();
+      expect(postgresVersionProblem(160008, "16.8")).toBe(
+        "PostgreSQL 17 or later is required; the database at DATABASE_URL runs PostgreSQL 16.8. Upgrade PostgreSQL and start the API again.",
+      );
+      // The database the tests use passes the startup check.
+      await expect(
+        checkPostgresVersion(serviceUrls().databaseUrl),
+      ).resolves.toBeUndefined();
+    });
+
     let guarded: DatabaseClient;
     const connectionErrors = vi.fn();
 
