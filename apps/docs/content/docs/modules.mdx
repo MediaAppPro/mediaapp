@@ -16,7 +16,30 @@ organization turns it on.
 - Turning a module off keeps its data. Turning it on again brings it back.
 - A change takes effect on the next request.
 
-The admin screen for turning modules on and off is not built yet.
+Owners and admins turn modules on and off through these routes; the admin
+screen for them is not built yet. Other members get `error.permission.denied`.
+
+| Route                                                         | Purpose                                                          |
+| ------------------------------------------------------------- | ---------------------------------------------------------------- |
+| `GET /api/organizations/current/modules`                      | Each installed module, whether it is on, and its pending work    |
+| `PUT /api/organizations/current/modules/:moduleId`            | Turn it on or off with `{ "enabled": true }`                     |
+| `POST /api/organizations/current/modules/:moduleId/held-jobs` | Run (`release`) or delete (`discard`) held jobs, all or by `ids` |
+
+Pending work is the number of jobs kept while the module was off, by policy
+(`parked.expire`, `parked.resume`, `parked.hold`; see [Jobs](#jobs)). Show it
+before an admin confirms turning a module off. It informs and never blocks.
+
+### `onEnable` and `onDisable`
+
+When a module is turned on, core runs its `onEnable(ctx)` as a job; when it is
+turned off, its `onDisable(ctx)`. Both run only when the state really
+changes, with a `ctx` that has no user.
+
+- A hook runs only if the module is still in that state when the job runs.
+  Turned on and off again quickly, only `onDisable` runs.
+- `onEnable` rebuilds anything the module copied from other capabilities
+  while it was off (module contract, section 9). It may be slow, and it must
+  be safe to run more than once.
 
 ## Routes and `ctx`
 
@@ -85,7 +108,8 @@ A job handler receives `(ctx, data, job)`:
   its last progress. The handler checks again that what it relied on still
   holds before it continues.
 
-The admin screen for kept jobs is not built yet.
+Held jobs are released or discarded with the `held-jobs` route above.
+Releasing needs the module turned on.
 
 ## Short transactions
 
