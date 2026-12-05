@@ -1,4 +1,6 @@
 export { appError } from "./errors.ts";
+export { LOCALES } from "./locales.ts";
+export type { Locale } from "./locales.ts";
 export type {
   AppError,
   ErrorCode,
@@ -8,6 +10,12 @@ export type {
   ValidationIssueCode,
 } from "./errors.ts";
 export { accountRoutes } from "./schemas/accounts.ts";
+export {
+  bootstrapResponse,
+  bootstrapRoutes,
+  permissionKey,
+} from "./schemas/bootstrap.ts";
+export type { Bootstrap } from "./schemas/bootstrap.ts";
 export { moduleAdminRoutes, moduleId } from "./schemas/modules.ts";
 export {
   ROLES,

@@ -394,7 +394,15 @@ A module's web package exports one web manifest:
 ```ts
 export default defineWebModule({
   id: "projects",
-  routes: () => import("./routes"), // lazy; downloaded only when enabled
+  // Small and eager; the page's code is downloaded only when the module is
+  // enabled and the route is visited.
+  routes: (parent) => [
+    createRoute({
+      getParentRoute: () => parent,
+      path: "tasks",
+      component: lazyRouteComponent(() => import("./tasks.tsx"), "Tasks"),
+    }),
+  ],
   navigation: [
     {
       key: "projects.nav.tasks",
@@ -406,6 +414,8 @@ export default defineWebModule({
 });
 ```
 
+- `defineWebModule` comes from `@mediaapp/ui`. A module's routes hang under
+  `/<id>`, and its navigation keys and permissions start with `<id>.`.
 - On sign-in the server tells the web app which modules are enabled and which
   permissions the user has. The web app builds navigation and routes from
   that.

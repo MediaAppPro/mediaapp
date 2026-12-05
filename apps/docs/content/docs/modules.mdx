@@ -208,3 +208,55 @@ order. Several instances starting at once take turns.
   has an `org_id` column and Row-Level Security enabled and forced.
 - A failed migration or check stops the API with a message naming the module.
 - There are no down migrations. A fix is a new migration.
+
+## The web side
+
+A module with a user interface has a web package that exports one manifest,
+made with `defineWebModule` from `@mediaapp/ui`:
+
+```ts
+import { defineWebModule } from "@mediaapp/ui";
+import { createRoute, lazyRouteComponent } from "@tanstack/react-router";
+
+export default defineWebModule({
+  id: "notes",
+  routes: (parent) => [
+    createRoute({
+      getParentRoute: () => parent,
+      path: "list",
+      component: lazyRouteComponent(() => import("./list.tsx"), "List"),
+    }),
+  ],
+  navigation: [
+    { key: "notes.nav.list", path: "/notes/list", permission: "notes.read" },
+  ],
+  messages: { en: () => import("./en.json"), ar: () => import("./ar.json") },
+});
+```
+
+Add the manifest to the web app's installed list in `apps/web/src/modules.ts`.
+
+- **Routes** hang under `/<id>`. Keep the route definitions small and load each
+  page with `lazyRouteComponent`, so its code stays out of the main bundle.
+- **Navigation** keys and permissions start with the module's id. An entry with
+  a permission is shown only to users who have it.
+- **Messages** are flat JSON files whose keys start with the module's id, one
+  per language. Arabic plurals take the suffixes `_zero`, `_one`, `_two`,
+  `_few`, `_many` and `_other`:
+
+  ```json
+  { "notes.count_one": "ملاحظة واحدة", "notes.count_few": "{{count}} ملاحظات" }
+  ```
+
+  In a component, `useTranslation("notes")` returns `t`, and
+  `t("notes.count", { count })` picks the form.
+
+After sign-in, the web app asks the server for the bootstrap response
+(`GET /api/organizations/current/bootstrap`): the modules enabled for the
+organization and the user's permissions. It then:
+
+- builds routes and navigation only for enabled modules. A disabled module's
+  pages are not found, and its code and messages are never downloaded;
+- loads each enabled module's messages in the language shown.
+
+Turning a module on or off takes effect when the page is next loaded.

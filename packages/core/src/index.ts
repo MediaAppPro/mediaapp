@@ -83,6 +83,7 @@ export {
   isModuleEnabled,
   setModuleEnabled,
 } from "./modules/enabled.ts";
+export { loadBootstrap } from "./modules/bootstrap.ts";
 export { listModuleStates } from "./modules/states.ts";
 export type { ModuleState } from "./modules/states.ts";
 export {

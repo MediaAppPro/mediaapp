@@ -10,13 +10,22 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
+    "@mediaapp/shared": "workspace:*",
+    "@mediaapp/ui": "workspace:*",
+    "@tanstack/react-router": "catalog:",
+    "i18next": "catalog:",
     "react": "catalog:",
-    "react-dom": "catalog:"
+    "react-aria-components": "catalog:",
+    "react-dom": "catalog:",
+    "react-i18next": "catalog:"
   },
   "devDependencies": {
+    "@react-aria/optimize-locales-plugin": "catalog:",
+    "@tailwindcss/vite": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
     "@vitejs/plugin-react": "catalog:",
+    "tailwindcss": "catalog:",
     "vite": "catalog:"
   },
   "nx": {

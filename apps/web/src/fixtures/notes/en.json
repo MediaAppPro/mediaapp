@@ -1,0 +1,7 @@
+{
+  "notes.nav.list": "Notes",
+  "notes.nav.admin": "Note settings",
+  "notes.page.title": "All notes",
+  "notes.count_one": "{{count}} note",
+  "notes.count_other": "{{count}} notes"
+}

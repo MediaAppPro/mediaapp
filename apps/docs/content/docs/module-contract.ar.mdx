@@ -371,7 +371,15 @@ const tasks = workItems ? await workItems.listForUser(userId) : [];
 ```ts
 export default defineWebModule({
   id: "projects",
-  routes: () => import("./routes"), // lazy; downloaded only when enabled
+  // Small and eager; the page's code is downloaded only when the module is
+  // enabled and the route is visited.
+  routes: (parent) => [
+    createRoute({
+      getParentRoute: () => parent,
+      path: "tasks",
+      component: lazyRouteComponent(() => import("./tasks.tsx"), "Tasks"),
+    }),
+  ],
   navigation: [
     {
       key: "projects.nav.tasks",
@@ -383,6 +391,8 @@ export default defineWebModule({
 });
 ```
 
+- تأتي `defineWebModule` من `@mediaapp/ui`. تقع مسارات الوحدة تحت `/<id>`،
+  وتبدأ مفاتيح التنقل والصلاحيات فيها بـ `<id>.`.
 - عند تسجيل الدخول يُخبر الخادمُ تطبيقَ الويب بالوحدات المفعّلة وبالصلاحيات
   التي يملكها المستخدم. ويبني تطبيق الويب التنقل والمسارات من ذلك.
 - لا تتواصل حزمة الويب مع الخادم إلا عبر HTTP، باستخدام مخططات الطلب
