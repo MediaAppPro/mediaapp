@@ -6,10 +6,11 @@ import {
   createCache,
   createDatabase,
   createModuleRuntime,
-  createModuleSchemas,
   createQueueConnection,
+  ModuleMigrationError,
   loadEnv,
   migrateCore,
+  migrateModules,
   openSetup,
   syncMultiTenant,
 } from "@mediaapp/core";
@@ -86,10 +87,7 @@ try {
   // Before the pool connects: its connection options need PostgreSQL 17.
   await checkPostgresVersion(env.databaseUrl);
   await migrateCore(database);
-  await createModuleSchemas(
-    database,
-    installed.map((manifest) => manifest.id),
-  );
+  await migrateModules(database, installed);
   await syncMultiTenant(database.db, env.multiTenant);
 
   // While no organization exists, print a one-time token for first-run
@@ -104,7 +102,13 @@ try {
   runtime.start();
   await app.listen({ port, host });
 } catch (error) {
-  if (error instanceof DatabaseVersionError) app.log.fatal(error.message);
-  else app.log.error(error);
+  if (
+    error instanceof DatabaseVersionError ||
+    error instanceof ModuleMigrationError
+  ) {
+    app.log.fatal(error.message);
+  } else {
+    app.log.error(error);
+  }
   process.exit(1);
 }

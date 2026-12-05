@@ -33,7 +33,7 @@ describe("defineModule", () => {
         "projects.transfer": { run, whenDisabled: "resume" },
         "projects.publish": { run, whenDisabled: "hold" },
       },
-      migrations: "./migrations",
+      migrations: new URL("./migrations/", import.meta.url),
     } satisfies ModuleManifest;
 
     expect(defineModule(manifest)).toBe(manifest);
@@ -289,5 +289,26 @@ describe("validateManifest", () => {
         ),
       ).toHaveLength(1);
     });
+  });
+
+  describe("migrations", () => {
+    it("accepts a file: URL", () => {
+      expect(
+        validateManifest({
+          id: "projects",
+          migrations: new URL("file:///srv/projects/migrations/"),
+        }),
+      ).toEqual([]);
+    });
+
+    for (const migrations of ["./migrations", new URL("https://x.test/m/")]) {
+      it(`rejects ${String(migrations)}`, () => {
+        expect(validateManifest(loose({ id: "projects", migrations }))).toEqual(
+          [
+            'module "projects" must give migrations as a file: URL, such as new URL("./migrations/", import.meta.url)',
+          ],
+        );
+      });
+    }
   });
 });
