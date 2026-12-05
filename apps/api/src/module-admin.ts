@@ -6,15 +6,17 @@ import {
   listModuleStates,
   releaseParkedJobs,
   setModuleEnabled,
+  updateModuleSettings,
+  viewModuleSettings,
 } from "@mediaapp/core";
-import { moduleAdminRoutes } from "@mediaapp/shared";
+import { moduleAdminRoutes, moduleSettingsRoutes } from "@mediaapp/shared";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { Access, AuthServices } from "./auth.ts";
 
 /**
  * Routes for an organization's owners and admins to turn installed modules on
- * and off, see their pending work, and decide about held jobs (module
- * contract, sections 7 and 8).
+ * and off, see their pending work, decide about held jobs, and read and
+ * change each module's settings (module contract, sections 4, 7 and 8).
  */
 export function registerModuleAdmin(
   app: FastifyInstance,
@@ -89,6 +91,36 @@ export function registerModuleAdmin(
           ? await releaseParkedJobs(services, orgId, moduleId, ids)
           : await discardParkedJobs(services, orgId, moduleId, ids);
       return { count };
+    },
+  });
+
+  // A module can be configured while it is off.
+  routes.route({
+    ...moduleSettingsRoutes.getModuleSettings,
+    async handler(request) {
+      const { orgId } = await requireAdmin(request);
+      return viewModuleSettings(
+        services,
+        registry,
+        orgId,
+        request.params.moduleId,
+      );
+    },
+  });
+
+  routes.route({
+    ...moduleSettingsRoutes.updateModuleSettings,
+    ...trustedOrigin,
+    async handler(request) {
+      const { orgId } = await requireAdmin(request);
+      const { values, secrets } = request.body;
+      return updateModuleSettings(
+        services,
+        registry,
+        orgId,
+        request.params.moduleId,
+        { ...(values ? { values } : {}), ...(secrets ? { secrets } : {}) },
+      );
     },
   });
 }

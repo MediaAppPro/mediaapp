@@ -21,7 +21,8 @@ export interface RuntimeLogger extends ModuleLogger {
 }
 
 export interface ModuleRuntimeOptions {
-  services: MembershipServices;
+  /** `encryptionKey` is needed to read a module's secret settings. */
+  services: MembershipServices & { encryptionKey?: Buffer };
   registry: ModuleRegistry;
   /**
    * A Valkey connection for BullMQ, with `maxRetriesPerRequest: null`. Not

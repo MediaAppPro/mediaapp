@@ -167,6 +167,41 @@ export const organizationModule = coreSchema
   )
   .enableRLS();
 
+/**
+ * A module's settings for one organization (module contract, section 4).
+ * Secret fields are in `secrets`, each encrypted on its own.
+ */
+export const moduleSetting = coreSchema
+  .table(
+    "module_setting",
+    {
+      orgId: uuid("org_id")
+        .notNull()
+        .references(() => organization.orgId, { onDelete: "cascade" }),
+      moduleId: text("module_id").notNull(),
+      values: jsonb("values")
+        .$type<Record<string, unknown>>()
+        .notNull()
+        .default({}),
+      secrets: jsonb("secrets")
+        .$type<Record<string, string>>()
+        .notNull()
+        .default({}),
+      updatedAt: timestamp("updated_at", { withTimezone: true })
+        .notNull()
+        .defaultNow(),
+    },
+    (table) => [
+      primaryKey({ columns: [table.orgId, table.moduleId] }),
+      pgPolicy("module_setting_current", {
+        for: "all",
+        using: sql`${table.orgId} = ${currentOrg}`,
+        withCheck: sql`${table.orgId} = ${currentOrg}`,
+      }),
+    ],
+  )
+  .enableRLS();
+
 /** Set by the outbox relay, the one reader of every organization's rows. */
 const outboxRelay = sql`current_setting('app.outbox_relay', true) = 'on'`;
 

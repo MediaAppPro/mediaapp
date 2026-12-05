@@ -130,6 +130,41 @@ A job handler receives `(ctx, data, job)`:
 Held jobs are released or discarded with the `held-jobs` route above.
 Releasing needs the module turned on.
 
+## Settings
+
+A module declares its per-organization settings as a Zod object. Every field
+is optional or has a default, because a module works as soon as it is turned
+on, before anyone configures it; a schema that breaks this stops the API at
+startup. A field made with `secretSetting()` from `@mediaapp/shared` is
+secret:
+
+```ts
+settings: z.object({
+  sender: z.email().max(254).default("noreply@example.com"),
+  apiKey: secretSetting(),
+}),
+```
+
+- `await ctx.settings.get()` returns the settings for the organization, with
+  defaults applied and secrets decrypted. It reads them once per `ctx`. Never
+  log what it returns.
+- A stored value the schema no longer accepts falls back to its default, and
+  the API logs a warning that names the field, not the value.
+- Secrets are encrypted with AES-256-GCM, with a key derived from
+  `ENCRYPTION_KEY`, and bound to their organization, module and field.
+
+Owners and admins read and change settings, also while the module is off:
+
+| Route                                                         | What it does                                                |
+| ------------------------------------------------------------- | ----------------------------------------------------------- |
+| `GET /api/organizations/current/modules/:moduleId/settings`   | Plain values, and which secrets are set: `{ apiKey: true }` |
+| `PATCH /api/organizations/current/modules/:moduleId/settings` | Changes the fields in `values` and `secrets`                |
+
+`PATCH` changes only the fields it names. `null` returns a value to its
+default or removes a secret. The result must pass the module's schema;
+otherwise nothing changes and the answer is `error.request.invalid` naming the
+fields, never their values. No route ever returns a secret.
+
 ## Short transactions
 
 Transactions must stay short, and slow work happens outside them (module

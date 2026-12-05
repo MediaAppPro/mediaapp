@@ -22,6 +22,16 @@ export {
 } from "./schemas/common.ts";
 export type { Role } from "./schemas/common.ts";
 export { declaredRoutes, defineRoutes } from "./schemas/routes.ts";
+export {
+  checkSettings,
+  isSecretSetting,
+  moduleSettingsRoutes,
+  readSettings,
+  secretSetting,
+  settingsFields,
+  settingsSchemaProblems,
+} from "./schemas/settings.ts";
+export type { SettingsSchema } from "./schemas/settings.ts";
 export { unboundedFields } from "./schemas/bounds.ts";
 export { toValidationIssues } from "./schemas/issues.ts";
 export type { SchemaIssue } from "./schemas/issues.ts";

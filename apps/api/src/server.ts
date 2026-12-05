@@ -48,6 +48,7 @@ const app = buildApp(
   {
     db: database.db,
     cache,
+    encryptionKey: env.encryptionKey,
     auth: createAuth({
       db: database.db,
       cache,
@@ -65,7 +66,12 @@ const app = buildApp(
 );
 // Events and jobs: the outbox relay and the workers.
 const runtime = createModuleRuntime({
-  services: { db: database.db, cache, onCacheError },
+  services: {
+    db: database.db,
+    cache,
+    encryptionKey: env.encryptionKey,
+    onCacheError,
+  },
   registry: app.modules,
   connection: createQueueConnection(env.cacheUrl),
   log: app.log,

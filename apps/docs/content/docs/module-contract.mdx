@@ -139,7 +139,7 @@ a cache client or another module directly.
 | `ctx.events.emit(name, payload)` | Publish an event through the outbox; called inside a transaction   |
 | `ctx.capability(name)`           | Get a capability, or `undefined` if its provider is not enabled    |
 | `ctx.can(permission, resource?)` | Ask core whether the current user may do something                 |
-| `ctx.settings`                   | Read this module's settings for the current organization           |
+| `ctx.settings.get()`             | Read this module's settings for the current organization           |
 | `ctx.queue(name)`                | Enqueue a job on one of the module's own queues                    |
 | `ctx.log`                        | Logger with module and request context                             |
 | `ctx.org`, `ctx.user`            | Current organization and user                                      |

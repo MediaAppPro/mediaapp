@@ -86,6 +86,18 @@ export {
 export { listModuleStates } from "./modules/states.ts";
 export type { ModuleState } from "./modules/states.ts";
 export {
+  decryptSetting,
+  encryptSetting,
+  readModuleSettings,
+  updateModuleSettings,
+  viewModuleSettings,
+} from "./modules/settings.ts";
+export type {
+  SettingsChange,
+  SettingsServices,
+  SettingsView,
+} from "./modules/settings.ts";
+export {
   countParkedJobs,
   discardParkedJobs,
   releaseParkedJobs,
