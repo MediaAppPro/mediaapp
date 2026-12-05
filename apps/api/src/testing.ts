@@ -94,6 +94,7 @@ export function buildTestApp(
   const services: AuthServices = {
     db: client.db,
     cache,
+    encryptionKey: TEST_KEY,
     auth: createAuth({
       db: client.db,
       cache,

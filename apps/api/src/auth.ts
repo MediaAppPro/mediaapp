@@ -29,6 +29,8 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 export interface AuthServices {
   db: Database;
   cache: Cache;
+  /** The 32-byte key from `ENCRYPTION_KEY`, for modules' secret settings. */
+  encryptionKey: Buffer;
   auth: Auth;
   multiTenant: boolean;
   /** Absent while no email sender is configured: links are copied instead. */

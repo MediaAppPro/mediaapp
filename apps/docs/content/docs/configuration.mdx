@@ -14,6 +14,13 @@ else is configured in the admin panel and stored in the database.
 | `PUBLIC_URL`      | When `NODE_ENV=production` | The address users reach the API at, such as `https://media.example.com`          |
 | `TRUSTED_PROXIES` | Behind a reverse proxy     | Addresses or CIDR ranges of the proxies in front of the API, separated by commas |
 
+## Encryption key
+
+`ENCRYPTION_KEY` signs sessions and encrypts the secret settings of modules,
+such as API keys. Keep it with your backups. If it changes, every session
+ends and stored secret settings can no longer be read: an admin enters them
+again.
+
 ## Public URL
 
 `PUBLIC_URL` is an `http` or `https` origin with no path. The API uses it to

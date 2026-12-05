@@ -17,12 +17,14 @@ import {
   writeJob,
 } from "./outbox.ts";
 import type { ModuleRegistry } from "./registry.ts";
+import { readModuleSettings } from "./settings.ts";
 
 /** The threshold for the slow-transaction warning outside production. */
 export const SLOW_TRANSACTION_MS = 100;
 
 export interface ModuleContextInput {
-  services: MembershipServices;
+  /** `encryptionKey` is needed to read a module's secret settings. */
+  services: MembershipServices & { encryptionKey?: Buffer };
   registry: ModuleRegistry;
   moduleId: string;
   orgId: string;
@@ -83,6 +85,7 @@ export function createModuleContext(input: ModuleContextInput): ModuleContext {
   const provides = Object.keys(manifest?.provides ?? {});
   /** Implementations built for this ctx, by capability. */
   const built = new Map<string, unknown>();
+  let settings: Promise<Record<string, unknown>> | undefined;
 
   /** Runs `write` in the open `ctx.db.tx`, or in a short transaction. */
   const inOutbox = (write: (tx: Transaction) => Promise<void>) => {
@@ -208,6 +211,22 @@ export function createModuleContext(input: ModuleContextInput): ModuleContext {
         );
       }
       return built.get(name) as T;
+    },
+    settings: {
+      get<T>() {
+        settings ??= readModuleSettings(
+          services,
+          registry,
+          orgId,
+          moduleId,
+          log,
+        );
+        // A failed read is not kept, so the next call tries again.
+        settings.catch(() => {
+          settings = undefined;
+        });
+        return settings as Promise<T>;
+      },
     },
     async can(permission) {
       if (!user) return false;

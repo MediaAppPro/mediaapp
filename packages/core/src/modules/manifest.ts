@@ -1,4 +1,8 @@
-import type { Role } from "@mediaapp/shared";
+import {
+  type Role,
+  type SettingsSchema,
+  settingsSchemaProblems,
+} from "@mediaapp/shared";
 import type { Transaction } from "../db/client.ts";
 
 /**
@@ -44,7 +48,6 @@ export interface EventEnvelope<P = unknown> {
 
 /**
  * What a module receives in every handler (module contract, section 5).
- * `settings` arrives with a later issue.
  */
 export interface ModuleContext {
   /** The organization the handler works in. */
@@ -80,6 +83,13 @@ export interface ModuleContext {
    * its own. Returns the job id.
    */
   queue(name: string): { add(data?: unknown): Promise<string> };
+  readonly settings: {
+    /**
+     * This module's settings for the organization: defaults applied, secrets
+     * decrypted. Read once per `ctx`. Never log what it returns.
+     */
+    get<T = Record<string, unknown>>(): Promise<T>;
+  };
   /**
    * A capability's implementation, or `undefined` when no installed module
    * provides it or its provider is disabled for the organization (sections
@@ -171,8 +181,12 @@ export interface ModuleManifest {
    * `new URL("./migrations/", import.meta.url)`.
    */
   migrations?: URL;
-  /** Per-organization settings schema. */
-  settings?: unknown;
+  /**
+   * Per-organization settings: a Zod object whose fields are all optional or
+   * defaulted. Wrap secret fields in `secretSetting()` from
+   * `@mediaapp/shared`.
+   */
+  settings?: SettingsSchema;
   /** Step types offered to the workflow engine. */
   workflowSteps?: readonly unknown[];
   onEnable?: (ctx: ModuleContext) => unknown;
@@ -323,6 +337,11 @@ export function validateManifest(
     problems.push(
       `${at} must give migrations as a file: URL, such as new URL("./migrations/", import.meta.url)`,
     );
+  }
+  if (manifest.settings !== undefined) {
+    for (const problem of settingsSchemaProblems(manifest.settings)) {
+      problems.push(`${at}: ${problem}`);
+    }
   }
 
   for (const [name, job] of Object.entries(manifest.jobs ?? {})) {
