@@ -95,6 +95,19 @@ set its own `X-Forwarded-For`.
   start on an older server.
 - Valkey 9 (Redis also works).
 
+## Valkey persistence
+
+Jobs that are queued or running live in Valkey once they leave the
+database. In production, Valkey must keep its data on disk, or a restart
+loses that work:
+
+- Turn on append-only persistence: `appendonly yes` with
+  `appendfsync everysec`, on a volume that survives restarts.
+- Keep the default `maxmemory-policy noeviction`, so Valkey never drops
+  job data to free memory.
+
+The `compose.yaml` for development already does this.
+
 ## Database role
 
 The API connects as a PostgreSQL role that is not a superuser and cannot
