@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { hashSecret } from "../auth/secret.ts";
-import type { Cache } from "../cache.ts";
+import { type Cache, type CacheErrorReporter, forgetCached } from "../cache.ts";
 import {
   type Database,
   type Transaction,
@@ -156,7 +156,7 @@ const membershipKey = (orgId: string, userId: string) =>
 export interface MembershipServices {
   db: Database;
   cache: Cache;
-  onCacheError?: (operation: string, error: unknown) => void;
+  onCacheError?: CacheErrorReporter;
 }
 
 /**
@@ -191,18 +191,6 @@ export async function findRole(
     onCacheError?.("set", error);
   }
   return row.role;
-}
-
-async function forgetRole(
-  { cache, onCacheError }: MembershipServices,
-  key: string,
-): Promise<void> {
-  try {
-    await cache.del(key);
-  } catch (error) {
-    onCacheError?.("delete", error);
-    throw new CoreError("error.service.unavailable", 503);
-  }
 }
 
 /**
@@ -257,10 +245,12 @@ export async function removeMember(
       await tx
         .delete(membership)
         .where(and(eq(membership.orgId, orgId), eq(membership.userId, userId)));
-      await forgetRole(services, key);
+      await forgetCached(services.cache, key, services.onCacheError);
     });
   } catch (error) {
     throw organizationError(error);
   }
-  await forgetRole(services, key).catch(() => undefined);
+  await forgetCached(services.cache, key, services.onCacheError).catch(
+    () => undefined,
+  );
 }

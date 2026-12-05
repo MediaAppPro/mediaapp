@@ -4,6 +4,7 @@
     "index",
     "configuration",
     "accounts-and-organizations",
-    "module-contract"
+    "module-contract",
+    "modules"
   ]
 }

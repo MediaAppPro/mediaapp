@@ -88,6 +88,13 @@ set its own `X-Forwarded-For`.
 - The API refuses to start if an entry is not an IP address or CIDR range,
   such as `10.0.0.5`, `172.16.0.0/12` or `fd00::/8`.
 
+## Requirements
+
+- PostgreSQL 17 or later. The API sets `transaction_timeout` on every
+  database connection, which PostgreSQL added in version 17, and refuses to
+  start on an older server.
+- Valkey 9 (Redis also works).
+
 ## Database role
 
 The API connects as a PostgreSQL role that is not a superuser and cannot

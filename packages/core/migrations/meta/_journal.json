@@ -15,6 +15,20 @@
       "when": 1796302256144,
       "tag": "0001_rls_and_triggers",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796321192102,
+      "tag": "0002_module_enablement",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796321193226,
+      "tag": "0003_module_enablement_rls",
+      "breakpoints": true
     }
   ]
 }

@@ -18,7 +18,8 @@ import Fastify, {
   type FastifyRequest,
   type FastifyServerOptions,
 } from "fastify";
-import { type AuthServices, registerAuth } from "./auth.ts";
+import { type AuthServices, createAccess, registerAuth } from "./auth.ts";
+import { mountModuleRoutes } from "./module-routes.ts";
 import { installed } from "./modules.ts";
 
 declare module "fastify" {
@@ -67,7 +68,8 @@ function requestIssues(
 /**
  * Builds the API. Checking the installed modules comes first, so a build
  * whose modules cannot run together never starts serving. Without `services`
- * only the routes that need no database are registered.
+ * only the routes that need no database are registered, and module routes
+ * are not mounted.
  */
 export function buildApp(
   options: FastifyServerOptions = {},
@@ -111,7 +113,10 @@ export function buildApp(
 
   app.get("/health", async () => ({ status: "ok" }));
 
-  if (services) registerAuth(app, services);
+  if (services) {
+    registerAuth(app, services);
+    mountModuleRoutes(app, registry, services, createAccess(services));
+  }
 
   return app;
 }

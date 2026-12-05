@@ -57,7 +57,7 @@ Every module runs on the same core:
 | Language                 | TypeScript                                |
 | Runtime                  | Bun, with Node.js as a supported fallback |
 | HTTP framework           | Fastify                                   |
-| Database                 | PostgreSQL                                |
+| Database                 | PostgreSQL 17 or later                    |
 | Cache, sessions, pub/sub | Valkey (Redis also supported)             |
 | Job queue                | BullMQ                                    |
 | Authentication           | Better Auth                               |

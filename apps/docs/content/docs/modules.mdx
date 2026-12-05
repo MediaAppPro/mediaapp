@@ -1,0 +1,60 @@
+---
+title: Modules
+description: Turning modules on per organization, and what a module's code receives.
+---
+
+The [module contract](/docs/module-contract) is the full design. This page
+covers what is built so far.
+
+## Enabled per organization
+
+A module installed in MediaApp is off in every organization until that
+organization turns it on.
+
+- While a module is off, its routes answer `error.module.disabled`, with the
+  module's id in `params.moduleId`.
+- Turning a module off keeps its data. Turning it on again brings it back.
+- A change takes effect on the next request.
+
+The admin screen for turning modules on and off is not built yet.
+
+## Routes and `ctx`
+
+A module's routes are a Fastify plugin, mounted at `/api/m/<module-id>`.
+Before a handler runs, core checks, in this order:
+
+1. that a request which changes something comes from a trusted origin;
+2. that the user is signed in;
+3. that they have chosen an organization they belong to;
+4. that the organization has the module turned on.
+
+The handler then gets the request's context with `moduleContext(request)`
+from `@mediaapp/core`:
+
+| Member                | What it is                                                           |
+| --------------------- | -------------------------------------------------------------------- |
+| `ctx.org.id`          | The organization the request works in                                |
+| `ctx.user`            | The user's `id` and their `role` in the organization                 |
+| `ctx.log`             | A logger tagged with the module, organization and user               |
+| `ctx.db.tx(work)`     | Runs `work` in a transaction that sees only this organization's rows |
+| `ctx.can(permission)` | Whether the user holds a permission a module declares                |
+
+`ctx.can` grants an owner every permission. Any other role holds a permission
+when the role is in the permission's `defaultRoles`. A permission of a module
+that is off in the organization grants nothing.
+
+## Short transactions
+
+Transactions must stay short, and slow work happens outside them (module
+contract, section 6). Three guards back this:
+
+- PostgreSQL ends a transaction that is open longer than 10 seconds.
+- PostgreSQL ends a session that sits idle inside a transaction for 5 seconds.
+- Outside production, the API logs a warning when a module's transaction is
+  still open after 100 milliseconds.
+
+## Database schemas
+
+Each installed module has its own PostgreSQL schema, created when the API
+starts. Its name is the module's id with hyphens turned into underscores:
+`work-monitoring` owns `work_monitoring`.

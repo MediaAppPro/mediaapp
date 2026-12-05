@@ -6,16 +6,25 @@ export {
 export type { NewAccount } from "./auth/accounts.ts";
 export { CLIENT_IP_HEADER, RATE_LIMITS, createAuth } from "./auth/auth.ts";
 export type { Auth, AuthOptions } from "./auth/auth.ts";
-export { createCache } from "./cache.ts";
-export type { Cache, CacheOptions } from "./cache.ts";
-export { createDatabase, withOrgContext } from "./db/client.ts";
+export { createCache, forgetCached } from "./cache.ts";
+export type { Cache, CacheErrorReporter, CacheOptions } from "./cache.ts";
+export {
+  DatabaseVersionError,
+  IDLE_IN_TRANSACTION_TIMEOUT_MS,
+  MINIMUM_POSTGRES_VERSION,
+  TRANSACTION_TIMEOUT_MS,
+  checkPostgresVersion,
+  createDatabase,
+  postgresVersionProblem,
+  withOrgContext,
+} from "./db/client.ts";
 export type {
   Database,
   DatabaseClient,
   DatabaseOptions,
   Transaction,
 } from "./db/client.ts";
-export { migrateCore } from "./db/migrate.ts";
+export { createModuleSchemas, migrateCore } from "./db/migrate.ts";
 export { ROLES } from "./db/schema.ts";
 export type { Role } from "./db/schema.ts";
 export { loadEnv } from "./env.ts";
@@ -35,6 +44,7 @@ export type {
   JobDefinition,
   JobHandler,
   ModuleContext,
+  ModuleLogger,
   ModuleManifest,
   PermissionDeclaration,
   WhenDisabled,
@@ -50,6 +60,14 @@ export type {
   ModuleRegistry,
   RequiredCapability,
 } from "./modules/registry.ts";
+export {
+  SLOW_TRANSACTION_MS,
+  attachModuleContext,
+  createModuleContext,
+  moduleContext,
+} from "./modules/context.ts";
+export type { ModuleContextInput } from "./modules/context.ts";
+export { isModuleEnabled, setModuleEnabled } from "./modules/enabled.ts";
 export { moduleSchemaName } from "./modules/schema-name.ts";
 export {
   isSetupOpen,
