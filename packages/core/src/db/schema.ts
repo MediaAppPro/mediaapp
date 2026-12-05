@@ -8,6 +8,7 @@ import {
   customType,
   index,
   integer,
+  jsonb,
   pgPolicy,
   pgSchema,
   primaryKey,
@@ -158,6 +159,88 @@ export const organizationModule = coreSchema
     (table) => [
       primaryKey({ columns: [table.orgId, table.moduleId] }),
       pgPolicy("organization_module_current", {
+        for: "all",
+        using: sql`${table.orgId} = ${currentOrg}`,
+        withCheck: sql`${table.orgId} = ${currentOrg}`,
+      }),
+    ],
+  )
+  .enableRLS();
+
+/** Set by the outbox relay, the one reader of every organization's rows. */
+const outboxRelay = sql`current_setting('app.outbox_relay', true) = 'on'`;
+
+/**
+ * Events and jobs written in the same transaction as the data change, then
+ * moved to BullMQ by the relay (module contract, sections 6 and 10).
+ */
+export const outbox = coreSchema
+  .table(
+    "outbox",
+    {
+      id: uuid("id").primaryKey(),
+      orgId: uuid("org_id")
+        .notNull()
+        .references(() => organization.orgId, { onDelete: "cascade" }),
+      kind: text("kind", { enum: ["event", "job"] }).notNull(),
+      name: text("name").notNull(),
+      body: jsonb("body").notNull(),
+      createdAt: timestamp("created_at", { withTimezone: true })
+        .notNull()
+        .defaultNow(),
+      /** The relay skips a row until then while another relay holds it. */
+      availableAt: timestamp("available_at", { withTimezone: true })
+        .notNull()
+        .defaultNow(),
+    },
+    (table) => [
+      index("outbox_available_idx").on(table.availableAt),
+      check("outbox_kind", sql`${table.kind} in ('event', 'job')`),
+      pgPolicy("outbox_current", {
+        for: "all",
+        using: sql`${table.orgId} = ${currentOrg}`,
+        withCheck: sql`${table.orgId} = ${currentOrg}`,
+      }),
+      pgPolicy("outbox_relay", {
+        for: "all",
+        using: outboxRelay,
+        withCheck: outboxRelay,
+      }),
+    ],
+  )
+  .enableRLS();
+
+/**
+ * Jobs of a module that was disabled when they were due to run, kept by their
+ * `whenDisabled` policy (module contract, section 8).
+ */
+export const parkedJob = coreSchema
+  .table(
+    "parked_job",
+    {
+      id: uuid("id").primaryKey(),
+      orgId: uuid("org_id")
+        .notNull()
+        .references(() => organization.orgId, { onDelete: "cascade" }),
+      moduleId: text("module_id").notNull(),
+      name: text("name").notNull(),
+      policy: text("policy", { enum: ["expire", "resume", "hold"] }).notNull(),
+      data: jsonb("data"),
+      progress: jsonb("progress"),
+      queuedAt: timestamp("queued_at", { withTimezone: true }).notNull(),
+      /** For `expire`: dropped from this moment on. */
+      expiresAt: timestamp("expires_at", { withTimezone: true }),
+      parkedAt: timestamp("parked_at", { withTimezone: true })
+        .notNull()
+        .defaultNow(),
+    },
+    (table) => [
+      index("parked_job_module_idx").on(table.orgId, table.moduleId),
+      check(
+        "parked_job_policy",
+        sql`${table.policy} in ('expire', 'resume', 'hold')`,
+      ),
+      pgPolicy("parked_job_current", {
         for: "all",
         using: sql`${table.orgId} = ${currentOrg}`,
         withCheck: sql`${table.orgId} = ${currentOrg}`,

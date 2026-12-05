@@ -1,0 +1,283 @@
+import { Queue, Worker, type Job, type JobsOptions } from "bullmq";
+import { inArray, sql } from "drizzle-orm";
+import type { Redis } from "ioredis";
+import type { Database, Transaction } from "../db/client.ts";
+import { outbox } from "../db/schema.ts";
+import type { MembershipServices } from "../organizations/organizations.ts";
+import { createModuleContext } from "./context.ts";
+import { isModuleEnabled } from "./enabled.ts";
+import { parkJob } from "./jobs.ts";
+import type { EventEnvelope, ModuleLogger } from "./manifest.ts";
+import { type QueuedJob, jobModule } from "./outbox.ts";
+import type { ModuleRegistry } from "./registry.ts";
+
+/** A logger that can tag its messages, such as pino's. */
+export interface RuntimeLogger extends ModuleLogger {
+  child(bindings: Record<string, unknown>): ModuleLogger;
+}
+
+export interface ModuleRuntimeOptions {
+  services: MembershipServices;
+  registry: ModuleRegistry;
+  /**
+   * A Valkey connection for BullMQ, with `maxRetriesPerRequest: null`. Not
+   * the cache connection, which fails fast.
+   */
+  connection: Redis;
+  log: RuntimeLogger;
+  /** Prefixes BullMQ's keys. Defaults to `mediaapp`. */
+  prefix?: string;
+  /** How often the relay looks for new outbox rows. Defaults to 1 second. */
+  pollMs?: number;
+  /** Rows the relay claims at a time. Defaults to 100. */
+  batchSize?: number;
+  /** Jobs each worker runs at once. Defaults to 10. */
+  concurrency?: number;
+  /** Passed to every handler's `ctx`; see `createModuleContext`. */
+  slowTransactionMs?: number;
+}
+
+export interface ModuleRuntime {
+  /** Starts the relay and the workers. */
+  start(): void;
+  /** Relays one batch of outbox rows; returns how many. */
+  relayOnce(): Promise<number>;
+  /** Relays until the outbox is empty. */
+  flush(): Promise<void>;
+  /** Stops the relay and lets running handlers finish. */
+  close(): Promise<void>;
+}
+
+/** How long a claimed row is skipped by other relays. */
+const LEASE_SECONDS = 30;
+
+/** What an event job in BullMQ carries: one event for one subscriber. */
+interface Delivery {
+  moduleId: string;
+  event: EventEnvelope;
+}
+
+/** Thrown by `saveProgress` to stop a job whose module was disabled. */
+class JobParked extends Error {
+  override name = "JobParked";
+}
+
+const JOB_OPTIONS: JobsOptions = {
+  attempts: 5,
+  backoff: { type: "exponential", delay: 1_000 },
+  // Kept for an hour so a repeated relay of the same row is ignored.
+  removeOnComplete: { age: 3_600 },
+  removeOnFail: { age: 7 * 86_400 },
+};
+
+/** Runs `work` in a transaction that may read every organization's outbox. */
+function asRelay<T>(
+  db: Database,
+  work: (tx: Transaction) => Promise<T>,
+): Promise<T> {
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select set_config('app.outbox_relay', 'on', true)`);
+    return work(tx);
+  });
+}
+
+/**
+ * The relay from the outbox to BullMQ, and the workers that deliver events
+ * and run jobs (module contract, sections 7, 8 and 10).
+ */
+export function createModuleRuntime({
+  services,
+  registry,
+  connection,
+  log,
+  prefix = "mediaapp",
+  pollMs = 1_000,
+  batchSize = 100,
+  concurrency = 10,
+  slowTransactionMs,
+}: ModuleRuntimeOptions): ModuleRuntime {
+  const events = new Queue<Delivery>("events", { connection, prefix });
+  const jobs = new Queue<QueuedJob>("jobs", { connection, prefix });
+
+  const subscribers = new Map<string, string[]>();
+  for (const manifest of registry.modules) {
+    for (const name of Object.keys(manifest.events?.subscribes ?? {})) {
+      subscribers.set(name, [...(subscribers.get(name) ?? []), manifest.id]);
+    }
+  }
+
+  const contextFor = (
+    moduleId: string,
+    orgId: string,
+    tags: Record<string, unknown>,
+  ) =>
+    createModuleContext({
+      services,
+      registry,
+      moduleId,
+      orgId,
+      log: log.child({ moduleId, orgId, ...tags }),
+      ...(slowTransactionMs === undefined ? {} : { slowTransactionMs }),
+    });
+
+  async function relayOnce(): Promise<number> {
+    // 1. Claim a batch in a short transaction.
+    const claimed = await asRelay(services.db, async (tx) => {
+      const { rows } = await tx.execute<{
+        id: string;
+        kind: "event" | "job";
+        body: unknown;
+      }>(sql`
+        update core.outbox
+        set available_at = now() + make_interval(secs => ${LEASE_SECONDS})
+        where id in (
+          select id from core.outbox
+          where available_at <= now()
+          order by created_at
+          limit ${batchSize}
+          for update skip locked
+        )
+        returning id, kind, body`);
+      return rows;
+    });
+    if (claimed.length === 0) return 0;
+
+    // 2. Hand them to BullMQ with no transaction open. The outbox id is the
+    // job id, so a row relayed twice is added once.
+    const deliveries = [];
+    const runs = [];
+    for (const row of claimed) {
+      if (row.kind === "event") {
+        const event = row.body as EventEnvelope;
+        for (const moduleId of subscribers.get(event.name) ?? []) {
+          deliveries.push({
+            name: event.name,
+            data: { moduleId, event },
+            opts: { ...JOB_OPTIONS, jobId: `${row.id}_${moduleId}` },
+          });
+        }
+      } else {
+        const job = row.body as QueuedJob;
+        runs.push({
+          name: job.name,
+          data: job,
+          opts: { ...JOB_OPTIONS, jobId: row.id },
+        });
+      }
+    }
+    if (deliveries.length > 0) await events.addBulk(deliveries);
+    if (runs.length > 0) await jobs.addBulk(runs);
+
+    // 3. Delete them in a second transaction.
+    await asRelay(services.db, (tx) =>
+      tx.delete(outbox).where(
+        inArray(
+          outbox.id,
+          claimed.map((row) => row.id),
+        ),
+      ),
+    );
+    return claimed.length;
+  }
+
+  async function deliver(job: Job<Delivery>): Promise<void> {
+    const { moduleId, event } = job.data;
+    const handler = registry.module(moduleId)?.events?.subscribes?.[event.name];
+    if (!handler) return;
+    // A disabled module does not receive the event, and it is not kept for
+    // later (module contract, section 7).
+    if (!(await isModuleEnabled(services, event.orgId, moduleId))) return;
+    await handler(
+      contextFor(moduleId, event.orgId, { eventId: event.id }),
+      event,
+    );
+  }
+
+  async function run(job: Job<QueuedJob>): Promise<void> {
+    const queued = job.data;
+    const moduleId = jobModule(queued.name);
+    const definition = registry.module(moduleId)?.jobs?.[queued.name];
+    if (!definition) {
+      throw new Error(`no installed module has job "${queued.name}"`);
+    }
+    let progress = queued.progress;
+    if (!(await isModuleEnabled(services, queued.orgId, moduleId))) {
+      await parkJob(services, moduleId, queued, definition, progress);
+      return;
+    }
+    try {
+      await definition.run(
+        contextFor(moduleId, queued.orgId, { jobId: queued.id }),
+        queued.data,
+        {
+          id: queued.id,
+          resumed: queued.resumed,
+          progress,
+          async saveProgress(value) {
+            progress = value ?? null;
+            // A retry after a failure starts from here too.
+            await job.updateData({ ...queued, progress });
+            if (!(await isModuleEnabled(services, queued.orgId, moduleId))) {
+              throw new JobParked();
+            }
+          },
+        },
+      );
+    } catch (error) {
+      if (!(error instanceof JobParked)) throw error;
+      await parkJob(services, moduleId, queued, definition, progress);
+    }
+  }
+
+  let workers: Worker[] = [];
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let stopped = false;
+  let relaying: Promise<unknown> = Promise.resolve();
+
+  const poll = () => {
+    if (stopped) return;
+    relaying = (async () => {
+      try {
+        while ((await relayOnce()) === batchSize);
+      } catch (error) {
+        log.error({ err: error }, "outbox relay failed; retrying");
+      }
+    })();
+    void relaying.then(() => {
+      if (!stopped) timer = setTimeout(poll, pollMs);
+    });
+  };
+
+  return {
+    start() {
+      const onFailed = (job: Job | undefined, error: Error) =>
+        log.error({ err: error, job: job?.name, jobId: job?.id }, "job failed");
+      workers = [
+        new Worker<Delivery>("events", deliver, {
+          connection,
+          prefix,
+          concurrency,
+        }),
+        new Worker<QueuedJob>("jobs", run, { connection, prefix, concurrency }),
+      ];
+      for (const worker of workers) {
+        worker.on("failed", onFailed);
+        worker.on("error", (error) =>
+          log.error({ err: error }, "job worker error"),
+        );
+      }
+      poll();
+    },
+    relayOnce,
+    async flush() {
+      while ((await relayOnce()) > 0);
+    },
+    async close() {
+      stopped = true;
+      clearTimeout(timer);
+      await relaying;
+      await Promise.all(workers.map((worker) => worker.close()));
+      await Promise.all([events.close(), jobs.close()]);
+    },
+  };
+}

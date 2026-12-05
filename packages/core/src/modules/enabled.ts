@@ -4,6 +4,7 @@ import { type Database, withOrgContext } from "../db/client.ts";
 import { organizationModule } from "../db/schema.ts";
 import { CoreError } from "../errors.ts";
 import type { MembershipServices } from "../organizations/organizations.ts";
+import { requeueParkedJobs } from "./jobs.ts";
 import type { ModuleRegistry } from "./registry.ts";
 
 /** How long an enabled check is cached. A change deletes it at once. */
@@ -61,7 +62,8 @@ export async function isModuleEnabled(
 
 /**
  * Turns an installed module on or off for an organization. Disabling keeps
- * the module's data. The cached state is deleted inside the transaction, so
+ * the module's data. Enabling queues the module's parked `resume` and
+ * unexpired `expire` jobs again, in the same transaction. The cached state is deleted inside the transaction, so
  * the change fails rather than leave a stale value if Valkey is down, and
  * again after commit in case a request cached it in between.
  */
@@ -84,6 +86,7 @@ export async function setModuleEnabled(
         target: [organizationModule.orgId, organizationModule.moduleId],
         set: { enabled, updatedAt: sql`now()` },
       });
+    if (enabled) await requeueParkedJobs(tx, orgId, moduleId);
     await forgetCached(services.cache, key, services.onCacheError);
   });
   await forgetCached(services.cache, key, services.onCacheError).catch(

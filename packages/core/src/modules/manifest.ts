@@ -20,15 +20,40 @@ export interface ModuleLogger {
   error(fields: object, message?: string): void;
 }
 
+/** A signed-in user and their role in the organization. */
+export interface ModuleUser {
+  readonly id: string;
+  readonly role: Role;
+}
+
+/** Who caused an event. */
+export type EventActor = { type: "user"; id: string } | { type: "system" };
+
+/** An event as subscribers receive it (module contract, section 10). */
+export interface EventEnvelope<P = unknown> {
+  id: string;
+  /** `<capability>.<entity>.<past-tense-verb>`. */
+  name: string;
+  version: number;
+  orgId: string;
+  /** ISO 8601, UTC. */
+  occurredAt: string;
+  actor: EventActor;
+  payload: P;
+}
+
 /**
  * What a module receives in every handler (module contract, section 5).
- * `events`, `queue`, `capability` and `settings` arrive with later issues.
+ * `capability` and `settings` arrive with later issues.
  */
 export interface ModuleContext {
-  /** The organization the request works in. */
+  /** The organization the handler works in. */
   readonly org: { readonly id: string };
-  /** The signed-in user and their role in that organization. */
-  readonly user: { readonly id: string; readonly role: Role };
+  /**
+   * The signed-in user. Present in route handlers; absent in event handlers
+   * and jobs, which run on no one's request.
+   */
+  readonly user?: ModuleUser;
   readonly log: ModuleLogger;
   readonly db: {
     /**
@@ -37,19 +62,69 @@ export interface ModuleContext {
      */
     tx<T>(work: (tx: Transaction) => Promise<T>): Promise<T>;
   };
+  readonly events: {
+    /**
+     * Publishes one of this module's events through the outbox. Must be
+     * called inside `ctx.db.tx`, so the event commits or rolls back with the
+     * data change. Returns the event id.
+     */
+    emit(
+      name: string,
+      payload: unknown,
+      options?: { version?: number },
+    ): Promise<string>;
+  };
+  /**
+   * One of this module's own jobs. `add` writes it to the outbox: inside
+   * `ctx.db.tx` it commits with that transaction, otherwise in a short one of
+   * its own. Returns the job id.
+   */
+  queue(name: string): { add(data?: unknown): Promise<string> };
   /**
    * Whether the user holds a permission declared by an installed module.
-   * `resource` is accepted for per-resource checks, which come later.
+   * Always false without a user. `resource` is accepted for per-resource
+   * checks, which come later.
    */
   can(permission: string, resource?: unknown): Promise<boolean>;
+}
+
+/** The `ctx` of a route handler, which always has a user. */
+export interface RequestModuleContext extends ModuleContext {
+  readonly user: ModuleUser;
 }
 
 /** Builds a capability's implementation for one request. */
 export type CapabilityFactory = (ctx: ModuleContext) => unknown;
 
-export type EventHandler = (ctx: ModuleContext, event: unknown) => unknown;
+export type EventHandler = (
+  ctx: ModuleContext,
+  event: EventEnvelope,
+) => unknown;
 
-export type JobHandler = (ctx: ModuleContext, data: unknown) => unknown;
+/** The run of a job, as its handler sees it. */
+export interface JobRun {
+  /** Stays the same across retries, parking and resuming. */
+  readonly id: string;
+  /**
+   * True when the job was parked while its module was disabled and now runs
+   * again. The handler checks its preconditions again (section 8).
+   */
+  readonly resumed: boolean;
+  /** The last value given to `saveProgress`, or null. */
+  readonly progress: unknown;
+  /**
+   * Records progress. If the module has been disabled since the job started,
+   * it then throws, which stops the handler; core parks the job with this
+   * progress.
+   */
+  saveProgress(progress: unknown): Promise<void>;
+}
+
+export type JobHandler = (
+  ctx: ModuleContext,
+  data: unknown,
+  job: JobRun,
+) => unknown;
 
 /** What happens to a job while its module is disabled (section 8). */
 export type WhenDisabled = "expire" | "resume" | "hold";

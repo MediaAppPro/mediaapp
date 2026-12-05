@@ -29,6 +29,20 @@
       "when": 1796321193226,
       "tag": "0003_module_enablement_rls",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796464787057,
+      "tag": "0004_outbox_and_parked_jobs",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796464788517,
+      "tag": "0005_outbox_and_parked_jobs_rls",
+      "breakpoints": true
     }
   ]
 }

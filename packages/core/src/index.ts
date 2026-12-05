@@ -6,7 +6,7 @@ export {
 export type { NewAccount } from "./auth/accounts.ts";
 export { CLIENT_IP_HEADER, RATE_LIMITS, createAuth } from "./auth/auth.ts";
 export type { Auth, AuthOptions } from "./auth/auth.ts";
-export { createCache, forgetCached } from "./cache.ts";
+export { createCache, createQueueConnection, forgetCached } from "./cache.ts";
 export type { Cache, CacheErrorReporter, CacheOptions } from "./cache.ts";
 export {
   DatabaseVersionError,
@@ -40,13 +40,18 @@ export {
 export type {
   CapabilityFactory,
   Duration,
+  EventActor,
+  EventEnvelope,
   EventHandler,
   JobDefinition,
   JobHandler,
+  JobRun,
   ModuleContext,
   ModuleLogger,
   ModuleManifest,
+  ModuleUser,
   PermissionDeclaration,
+  RequestModuleContext,
   WhenDisabled,
 } from "./modules/manifest.ts";
 export {
@@ -68,6 +73,17 @@ export {
 } from "./modules/context.ts";
 export type { ModuleContextInput } from "./modules/context.ts";
 export { isModuleEnabled, setModuleEnabled } from "./modules/enabled.ts";
+export {
+  countParkedJobs,
+  discardParkedJobs,
+  releaseParkedJobs,
+} from "./modules/jobs.ts";
+export { createModuleRuntime } from "./modules/runtime.ts";
+export type {
+  ModuleRuntime,
+  ModuleRuntimeOptions,
+  RuntimeLogger,
+} from "./modules/runtime.ts";
 export { moduleSchemaName } from "./modules/schema-name.ts";
 export {
   isSetupOpen,
