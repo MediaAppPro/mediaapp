@@ -24,7 +24,12 @@ export type {
   DatabaseOptions,
   Transaction,
 } from "./db/client.ts";
-export { createModuleSchemas, migrateCore } from "./db/migrate.ts";
+export {
+  ModuleMigrationError,
+  createModuleSchemas,
+  migrateCore,
+  migrateModules,
+} from "./db/migrate.ts";
 export { ROLES } from "./db/schema.ts";
 export type { Role } from "./db/schema.ts";
 export { loadEnv } from "./env.ts";

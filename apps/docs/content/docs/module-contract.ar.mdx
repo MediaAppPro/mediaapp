@@ -97,7 +97,7 @@ export default defineModule({
       expireAfter: "7d",
     },
   },
-  migrations: "./migrations",
+  migrations: new URL("./migrations/", import.meta.url),
   settings: projectsSettingsSchema, // per-organization settings
   workflowSteps: [assignTaskStep], // step types offered to the workflow engine
 
@@ -319,7 +319,9 @@ const tasks = workItems ? await workItems.listForUser(userId) : [];
 - يتصل التطبيق بدور ليس مستخدمًا خارقًا (superuser) وليس معفى من أمان مستوى
   الصفوف.
 - لا تصل الوحدة إلى قاعدة البيانات إلا عبر `ctx.db.tx`.
-- تعيش الترحيلات في حزمة الخادم للوحدة ولا تمسّ إلا مخططها الخاص.
+- تعيش الترحيلات في حزمة الخادم للوحدة ولا تمسّ إلا مخططها الخاص. تطبّقها
+  النواة عند البدء، وترفض البدء إذا كان في المخطط جدول بلا `org_id` أو بلا أمان
+  مستوى الصفوف المفروض (forced).
 
 جرى التحقق من ذلك في المسألة #9 على Bun وNode.js: عدة مئات من الطلبات
 المتزامنة لأربع مؤسسات عبر مجمّع من خمسة اتصالات، دون أن يُرى أي صف عبر

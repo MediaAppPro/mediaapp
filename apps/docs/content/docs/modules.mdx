@@ -126,3 +126,31 @@ contract, section 6). Three guards back this:
 Each installed module has its own PostgreSQL schema, created when the API
 starts. Its name is the module's id with hyphens turned into underscores:
 `work-monitoring` owns `work_monitoring`.
+
+### Migrations
+
+A module's migrations are drizzle-kit output (a journal and SQL files), the
+same format as core's. The manifest points to the folder with a `file:` URL
+built from the module's own file, so it resolves the same way from any working
+directory:
+
+```ts
+export default defineModule({
+  id: "notes",
+  migrations: new URL("./migrations/", import.meta.url),
+});
+```
+
+At startup, after core's migrations, the API creates each installed module's
+schema and applies its pending migrations, enabled or not, in installation
+order. Several instances starting at once take turns.
+
+- Applied migrations are recorded in `drizzle.<schema>_migrations`.
+- Migrations run with the module's schema first on the search path, so an
+  unqualified table name lands there. Qualify names anyway.
+- Each module's pending migrations run in one transaction: if one fails, none
+  of them is applied.
+- After a module's migrations, the API checks that every table in its schema
+  has an `org_id` column and Row-Level Security enabled and forced.
+- A failed migration or check stops the API with a message naming the module.
+- There are no down migrations. A fix is a new migration.

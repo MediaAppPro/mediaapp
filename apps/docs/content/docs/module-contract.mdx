@@ -98,7 +98,7 @@ export default defineModule({
       expireAfter: "7d",
     },
   },
-  migrations: "./migrations",
+  migrations: new URL("./migrations/", import.meta.url),
   settings: projectsSettingsSchema, // per-organization settings
   workflowSteps: [assignTaskStep], // step types offered to the workflow engine
 
@@ -338,7 +338,8 @@ Foreign keys to core tables (organizations, users) are allowed.
   from Row-Level Security.
 - A module reaches the database only through `ctx.db.tx`.
 - Migrations live in the module's server package and touch only its own
-  schema.
+  schema. Core applies them at startup and refuses to start if a table in the
+  schema lacks `org_id` or forced Row-Level Security.
 
 Verified in issue #9 on Bun and Node.js: several hundred concurrent requests
 for four organizations on a five-connection pool, with no row seen across

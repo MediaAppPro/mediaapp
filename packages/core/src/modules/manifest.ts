@@ -157,8 +157,12 @@ export interface ModuleManifest {
   /** A Fastify plugin, mounted at `/api/m/<id>`. */
   routes?: (app: never, options: never) => unknown;
   jobs?: Readonly<Record<string, JobDefinition>>;
-  /** Path of the module's migrations folder. */
-  migrations?: string;
+  /**
+   * The module's migrations folder (drizzle-kit output), as a `file:` URL
+   * built from the module's own file:
+   * `new URL("./migrations/", import.meta.url)`.
+   */
+  migrations?: URL;
   /** Per-organization settings schema. */
   settings?: unknown;
   /** Step types offered to the workflow engine. */
@@ -301,6 +305,16 @@ export function validateManifest(
         `${at} subscribes to "${name}", but "${capability}" is not under its "uses", not a capability it provides and not a core capability`,
       );
     }
+  }
+
+  const migrations: unknown = manifest.migrations;
+  if (
+    migrations !== undefined &&
+    !(migrations instanceof URL && migrations.protocol === "file:")
+  ) {
+    problems.push(
+      `${at} must give migrations as a file: URL, such as new URL("./migrations/", import.meta.url)`,
+    );
   }
 
   for (const [name, job] of Object.entries(manifest.jobs ?? {})) {
