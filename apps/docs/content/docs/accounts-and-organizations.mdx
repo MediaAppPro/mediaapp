@@ -146,3 +146,37 @@ lists each refused value:
   format or the accepted values when they apply.
 - Fields a route does not know are refused, not ignored.
 - Email addresses are trimmed and lower-cased before they are checked.
+
+### Sign-in and session errors
+
+Routes under `/api/auth/` answer with these codes. The HTTP status is kept.
+
+| Code                                     | When                                                            |
+| ---------------------------------------- | --------------------------------------------------------------- |
+| `error.auth.invalid_credentials`         | The email or the password is wrong                              |
+| `error.auth.email_not_verified`          | The account's email is not verified yet                         |
+| `error.auth.unauthenticated`             | The request has no valid session                                |
+| `error.auth.session_expired`             | The action needs a recent sign-in; sign in again                |
+| `error.auth.invalid_password`            | The current password given to change it is wrong                |
+| `error.auth.password_too_short`          | The new password is too short                                   |
+| `error.auth.password_too_long`           | The new password is too long                                    |
+| `error.auth.no_password`                 | The account has no password to change                           |
+| `error.auth.password_already_set`        | The account already has a password                              |
+| `error.auth.invalid_token`               | An emailed link is unknown, used or expired                     |
+| `error.auth.sign_up_disabled`            | Public sign-up is off; accounts come from setup and invitations |
+| `error.auth.password_reset_disabled`     | Password reset by email is not available yet                    |
+| `error.auth.email_change_disabled`       | Changing the email address is not available                     |
+| `error.auth.email_verification_disabled` | Verification emails are not available yet                       |
+| `error.auth.email_already_verified`      | The email address is already verified                           |
+| `error.auth.user_not_found`              | No such account                                                 |
+| `error.auth.user_exists`                 | An account with this email address exists                       |
+| `error.auth.redirect_untrusted`          | A redirect address is not one of the API's trusted origins      |
+| `error.auth.rate_limited`                | Too many attempts; `retryAfter` gives the seconds to wait       |
+| `error.auth.failed`                      | Any other sign-in error; the API logs it                        |
+| `error.request.origin_untrusted`         | The request comes from an origin that is not trusted            |
+| `error.request.invalid`                  | The request is malformed; these routes give no `issues`         |
+| `error.route.not_found`                  | No such route                                                   |
+
+A rate-limited response also has a `Retry-After` header. Responses never
+include the session token: the browser keeps the session in a cookie that
+scripts cannot read.

@@ -23,6 +23,7 @@ import {
 import type { ZodTypeProvider } from "@fastify/type-provider-zod";
 import { accountRoutes } from "@mediaapp/shared";
 import { fromNodeHeaders } from "better-auth/node";
+import { cleanAuthSuccess, translateAuthError } from "./auth-errors.ts";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 
 export interface AuthServices {
@@ -131,12 +132,17 @@ export function createAccess(services: AuthServices): Access {
   };
 }
 
-/** Copies Better Auth's response headers, keeping every Set-Cookie. */
+/**
+ * Copies Better Auth's response headers, keeping every Set-Cookie. The body
+ * may be rewritten, so Fastify sets the length itself.
+ */
 function forwardHeaders(headers: Headers, reply: FastifyReply): void {
   for (const cookie of headers.getSetCookie())
     reply.header("set-cookie", cookie);
   headers.forEach((value, key) => {
-    if (key !== "set-cookie") reply.header(key, value);
+    if (key !== "set-cookie" && key !== "content-length") {
+      reply.header(key, value);
+    }
   });
 }
 
@@ -203,9 +209,33 @@ export function registerAuth(
           ...(request.body ? { body: JSON.stringify(request.body) } : {}),
         }),
       );
-      reply.status(response.status);
+      const text = response.body ? await response.text() : null;
       forwardHeaders(response.headers, reply);
-      return reply.send(response.body ? await response.text() : null);
+      if (response.status >= 400) {
+        const translated = translateAuthError(
+          response.status,
+          text,
+          response.headers.get("x-retry-after"),
+        );
+        if (translated.unmapped) {
+          request.log.warn(
+            { betterAuthCode: translated.unmapped, path: url.pathname },
+            "Better Auth error without a mapped code",
+          );
+        }
+        const retryAfter = translated.body.params["retryAfter"];
+        if (retryAfter !== undefined) {
+          reply.header("retry-after", String(retryAfter));
+        }
+        return reply.status(translated.status).send(translated.body);
+      }
+      reply.status(response.status);
+      const json = response.headers
+        .get("content-type")
+        ?.includes("application/json");
+      if (!json || text === null) return reply.send(text);
+      const cleaned = cleanAuthSuccess(JSON.parse(text));
+      return reply.send(cleaned === null ? text : cleaned);
     },
   });
 
