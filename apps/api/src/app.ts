@@ -18,6 +18,8 @@ import Fastify, {
   type FastifyRequest,
   type FastifyServerOptions,
 } from "fastify";
+import { APIError } from "better-auth/api";
+import { translateAuthError } from "./auth-errors.ts";
 import { type AuthServices, createAccess, registerAuth } from "./auth.ts";
 import { mountModuleRoutes } from "./module-routes.ts";
 import { installed } from "./modules.ts";
@@ -89,6 +91,22 @@ export function buildApp(
     if (error instanceof CoreError) {
       return reply.status(error.status).send(error.toJSON());
     }
+    // Better Auth errors raised by core's routes, such as a failed sign-in
+    // after setup.
+    if (error instanceof APIError) {
+      const translated = translateAuthError(
+        error.statusCode,
+        JSON.stringify(error.body ?? null),
+        null,
+      );
+      if (translated.unmapped) {
+        request.log.warn(
+          { betterAuthCode: translated.unmapped, path: request.url },
+          "Better Auth error without a mapped code",
+        );
+      }
+      return reply.status(translated.status).send(translated.body);
+    }
     if (hasZodFastifySchemaValidationErrors(error)) {
       return reply.status(400).send({
         code: "error.request.invalid",
@@ -110,6 +128,10 @@ export function buildApp(
     request.log.error(error);
     return reply.status(500).send({ code: "error.internal", params: {} });
   });
+
+  app.setNotFoundHandler((_request, reply) =>
+    reply.status(404).send({ code: "error.route.not_found", params: {} }),
+  );
 
   app.get("/health", async () => ({ status: "ok" }));
 
