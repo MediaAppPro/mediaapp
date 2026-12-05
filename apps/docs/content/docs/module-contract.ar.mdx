@@ -283,7 +283,7 @@ export const installed = [projects, monitoring];
 تُستخدم لطرح سؤال أو طلب إجراء والحصول على جواب.
 
 ```ts
-const workItems = ctx.capability("work-items");
+const workItems = await ctx.capability<WorkItems>("work-items");
 const tasks = workItems ? await workItems.listForUser(userId) : [];
 ```
 

@@ -2,12 +2,13 @@ import { randomUUID } from "node:crypto";
 import { type Transaction, withOrgContext } from "../db/client.ts";
 import type { MembershipServices } from "../organizations/organizations.ts";
 import { isModuleEnabled } from "./enabled.ts";
-import type {
-  EventEnvelope,
-  ModuleContext,
-  ModuleLogger,
-  ModuleUser,
-  RequestModuleContext,
+import {
+  CORE_CAPABILITIES,
+  type EventEnvelope,
+  type ModuleContext,
+  type ModuleLogger,
+  type ModuleUser,
+  type RequestModuleContext,
 } from "./manifest.ts";
 import {
   currentTransaction,
@@ -71,19 +72,17 @@ export function createModuleContext(
   input: ModuleContextInput & { user: ModuleUser },
 ): RequestModuleContext;
 export function createModuleContext(input: ModuleContextInput): ModuleContext;
-export function createModuleContext({
-  services,
-  registry,
-  moduleId,
-  orgId,
-  user,
-  log,
-  slowTransactionMs,
-}: ModuleContextInput): ModuleContext {
+export function createModuleContext(input: ModuleContextInput): ModuleContext {
+  const { services, registry, moduleId, orgId, user, log, slowTransactionMs } =
+    input;
   const permissions = permissionIndex(registry);
   const manifest = registry.module(moduleId);
   const emits = manifest?.events?.emits ?? [];
   const jobs = manifest?.jobs ?? {};
+  const uses = manifest?.uses ?? [];
+  const provides = Object.keys(manifest?.provides ?? {});
+  /** Implementations built for this ctx, by capability. */
+  const built = new Map<string, unknown>();
 
   /** Runs `write` in the open `ctx.db.tx`, or in a short transaction. */
   const inOutbox = (write: (tx: Transaction) => Promise<void>) => {
@@ -91,7 +90,7 @@ export function createModuleContext({
     return tx ? write(tx) : withOrgContext(services.db, orgId, write);
   };
 
-  return {
+  const self: ModuleContext = {
     org: { id: orgId },
     ...(user ? { user: { id: user.id, role: user.role } } : {}),
     log,
@@ -170,6 +169,46 @@ export function createModuleContext({
         },
       };
     },
+    async capability<T>(name: string): Promise<T | undefined> {
+      const provider = registry.provider(name);
+      if (
+        !uses.includes(name) &&
+        !provides.includes(name) &&
+        !CORE_CAPABILITIES.includes(name) &&
+        provider?.kind !== "core"
+      ) {
+        throw new Error(
+          `module "${moduleId}" asks for capability "${name}", which is not under its uses`,
+        );
+      }
+      if (currentTransaction(orgId)) {
+        throw new Error(
+          "ctx.capability must not be called inside ctx.db.tx; call it before or after the transaction",
+        );
+      }
+      if (!provider) return undefined;
+      if (
+        provider.kind === "module" &&
+        provider.moduleId !== moduleId &&
+        !(await isModuleEnabled(services, orgId, provider.moduleId))
+      ) {
+        return undefined;
+      }
+      if (!built.has(name)) {
+        // The provider acts as itself, for the caller's organization and user.
+        const providerId =
+          provider.kind === "module" ? provider.moduleId : "core";
+        built.set(
+          name,
+          provider.create(
+            providerId === moduleId
+              ? self
+              : createModuleContext({ ...input, moduleId: providerId }),
+          ),
+        );
+      }
+      return built.get(name) as T;
+    },
     async can(permission) {
       if (!user) return false;
       const declared = permissions.get(permission);
@@ -184,6 +223,7 @@ export function createModuleContext({
       return user.role === "owner" || declared.defaultRoles.includes(user.role);
     },
   };
+  return self;
 }
 
 const contexts = new WeakMap<object, RequestModuleContext>();

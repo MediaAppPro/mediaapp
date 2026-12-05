@@ -44,7 +44,7 @@ export interface EventEnvelope<P = unknown> {
 
 /**
  * What a module receives in every handler (module contract, section 5).
- * `capability` and `settings` arrive with later issues.
+ * `settings` arrives with a later issue.
  */
 export interface ModuleContext {
   /** The organization the handler works in. */
@@ -80,6 +80,14 @@ export interface ModuleContext {
    * its own. Returns the job id.
    */
   queue(name: string): { add(data?: unknown): Promise<string> };
+  /**
+   * A capability's implementation, or `undefined` when no installed module
+   * provides it or its provider is disabled for the organization (sections
+   * 10 and 15). Only for capabilities under `uses`, provided by this module
+   * or declared by core. Never inside `ctx.db.tx`, and neither are calls to
+   * what it returns.
+   */
+  capability<T = unknown>(name: string): Promise<T | undefined>;
   /**
    * Whether the user holds a permission declared by an installed module.
    * Always false without a user. `resource` is accepted for per-resource
