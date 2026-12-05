@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
 import { forgetCached } from "../cache.ts";
 import { type Database, withOrgContext } from "../db/client.ts";
@@ -5,6 +6,7 @@ import { organizationModule } from "../db/schema.ts";
 import { CoreError } from "../errors.ts";
 import type { MembershipServices } from "../organizations/organizations.ts";
 import { requeueParkedJobs } from "./jobs.ts";
+import { writeJob } from "./outbox.ts";
 import type { ModuleRegistry } from "./registry.ts";
 
 /** How long an enabled check is cached. A change deletes it at once. */
@@ -60,12 +62,20 @@ export async function isModuleEnabled(
   return enabled;
 }
 
+/** Core's own jobs that run a module's `onEnable` and `onDisable`. */
+export const MODULE_ENABLED_JOB = "core.module-enabled";
+export const MODULE_DISABLED_JOB = "core.module-disabled";
+
 /**
- * Turns an installed module on or off for an organization. Disabling keeps
- * the module's data. Enabling queues the module's parked `resume` and
- * unexpired `expire` jobs again, in the same transaction. The cached state is deleted inside the transaction, so
- * the change fails rather than leave a stale value if Valkey is down, and
- * again after commit in case a request cached it in between.
+ * Turns an installed module on or off for an organization (module contract,
+ * section 7). Disabling keeps the module's data. In the same transaction:
+ * - enabling queues the module's parked `resume` and unexpired `expire` jobs
+ *   again;
+ * - a real change queues a job that runs the module's `onEnable` or
+ *   `onDisable`.
+ * The cached state is deleted inside the transaction, so the change fails
+ * rather than leave a stale value if Valkey is down, and again after commit
+ * in case a request cached it in between. Returns whether the state changed.
  */
 export async function setModuleEnabled(
   services: MembershipServices,
@@ -73,12 +83,22 @@ export async function setModuleEnabled(
   orgId: string,
   moduleId: string,
   enabled: boolean,
-): Promise<void> {
+): Promise<boolean> {
   if (!registry.module(moduleId)) {
     throw new CoreError("error.module.not_installed", 404, { moduleId });
   }
   const key = enabledKey(orgId, moduleId);
-  await withOrgContext(services.db, orgId, async (tx) => {
+  const changed = await withOrgContext(services.db, orgId, async (tx) => {
+    const [current] = await tx
+      .select({ enabled: organizationModule.enabled })
+      .from(organizationModule)
+      .where(
+        and(
+          eq(organizationModule.orgId, orgId),
+          eq(organizationModule.moduleId, moduleId),
+        ),
+      )
+      .for("update");
     await tx
       .insert(organizationModule)
       .values({ orgId, moduleId, enabled })
@@ -86,10 +106,24 @@ export async function setModuleEnabled(
         target: [organizationModule.orgId, organizationModule.moduleId],
         set: { enabled, updatedAt: sql`now()` },
       });
+    const changed = (current?.enabled ?? false) !== enabled;
     if (enabled) await requeueParkedJobs(tx, orgId, moduleId);
+    if (changed) {
+      await writeJob(tx, {
+        id: randomUUID(),
+        orgId,
+        name: enabled ? MODULE_ENABLED_JOB : MODULE_DISABLED_JOB,
+        data: { moduleId },
+        queuedAt: new Date().toISOString(),
+        resumed: false,
+        progress: null,
+      });
+    }
     await forgetCached(services.cache, key, services.onCacheError);
+    return changed;
   });
   await forgetCached(services.cache, key, services.onCacheError).catch(
     () => undefined,
   );
+  return changed;
 }

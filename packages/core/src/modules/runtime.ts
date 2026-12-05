@@ -5,7 +5,11 @@ import type { Database, Transaction } from "../db/client.ts";
 import { outbox } from "../db/schema.ts";
 import type { MembershipServices } from "../organizations/organizations.ts";
 import { createModuleContext } from "./context.ts";
-import { isModuleEnabled } from "./enabled.ts";
+import {
+  MODULE_DISABLED_JOB,
+  MODULE_ENABLED_JOB,
+  isModuleEnabled,
+} from "./enabled.ts";
 import { parkJob } from "./jobs.ts";
 import type { EventEnvelope, ModuleLogger } from "./manifest.ts";
 import { type QueuedJob, jobModule } from "./outbox.ts";
@@ -193,9 +197,33 @@ export function createModuleRuntime({
     );
   }
 
+  /**
+   * Runs a module's `onEnable` or `onDisable`, if the module is still in the
+   * state the job was queued for. Turned back since, the job does nothing:
+   * the later change queued its own.
+   */
+  async function runLifecycle(queued: QueuedJob): Promise<void> {
+    const { moduleId } = queued.data as { moduleId: string };
+    const manifest = registry.module(moduleId);
+    if (!manifest) return;
+    const enabling = queued.name === MODULE_ENABLED_JOB;
+    if (!enabling && queued.name !== MODULE_DISABLED_JOB) {
+      throw new Error(`core has no job "${queued.name}"`);
+    }
+    const hook = enabling ? manifest.onEnable : manifest.onDisable;
+    if (!hook) return;
+    if (
+      (await isModuleEnabled(services, queued.orgId, moduleId)) !== enabling
+    ) {
+      return;
+    }
+    await hook(contextFor(moduleId, queued.orgId, { jobId: queued.id }));
+  }
+
   async function run(job: Job<QueuedJob>): Promise<void> {
     const queued = job.data;
     const moduleId = jobModule(queued.name);
+    if (moduleId === "core") return runLifecycle(queued);
     const definition = registry.module(moduleId)?.jobs?.[queued.name];
     if (!definition) {
       throw new Error(`no installed module has job "${queued.name}"`);

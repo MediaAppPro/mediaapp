@@ -72,7 +72,14 @@ export {
   moduleContext,
 } from "./modules/context.ts";
 export type { ModuleContextInput } from "./modules/context.ts";
-export { isModuleEnabled, setModuleEnabled } from "./modules/enabled.ts";
+export {
+  MODULE_DISABLED_JOB,
+  MODULE_ENABLED_JOB,
+  isModuleEnabled,
+  setModuleEnabled,
+} from "./modules/enabled.ts";
+export { listModuleStates } from "./modules/states.ts";
+export type { ModuleState } from "./modules/states.ts";
 export {
   countParkedJobs,
   discardParkedJobs,

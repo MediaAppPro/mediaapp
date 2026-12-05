@@ -8,6 +8,7 @@ export type {
   ValidationIssueCode,
 } from "./errors.ts";
 export { accountRoutes } from "./schemas/accounts.ts";
+export { moduleAdminRoutes, moduleId } from "./schemas/modules.ts";
 export {
   ROLES,
   displayName,

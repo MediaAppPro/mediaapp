@@ -21,6 +21,7 @@ import Fastify, {
 import { APIError } from "better-auth/api";
 import { translateAuthError } from "./auth-errors.ts";
 import { type AuthServices, createAccess, registerAuth } from "./auth.ts";
+import { registerModuleAdmin } from "./module-admin.ts";
 import { mountModuleRoutes } from "./module-routes.ts";
 import { installed } from "./modules.ts";
 
@@ -137,7 +138,9 @@ export function buildApp(
 
   if (services) {
     registerAuth(app, services);
-    mountModuleRoutes(app, registry, services, createAccess(services));
+    const access = createAccess(services);
+    registerModuleAdmin(app, registry, services, access);
+    mountModuleRoutes(app, registry, services, access);
   }
 
   return app;
