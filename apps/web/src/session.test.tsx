@@ -21,7 +21,12 @@ import {
   UNREACHABLE,
   createApi,
 } from "./api.ts";
-import { Session, open } from "./app.tsx";
+import {
+  type RestorablePage,
+  Session,
+  open,
+  reloadWhenRestored,
+} from "./app.tsx";
 import {
   EXPLAINED_ERRORS,
   GENERAL_ERROR,
@@ -36,6 +41,7 @@ import {
   type Invitation,
   type InvitationLink,
   type Organization,
+  SESSION_NOT_KEPT,
   type SessionState,
   acceptInvitation,
   afterRefusal,
@@ -44,6 +50,7 @@ import {
   loadInvitation,
   loadSession,
   setUp,
+  setupRequest,
   signIn,
   signInToAccept,
   signOut,
@@ -276,6 +283,59 @@ describe("where a person stands", () => {
     });
   });
 
+  it("sends the setup token without the spaces copied around it", async () => {
+    const { api, calls } = server({
+      [`POST ${accountRoutes.setup.url}`]: [
+        201,
+        { orgId: north.orgId, userId: user.id },
+      ],
+      [GET_SESSION]: [200, { user }],
+      [GET_BOOTSTRAP]: [200, bootstrap],
+    });
+    const input = {
+      token: " from-the-log\t\n",
+      name: "Zainab M.",
+      email: user.email,
+      password: "correct horse",
+      organization: { name: "North Studio", slug: "north-studio" },
+    };
+    await setUp(api, input);
+    expect(calls[0]?.body).toMatchObject({ token: "from-the-log" });
+    // A token of spaces alone is a missing one, and is not sent.
+    expect(
+      checkForm(
+        accountRoutes.setup.schema.body,
+        setupRequest({ ...input, token: "   " }),
+      ),
+    ).toEqual({
+      fields: { token: expect.objectContaining({ code: "missing" }) },
+    });
+  });
+
+  it("does not blame a setup that went through for what fails after it", async () => {
+    // Setup cannot be sent twice: the second try would be told it is
+    // already complete, with the owner signed in all along.
+    const { api, calls } = server({
+      [`POST ${accountRoutes.setup.url}`]: [
+        201,
+        { orgId: north.orgId, userId: user.id },
+      ],
+      [GET_SESSION]: [200, { user }],
+      [GET_BOOTSTRAP]: [503, refused("error.service.unavailable")],
+    });
+    const state = await setUp(api, {
+      token: "from-the-log",
+      name: "Zainab M.",
+      email: user.email,
+      password: "correct horse",
+      organization: { name: "North Studio", slug: "north-studio" },
+    });
+    expect(state).toBe("failed");
+    expect(calls.filter((call) => call.route.startsWith("POST"))).toHaveLength(
+      1,
+    );
+  });
+
   it("keeps the server's answer when setup is refused", async () => {
     for (const [status, code] of [
       [403, "error.setup.token_invalid"],
@@ -373,8 +433,53 @@ describe("where a person stands", () => {
       email: user.email,
       password: "correct horse",
     });
-    expect(state.status).toBe("ready");
+    expect(state).toMatchObject({ status: "ready" });
     expect(calls[0]?.route).toBe(SIGN_IN);
+  });
+
+  it("does not blame the sign-in for what fails after it", async () => {
+    // The password was right and the session exists. Shown as a refusal,
+    // each new try would open another session and count against the limit.
+    const { api, calls } = server({
+      [SIGN_IN]: [200, { user, redirect: false }],
+      [GET_SESSION]: [200, { user }],
+      [GET_BOOTSTRAP]: [503, refused("error.service.unavailable")],
+    });
+    const state = await signIn(api, {
+      email: user.email,
+      password: "correct horse",
+    });
+    expect(state).toBe("failed");
+    expect(calls.filter((call) => call.route === SIGN_IN)).toHaveLength(1);
+  });
+
+  it("says so when the browser does not keep the session", async () => {
+    const { api } = server({
+      [SIGN_IN]: [200, { user, redirect: false }],
+      [GET_SESSION]: [200, null],
+      [GET_BOOTSTRAP]: [401, refused("error.auth.unauthenticated")],
+      [SETUP]: [200, { open: false }],
+    });
+    await expect(
+      signIn(api, { email: user.email, password: "correct horse" }),
+    ).rejects.toMatchObject({ code: SESSION_NOT_KEPT });
+  });
+
+  it("loads a page again when the browser brings it back as it was", () => {
+    const shown: ((event: { persisted: boolean }) => void)[] = [];
+    const reload = vi.fn();
+    const page: RestorablePage = {
+      addEventListener: (_type, listener) => void shown.push(listener),
+      location: { reload },
+    };
+    reloadWhenRestored(page);
+    expect(shown).toHaveLength(1);
+    // An ordinary load.
+    shown[0]?.({ persisted: false });
+    expect(reload).not.toHaveBeenCalled();
+    // Back, after signing out: the page as it was left.
+    shown[0]?.({ persisted: true });
+    expect(reload).toHaveBeenCalledTimes(1);
   });
 
   it("keeps the server's answer when sign-in is refused", async () => {

@@ -296,6 +296,24 @@ describe("first-run setup and sessions", () => {
     });
   });
 
+  it("does not count reading the session against the limit", async () => {
+    // The web app asks on every page load, and an office shares an address.
+    const remoteAddress = freshAddress();
+    const read = () =>
+      app.inject({
+        method: "GET",
+        url: "/api/auth/get-session",
+        remoteAddress,
+      });
+    for (let i = 0; i < RATE_LIMITS.max; i++) await read();
+    expect((await read()).statusCode).toBe(200);
+    // Other paths are still counted for the same address.
+    const other = () =>
+      app.inject({ method: "GET", url: "/api/auth/ok", remoteAddress });
+    for (let i = 0; i < RATE_LIMITS.max; i++) await other();
+    expect((await other()).statusCode).toBe(429);
+  });
+
   describe("sign-in rate limiting", () => {
     const LIMIT = RATE_LIMITS.rules["/sign-in/*"].max;
 

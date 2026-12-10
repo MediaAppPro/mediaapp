@@ -5,7 +5,7 @@ import { type ReactNode, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError } from "../api.ts";
 import { checkForm, errorMessage } from "../explain.ts";
-import type { SetupInput } from "../session.ts";
+import { type SetupInput, setupRequest } from "../session.ts";
 import { EntryPage, Failure } from "./entry.tsx";
 import { TextField, focusField, focusFirstRefused } from "./text-field.tsx";
 
@@ -76,7 +76,7 @@ export function Setup(props: {
     validators: {
       // The same schema the request is checked against.
       onSubmit: ({ value }) =>
-        checkForm(accountRoutes.setup.schema.body, value),
+        checkForm(accountRoutes.setup.schema.body, setupRequest(value)),
     },
     onSubmitInvalid: ({ formApi }) =>
       focusFirstRefused(element.current, formApi, FIELDS),
