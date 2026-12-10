@@ -209,9 +209,7 @@ export async function findRole(
  * be served until it expired. `findRole` fills the cache only where it is
  * empty, and takes an empty value as a miss.
  *
- * Called inside the transaction that changes the role, so if Valkey is down
- * the change fails with `error.service.unavailable` instead of leaving the
- * old role cached.
+ * It fails with `error.service.unavailable` when Valkey cannot be reached.
  */
 async function holdRole(
   { cache, onCacheError }: MembershipServices,
@@ -276,10 +274,22 @@ export function mayChangeRole(
  * Gives `userId` the role `role` on behalf of `actorId`. Both roles, and the
  * organization's owners, are read and locked in the transaction that changes
  * the role, so two changes at once cannot slip past the check or leave the
- * organization without an owner. The cached role is held empty inside the
- * transaction (`holdRole`), so the new role applies on the member's next
- * request, a request under way cannot cache the old one, and a Valkey
- * outage fails the change instead of leaving the old role cached.
+ * organization without an owner.
+ *
+ * Valkey is not touched while the transaction is open. The member's cached
+ * role is held empty (`holdRole`) in two steps around it:
+ *
+ * 1. Before the transaction. From here no request can cache the role, so
+ *    none can carry the old one past the commit. If Valkey is down the
+ *    change fails here, with nothing changed, instead of leaving the old
+ *    role cached.
+ * 2. After the commit, so the hold lasts a full lifetime from the change
+ *    even when the transaction waited long for its locks. A failure here is
+ *    reported and not raised: the change has happened.
+ *
+ * A change that is then refused, or changes nothing, leaves the hold in
+ * place for its lifetime; that member's role is read from PostgreSQL until
+ * it ends.
  */
 export async function changeMemberRole(
   services: MembershipServices,
@@ -289,6 +299,7 @@ export async function changeMemberRole(
   role: Role,
 ): Promise<void> {
   const key = membershipKey(orgId, userId);
+  await holdRole(services, key);
   try {
     await withOrgContext(services.db, orgId, async (tx) => {
       // The organization's owners are locked too, in one order for every
@@ -322,11 +333,11 @@ export async function changeMemberRole(
         .update(membership)
         .set({ role })
         .where(and(eq(membership.orgId, orgId), eq(membership.userId, userId)));
-      await holdRole(services, key);
     });
   } catch (error) {
     throw organizationError(error);
   }
+  await holdRole(services, key).catch(() => undefined);
 }
 
 /**

@@ -744,19 +744,13 @@ describe("organizations and invitations", () => {
       expect((await request("GET", MEMBERS, member)).statusCode).toBe(403);
     });
 
-    it("does not let a request that read the old role put it back in the cache", async () => {
-      // A request reads the role from the database just before the change
-      // commits, and writes it to the cache just after. Left alone, the
-      // old role would then be served for the cache's whole lifetime.
-      await join(await invite(owner, "racer@epsilon.example"), "Racer");
-      const racer = await userId("racer@epsilon.example");
-      const services = { db: database.client.db, cache };
+    /** The same cache, with every write held back until `release`. */
+    const slowCache = () => {
       let reached = (): void => undefined;
-      const atCache = new Promise<void>((resolve) => (reached = resolve));
+      const atWrite = new Promise<void>((resolve) => (reached = resolve));
       let release = (): void => undefined;
       const held = new Promise<void>((resolve) => (release = resolve));
       type Method = (...values: unknown[]) => unknown;
-      // The same cache, with the write of what was read held back.
       const slow = new Proxy(cache, {
         get(target, property) {
           const value: unknown = Reflect.get(target, property);
@@ -770,9 +764,20 @@ describe("organizations and invitations", () => {
           };
         },
       });
+      return { cache: slow, atWrite, release };
+    };
 
-      const reading = findRole({ ...services, cache: slow }, orgD, racer);
-      await atCache;
+    it("does not let a request that read the old role put it back in the cache", async () => {
+      // A request reads the role from the database just before the change
+      // commits, and writes it to the cache just after. Left alone, the
+      // old role would then be served for the cache's whole lifetime.
+      await join(await invite(owner, "racer@epsilon.example"), "Racer");
+      const racer = await userId("racer@epsilon.example");
+      const services = { db: database.client.db, cache };
+      const slow = slowCache();
+
+      const reading = findRole({ ...services, cache: slow.cache }, orgD, racer);
+      await slow.atWrite;
       await changeMemberRole(
         services,
         orgD,
@@ -780,12 +785,50 @@ describe("organizations and invitations", () => {
         racer,
         "admin",
       );
-      release();
+      slow.release();
       // The request that was under way keeps what it read.
       expect(await reading).toBe("member");
       // Every request after the change sees the new role.
       expect(await findRole(services, orgD, racer)).toBe("admin");
       expect(await findRole(services, orgD, racer)).toBe("admin");
+    });
+
+    it("holds no row locked while it waits for the cache", async () => {
+      // A slow Valkey must not keep the owners' rows locked: another change
+      // in the organization goes through meanwhile.
+      const racer = await userId("racer@epsilon.example");
+      const ownerId = await userId("owner@example.com");
+      const services = { db: database.client.db, cache };
+      const slow = slowCache();
+
+      const waiting = changeMemberRole(
+        { ...services, cache: slow.cache },
+        orgD,
+        ownerId,
+        racer,
+        "member",
+      );
+      await slow.atWrite;
+      const meanwhile = changeMemberRole(
+        services,
+        orgD,
+        ownerId,
+        await userId("member2@epsilon.example"),
+        "admin",
+      ).then(() => "done");
+      const late = new Promise<string>((resolve) =>
+        setTimeout(() => resolve("still waiting"), 3000),
+      );
+      expect(await Promise.race([meanwhile, late])).toBe("done");
+      // Nothing of the waiting change has happened yet.
+      expect(await roleOf("racer@epsilon.example")).toBe("admin");
+
+      slow.release();
+      await waiting;
+      expect(await roleOf("racer@epsilon.example")).toBe("member");
+      expect(await findRole(services, orgD, racer)).toBe("member");
+      // As the next test finds it.
+      await changeMemberRole(services, orgD, ownerId, racer, "admin");
     });
 
     it("changes no role while the cache cannot be told", async () => {
