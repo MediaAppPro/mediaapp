@@ -24,7 +24,14 @@ export interface Organization {
 export type SessionState =
   /** The installation has no account yet: first-run setup is open. */
   | { status: "setup" }
-  | { status: "signed-out" }
+  | {
+      status: "signed-out";
+      /**
+       * An error code the sign-in page opens with, when a step before it
+       * left the person signed out and they should know why.
+       */
+      reason?: string;
+    }
   /** Signed in, with no organization selected: several to choose from, or none. */
   | {
       status: "organizations";
@@ -268,7 +275,12 @@ export async function loadInvitation(
  * someone new, whose account the server creates and signs in. The server
  * selects the organization that was joined, so the answer is the app. An
  * invitation is accepted once: it rejects only with the server's refusal of
- * the acceptance itself, never with what fails after it.
+ * the acceptance itself, never with what fails after it. The link is used
+ * up by then, so there is no going back to its page:
+ *
+ * - the app could not load: `failed`, shown with its own way to try again;
+ * - the browser did not keep the session: the person is a member now and
+ *   signs in, on a sign-in page that says what happened.
  */
 export async function acceptInvitation(
   api: Api,
@@ -276,7 +288,15 @@ export async function acceptInvitation(
   account?: NewAccount,
 ): Promise<SessionState | "failed"> {
   await api(accountRoutes.acceptInvitation, { body: { ...link, ...account } });
-  return afterSessionOpened(api);
+  let state: SessionState;
+  try {
+    state = await loadSession(api);
+  } catch {
+    return "failed";
+  }
+  return state.status === "signed-out"
+    ? { status: "signed-out", reason: SESSION_NOT_KEPT }
+    : state;
 }
 
 /** Signs in as the invited person, then accepts. */

@@ -206,7 +206,10 @@ export function Session(props: SessionOptions & { initial: Opened }) {
     );
   } else if (state.status === "signed-out") {
     page = (
-      <SignIn onSignIn={(credentials) => settle(signIn(api, credentials))} />
+      <SignIn
+        reason={state.reason}
+        onSignIn={(credentials) => settle(signIn(api, credentials))}
+      />
     );
   } else if (state.status === "invitation") {
     const { link } = state;
@@ -224,7 +227,8 @@ export function Session(props: SessionOptions & { initial: Opened }) {
       }
       // Accepted: the link is used up, so its address is left for the app's
       // first page whatever happens next. What fails from here is the app's
-      // own loading, not a reason to send the invitation again.
+      // own loading, or a session the browser did not keep (the sign-in
+      // page says so); neither is a reason to send the invitation again.
       (props.arrive ?? arriveAtStart)();
       setOpened(await open(props, joined).catch(() => open(props, "failed")));
     };

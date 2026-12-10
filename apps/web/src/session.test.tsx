@@ -677,6 +677,32 @@ describe("an invitation link", () => {
     expect(calls.filter((call) => call.route === ACCEPT)).toHaveLength(1);
   });
 
+  it("leaves a used link for the sign-in page when the session was not kept", async () => {
+    // Accepted, then no session: back on the link's page, the next try
+    // would be told the invitation is not valid.
+    const { api, calls } = server({
+      [ACCEPT]: [201, { orgId: north.orgId, role: "member" }],
+      [GET_SESSION]: [200, null],
+      [GET_BOOTSTRAP]: [401, refused("error.auth.unauthenticated")],
+      [SETUP]: [200, { open: false }],
+    });
+    const state = await acceptInvitation(api, link, {
+      name: "Zainab M.",
+      password: "correct horse",
+    });
+    expect(state).toEqual({ status: "signed-out", reason: SESSION_NOT_KEPT });
+    expect(calls.filter((call) => call.route === ACCEPT)).toHaveLength(1);
+
+    // The sign-in page opens with the reason, in the language shown.
+    const html = await renderSession(state);
+    expect(html).toMatch(/<h1[^>]*>Sign in<\/h1>/);
+    expect(tagWith(html, 'role="alert"')).not.toBe("");
+    expect(html).toContain("this browser did not keep the session");
+    expect(await renderSession({ status: "signed-out" })).not.toContain(
+      'role="alert"',
+    );
+  });
+
   it("looks again after the server refuses, but for a wrong password", async () => {
     // Signed in, then refused: the page must know both.
     const dead = server({
