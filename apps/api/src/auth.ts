@@ -7,6 +7,7 @@ import {
   type InvitationSender,
   type Role,
   acceptInvitation,
+  changeMemberRole,
   createFirstOrganization,
   createInvitation,
   createOrganization,
@@ -15,6 +16,7 @@ import {
   findRole,
   isSetupOpen,
   isSetupToken,
+  listMembers,
   listOrganizations,
   previewInvitation,
   removeMember,
@@ -349,6 +351,35 @@ export function registerAuth(
         services.sendInvitation,
       );
       return reply.status(201).send(created);
+    },
+  });
+
+  // Names and email addresses: for those who manage the organization.
+  routes.route({
+    ...s.listMembers,
+    async handler(request) {
+      const { orgId } = await requireAdmin(request);
+      const members = await listMembers(db, orgId);
+      return {
+        members: members.map(({ joinedAt, ...member }) => ({
+          ...member,
+          joinedAt: joinedAt.toISOString(),
+        })),
+      };
+    },
+  });
+
+  // No one grants or touches a role above their own. Core checks both roles
+  // in the transaction that changes the role.
+  routes.route({
+    ...s.changeMemberRole,
+    ...trustedOrigin,
+    async handler(request) {
+      const { orgId, session } = await requireOrganization(request);
+      const { userId } = request.params;
+      const { role } = request.body;
+      await changeMemberRole(services, orgId, session.user.id, userId, role);
+      return { userId, role };
     },
   });
 

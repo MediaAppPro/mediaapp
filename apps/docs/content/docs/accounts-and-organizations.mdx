@@ -61,9 +61,23 @@ Removing someone from an organization:
 - an admin can remove members only, not admins or owners;
 - anyone can remove themselves, which is how you leave an organization.
 
+Changing someone's role:
+
+- an owner can give anyone any role, including making another owner;
+- an admin can make a member an admin, and can step down to member;
+- an admin cannot change another admin or an owner, and cannot make anyone an
+  owner;
+- a member cannot change any role.
+
+The new role applies on that person's very next request.
+
 Anything else is refused with `error.permission.denied`. An organization
-always keeps at least one owner: removing the last owner, even by themselves,
-is refused with `error.organization.last_owner`.
+always keeps at least one owner: removing or demoting the last owner, even by
+themselves, is refused with `error.organization.last_owner`. To hand an
+organization over, make the other person an owner first, then step down.
+
+Owners and admins can list the organization's members: each one's name, email
+address, role and the day they joined.
 
 When you belong to several organizations, you choose the one you work in. A
 member who is removed loses access on their very next request.
@@ -103,6 +117,8 @@ An invitation:
 | `POST /api/session/organization`                | Choose the organization to work in                         |
 | `GET /api/organizations/current`                | The chosen organization and your role                      |
 | `POST /api/organizations/current/invitations`   | Invite someone                                             |
+| `GET /api/organizations/current/members`        | The members, for owners and admins                         |
+| `PATCH /api/organizations/current/members/:id`  | Change a member's role with `{ "role": "admin" }`          |
 | `DELETE /api/organizations/current/members/:id` | Remove a member, or leave                                  |
 | `GET /api/invitations/preview?org=…&token=…`    | What an invitation offers                                  |
 | `POST /api/invitations/accept`                  | Accept an invitation                                       |

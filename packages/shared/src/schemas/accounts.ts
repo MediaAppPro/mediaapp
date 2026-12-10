@@ -9,6 +9,7 @@ import {
   role,
   secret,
   slug,
+  timestamp,
 } from "./common.ts";
 import { defineRoutes } from "./routes.ts";
 
@@ -87,6 +88,37 @@ export const accountRoutes = defineRoutes({
         // The link is present only when no email sender is configured.
         201: z.object({ id, link: z.string().optional() }),
       },
+    },
+  },
+
+  listMembers: {
+    method: "GET",
+    url: "/api/organizations/current/members",
+    schema: {
+      response: {
+        // Inside an object, so that paging can be added without breaking.
+        200: z.object({
+          members: z.array(
+            z.object({
+              userId: id,
+              name: z.string(),
+              email: z.string(),
+              role,
+              joinedAt: timestamp,
+            }),
+          ),
+        }),
+      },
+    },
+  },
+
+  changeMemberRole: {
+    method: "PATCH",
+    url: "/api/organizations/current/members/:userId",
+    schema: {
+      params: z.strictObject({ userId: id }),
+      body: z.strictObject({ role }),
+      response: { 200: z.object({ userId: id, role }) },
     },
   },
 
