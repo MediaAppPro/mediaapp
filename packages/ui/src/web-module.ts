@@ -1,11 +1,22 @@
 import { LOCALES, type Locale, moduleId } from "@mediaapp/shared";
 import type { AnyRoute } from "@tanstack/react-router";
+import type { ComponentType } from "react";
 
 /** A module's messages for one language: flat keys starting with its id. */
 export type Messages = Readonly<Record<string, string>>;
 
 /** Loads one language's messages, usually `() => import("./ar.json")`. */
 export type MessagesLoader = () => Promise<Messages | { default: Messages }>;
+
+/**
+ * An icon for the navigation rail: a component that draws one SVG and takes
+ * a class, such as an icon from `lucide-react`. The rail sets its size and
+ * colour.
+ */
+export type NavigationIcon = ComponentType<{
+  className?: string;
+  "aria-hidden"?: "true";
+}>;
 
 /** A link in the app's navigation. */
 export interface NavigationEntry {
@@ -15,6 +26,8 @@ export interface NavigationEntry {
   path: string;
   /** Shown only to users who have this permission. */
   permission?: string;
+  /** Drawn in the rail. Without one, the rail shows the label's first letter. */
+  icon?: NavigationIcon;
 }
 
 /** A module's web manifest (module contract, section 14). */

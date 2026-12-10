@@ -207,6 +207,7 @@ export default defineModule({
 ```ts
 import { defineWebModule } from "@mediaapp/ui";
 import { createRoute, lazyRouteComponent } from "@tanstack/react-router";
+import { StickyNoteIcon } from "lucide-react";
 
 export default defineWebModule({
   id: "notes",
@@ -218,7 +219,12 @@ export default defineWebModule({
     }),
   ],
   navigation: [
-    { key: "notes.nav.list", path: "/notes/list", permission: "notes.read" },
+    {
+      key: "notes.nav.list",
+      path: "/notes/list",
+      permission: "notes.read",
+      icon: StickyNoteIcon,
+    },
   ],
   messages: { en: () => import("./en.json"), ar: () => import("./ar.json") },
 });
@@ -230,7 +236,13 @@ export default defineWebModule({
 - **المسارات** تقع تحت `/<id>`. اجعل تعريفات المسارات صغيرة وحمّل كل صفحة
   بالدالة `lazyRouteComponent`، فتبقى شيفرتها خارج الحزمة الرئيسية.
 - **مفاتيح التنقل** وصلاحياته تبدأ بمعرّف الوحدة. ولا يظهر عنصر له صلاحية إلا
-  لمن يملكها.
+  لمن يملكها. وكل عنصر هو أيقونة واحدة في شريط التطبيق الجانبي: أعطِه `icon`،
+  وهو مكوّن يرسم SVG، كأيقونة من `lucide-react` (وهي في فهرس مساحة العمل).
+  تسمية العنصر هي تلميح الأيقونة واسمها لقارئات الشاشة. ومن دون أيقونة يعرض
+  الشريط الحرف الأول من التسمية.
+- **الصفحات** تُعرض على لوح هيكل التطبيق، بجانب الشريط. ابدأ كل صفحة بالمكوّن
+  `PageHeader` من `@mediaapp/ui`: عنوان، وسطر اختياري تحته، وإجراءات الصفحة
+  كعناصر أبناء.
 - **الرسائل** ملفات JSON مسطّحة، واحد لكل لغة، تبدأ مفاتيحها بمعرّف الوحدة.
   وتأخذ صيغ الجمع العربية اللواحق `_zero` و`_one` و`_two` و`_few` و`_many`
   و`_other`:

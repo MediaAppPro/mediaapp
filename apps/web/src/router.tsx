@@ -1,9 +1,7 @@
-import type { Bootstrap } from "@mediaapp/shared";
-import type { WebModule } from "@mediaapp/ui";
+import type { Bootstrap, Role } from "@mediaapp/shared";
+import { PageHeader, type WebModule } from "@mediaapp/ui";
 import {
   type AnyRoute,
-  Link,
-  Outlet,
   type RouterHistory,
   createRootRouteWithContext,
   createRoute,
@@ -12,45 +10,33 @@ import {
 } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { type NavigationItem, navigationFor } from "./navigation.ts";
+import { Shell } from "./shell/shell.tsx";
 
 interface AppContext {
   navigation: NavigationItem[];
+  role: Role;
 }
 
-function Shell() {
-  const { t } = useTranslation();
-  const { navigation }: AppContext = useRouteContext({ from: "__root__" });
-  return (
-    <>
-      <nav aria-label={t("app.nav.label")}>
-        <ul>
-          <li>
-            <Link to="/">{t("app.nav.home")}</Link>
-          </li>
-          {navigation.map((item) => (
-            <li key={item.key}>
-              <Link to={item.path as never}>
-                {t(item.key, { ns: item.moduleId })}
-              </Link>
-            </li>
-          ))}
-        </ul>
-      </nav>
-      <main>
-        <Outlet />
-      </main>
-    </>
-  );
+function Root() {
+  const { navigation, role }: AppContext = useRouteContext({
+    from: "__root__",
+  });
+  return <Shell navigation={navigation} role={role} />;
 }
 
 function Home() {
   const { t } = useTranslation();
-  return <h1>{t("app.home.title")}</h1>;
+  return <PageHeader title={t("app.home.title")} />;
 }
 
 function NotFound() {
   const { t } = useTranslation();
-  return <p>{t("app.not_found")}</p>;
+  return (
+    <PageHeader
+      title={t("app.not_found.title")}
+      description={t("app.not_found")}
+    />
+  );
 }
 
 /**
@@ -60,7 +46,7 @@ function NotFound() {
  */
 function createRouteTree(moduleRoutes: (root: AnyRoute) => AnyRoute[]) {
   const root = createRootRouteWithContext<AppContext>()({
-    component: Shell,
+    component: Root,
     notFoundComponent: NotFound,
   });
   const home = createRoute({
@@ -78,7 +64,7 @@ function createRouteTree(moduleRoutes: (root: AnyRoute) => AnyRoute[]) {
  */
 export function createAppRouter(options: {
   modules: readonly WebModule[];
-  bootstrap: Pick<Bootstrap, "modules" | "permissions">;
+  bootstrap: Pick<Bootstrap, "modules" | "permissions" | "role">;
   history?: RouterHistory;
 }) {
   const { modules, bootstrap, history } = options;
@@ -97,7 +83,10 @@ export function createAppRouter(options: {
   );
   return createRouter({
     routeTree,
-    context: { navigation: navigationFor(modules, bootstrap) },
+    context: {
+      navigation: navigationFor(modules, bootstrap),
+      role: bootstrap.role,
+    },
     ...(history ? { history } : {}),
   });
 }

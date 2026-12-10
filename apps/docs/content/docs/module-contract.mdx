@@ -408,6 +408,7 @@ export default defineWebModule({
       key: "projects.nav.tasks",
       path: "/projects/tasks",
       permission: "projects.task.read",
+      icon: ListChecksIcon,
     },
   ],
   messages: { en: () => import("./en.json"), ar: () => import("./ar.json") },
@@ -416,6 +417,9 @@ export default defineWebModule({
 
 - `defineWebModule` comes from `@mediaapp/ui`. A module's routes hang under
   `/<id>`, and its navigation keys and permissions start with `<id>.`.
+- A navigation entry may name an `icon`, a component that draws an SVG. The
+  app draws the navigation; a module never draws its own. Without an icon the
+  app shows the first letter of the entry's label.
 - On sign-in the server tells the web app which modules are enabled and which
   permissions the user has. The web app builds navigation and routes from
   that.

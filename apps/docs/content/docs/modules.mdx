@@ -217,6 +217,7 @@ made with `defineWebModule` from `@mediaapp/ui`:
 ```ts
 import { defineWebModule } from "@mediaapp/ui";
 import { createRoute, lazyRouteComponent } from "@tanstack/react-router";
+import { StickyNoteIcon } from "lucide-react";
 
 export default defineWebModule({
   id: "notes",
@@ -228,7 +229,12 @@ export default defineWebModule({
     }),
   ],
   navigation: [
-    { key: "notes.nav.list", path: "/notes/list", permission: "notes.read" },
+    {
+      key: "notes.nav.list",
+      path: "/notes/list",
+      permission: "notes.read",
+      icon: StickyNoteIcon,
+    },
   ],
   messages: { en: () => import("./en.json"), ar: () => import("./ar.json") },
 });
@@ -239,7 +245,14 @@ Add the manifest to the web app's installed list in `apps/web/src/modules.ts`.
 - **Routes** hang under `/<id>`. Keep the route definitions small and load each
   page with `lazyRouteComponent`, so its code stays out of the main bundle.
 - **Navigation** keys and permissions start with the module's id. An entry with
-  a permission is shown only to users who have it.
+  a permission is shown only to users who have it. Each entry is one icon in
+  the app's rail: give it an `icon`, a component that draws an SVG, such as one
+  from `lucide-react` (it is in the workspace catalog). The entry's label is
+  the icon's tooltip and its name for screen readers. Without an icon the rail
+  shows the first letter of the label.
+- **Pages** render on the sheet of the app's shell, next to the rail. Start
+  each page with `PageHeader` from `@mediaapp/ui`: a title, an optional line
+  under it, and the page's actions as children.
 - **Messages** are flat JSON files whose keys start with the module's id, one
   per language. Arabic plurals take the suffixes `_zero`, `_one`, `_two`,
   `_few`, `_many` and `_other`:
