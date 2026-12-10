@@ -1,20 +1,13 @@
-import { type ValidationIssue, sessionRoutes } from "@mediaapp/shared";
-import {
-  Button,
-  Field,
-  FieldError,
-  FieldGroup,
-  FieldLabel,
-  Input,
-  PasswordInput,
-} from "@mediaapp/ui";
+import { sessionRoutes } from "@mediaapp/shared";
+import { Button, FieldGroup } from "@mediaapp/ui";
 import { useForm } from "@tanstack/react-form";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError } from "../api.ts";
-import { checkForm, errorMessage, issueMessage } from "../explain.ts";
+import { checkForm, errorMessage } from "../explain.ts";
 import type { Credentials } from "../session.ts";
 import { EntryPage, Failure } from "./entry.tsx";
+import { TextField, focusField, focusFirstRefused } from "./text-field.tsx";
 
 const INVALID_CREDENTIALS = "error.auth.invalid_credentials";
 
@@ -28,8 +21,7 @@ export function SignIn(props: {
 }) {
   const { t } = useTranslation();
   const [failure, setFailure] = useState<unknown>(null);
-  const email = useRef<HTMLInputElement>(null);
-  const password = useRef<HTMLInputElement>(null);
+  const element = useRef<HTMLFormElement>(null);
   const form = useForm({
     defaultValues: { email: "", password: "" },
     validators: {
@@ -37,13 +29,8 @@ export function SignIn(props: {
       onSubmit: ({ value }) =>
         checkForm(sessionRoutes.signIn.schema.body, value),
     },
-    onSubmitInvalid: ({ formApi }) => {
-      // To the first field that was refused.
-      const first = formApi.getFieldMeta("email")?.errors.length
-        ? email
-        : password;
-      first.current?.focus();
-    },
+    onSubmitInvalid: ({ formApi }) =>
+      focusFirstRefused(element.current, formApi, ["email", "password"]),
     onSubmit: async ({ value, formApi }) => {
       setFailure(null);
       try {
@@ -53,17 +40,16 @@ export function SignIn(props: {
         if (error instanceof ApiError && error.code === INVALID_CREDENTIALS) {
           // The email stays; the password is typed again.
           formApi.setFieldValue("password", "");
-          password.current?.focus();
+          focusField(element.current, "password");
         }
       }
     },
   });
-  const issueOf = (errors: readonly unknown[]) =>
-    errors[0] as ValidationIssue | undefined;
 
   return (
     <EntryPage title={t("app.sign_in.title")}>
       <form
+        ref={element}
         noValidate
         className="flex flex-col gap-6"
         onSubmit={(event) => {
@@ -73,51 +59,30 @@ export function SignIn(props: {
       >
         <FieldGroup>
           <form.Field name="email">
-            {(field) => {
-              const issue = issueOf(field.state.meta.errors);
-              return (
-                <Field name={field.name} invalid={issue !== undefined}>
-                  <FieldLabel>{t("app.sign_in.email")}</FieldLabel>
-                  <Input
-                    ref={email}
-                    type="email"
-                    // An address is written left to right in every language.
-                    dir="ltr"
-                    autoComplete="username"
-                    autoCapitalize="none"
-                    autoCorrect="off"
-                    spellCheck={false}
-                    autoFocus
-                    value={field.state.value}
-                    onChange={(event) => field.handleChange(event.target.value)}
-                    onBlur={field.handleBlur}
-                  />
-                  {issue ? (
-                    <FieldError>{issueMessage(t, issue)}</FieldError>
-                  ) : null}
-                </Field>
-              );
-            }}
+            {(field) => (
+              <TextField
+                field={field}
+                label={t("app.sign_in.email")}
+                type="email"
+                // An address is written left to right in every language.
+                dir="ltr"
+                autoComplete="username"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                autoFocus
+              />
+            )}
           </form.Field>
           <form.Field name="password">
-            {(field) => {
-              const issue = issueOf(field.state.meta.errors);
-              return (
-                <Field name={field.name} invalid={issue !== undefined}>
-                  <FieldLabel>{t("app.sign_in.password")}</FieldLabel>
-                  <PasswordInput
-                    ref={password}
-                    autoComplete="current-password"
-                    value={field.state.value}
-                    onChange={(event) => field.handleChange(event.target.value)}
-                    onBlur={field.handleBlur}
-                  />
-                  {issue ? (
-                    <FieldError>{issueMessage(t, issue)}</FieldError>
-                  ) : null}
-                </Field>
-              );
-            }}
+            {(field) => (
+              <TextField
+                field={field}
+                label={t("app.sign_in.password")}
+                password
+                autoComplete="current-password"
+              />
+            )}
           </form.Field>
         </FieldGroup>
         {failure ? <Failure>{errorMessage(t, failure)}</Failure> : null}

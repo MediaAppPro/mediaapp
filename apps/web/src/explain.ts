@@ -21,6 +21,8 @@ export const EXPLAINED_ERRORS: readonly string[] = [
   "error.request.origin_untrusted",
   "error.service.unavailable",
   "error.session.not_kept",
+  "error.setup.completed",
+  "error.setup.token_invalid",
 ];
 
 export const GENERAL_ERROR = "app.error.general";
@@ -37,8 +39,20 @@ export function errorMessage(t: TFunction, error: unknown): string {
   });
 }
 
-/** The sentence for a refused value. */
-export function issueMessage(t: TFunction, issue: ValidationIssue): string {
+/** A field's own sentences for an issue: the message key per issue code. */
+export type IssueRules = Partial<Record<ValidationIssue["code"], string>>;
+
+/**
+ * The sentence for a refused value. A field that has a rule of its own to
+ * state, such as the shape of a short name, passes it in `rules`.
+ */
+export function issueMessage(
+  t: TFunction,
+  issue: ValidationIssue,
+  rules: IssueRules = {},
+): string {
+  const own = rules[issue.code];
+  if (own !== undefined) return t(own);
   switch (issue.code) {
     case "missing":
       return t("app.issue.missing");

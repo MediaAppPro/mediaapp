@@ -4,10 +4,10 @@ description: First-run setup, signing in, organizations, members and invitations
 ---
 
 <Callout>
-  Signing in, choosing an organization and signing out have their web pages. The
-  pages for first-run setup, invitations and members are not built yet; until
-  they are, those steps are available through the API routes listed at the end
-  of this page.
+  First-run setup, signing in, choosing an organization and signing out have
+  their web pages. The pages for invitations and members are not built yet;
+  until they are, those steps are available through the API routes listed at the
+  end of this page.
 </Callout>
 
 ## First-run setup
@@ -19,15 +19,19 @@ the API writes a one-time **setup token** to its log when it starts:
 First-run setup is open. Use this setup token to create the first account and organization: <token> .
 ```
 
-Open the setup page and enter the token, your name, email and password, and
-the organization's name and short name (lower-case letters, digits and
-hyphens). This creates your account as the organization's **owner** and signs
-you in.
+Open MediaApp at its address. While setup is open it shows the setup page
+instead of the sign-in page. Enter the token, your name, email and a password
+of at least 8 characters, and the organization's name and short name
+(lower-case letters, digits and hyphens). The page suggests a short name from
+the organization's name when that is written in Latin letters; you can change
+it. This creates your account as the
+organization's **owner**, signs you in and opens the app.
 
 - Only the token from the latest startup works. Restarting the API, or
   starting another API instance, replaces it.
-- The token works once. After setup no token is made or logged, and the setup
-  page answers that setup is complete.
+- The token works once. After setup no token is made or logged, and the
+  address shows the sign-in page. A setup page that was still open elsewhere
+  answers that setup is complete and offers the sign-in page.
 
 ## Signing in
 
