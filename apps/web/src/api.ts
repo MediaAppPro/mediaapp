@@ -1,0 +1,133 @@
+// Sends the routes declared in `packages/shared`. An answer is checked
+// against the route's schema; a refusal becomes an `ApiError` that carries
+// the server's code and parameters, which the app translates (see
+// `explain.ts`). The backend never sends text to show.
+import {
+  type ErrorParam,
+  type RouteBody,
+  type RouteDefinition,
+  type RouteParams,
+  type RouteQuery,
+  type RouteResponse,
+  validationIssues,
+} from "@mediaapp/shared";
+
+/** No answer at all: no connection, or the server cannot be reached. */
+export const UNREACHABLE = "error.network.unreachable";
+/** An answer the route does not declare, such as a proxy's error page. */
+export const UNEXPECTED = "error.response.unexpected";
+/** The server's code for a request that does not match its route. */
+export const INVALID = "error.request.invalid";
+/** The server's own code for "try again shortly". */
+export const UNAVAILABLE = "error.service.unavailable";
+
+/** A request that was refused, or that got no usable answer. */
+export class ApiError extends Error {
+  /** The HTTP status, or 0 when there was no answer. */
+  readonly status: number;
+  readonly code: string;
+  readonly params: Readonly<Record<string, ErrorParam>>;
+
+  constructor(
+    status: number,
+    code: string,
+    params: Readonly<Record<string, ErrorParam>> = {},
+  ) {
+    super(code);
+    this.name = "ApiError";
+    this.status = status;
+    this.code = code;
+    this.params = params;
+  }
+}
+
+export interface RouteInput<R extends RouteDefinition> {
+  body?: RouteBody<R>;
+  query?: RouteQuery<R>;
+  params?: RouteParams<R>;
+}
+
+/** Sends one declared route and resolves to its checked answer. */
+export type Api = <R extends RouteDefinition>(
+  route: R,
+  input?: RouteInput<R>,
+) => Promise<RouteResponse<R>>;
+
+type Values = Record<string, string | number | boolean>;
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+function addressOf(route: RouteDefinition, input: RouteInput<never>): string {
+  const params = (input.params ?? {}) as Values;
+  const path = route.url.replace(/:([A-Za-z]+)/g, (_, name: string) =>
+    encodeURIComponent(String(params[name])),
+  );
+  const query = new URLSearchParams(
+    Object.entries((input.query ?? {}) as Values).map(
+      ([key, value]): [string, string] => [key, String(value)],
+    ),
+  ).toString();
+  return query ? `${path}?${query}` : path;
+}
+
+function parse(text: string): unknown {
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return undefined;
+  }
+}
+
+function refusal(status: number, body: unknown): ApiError {
+  if (isObject(body) && typeof body["code"] === "string") {
+    const params = isObject(body["params"]) ? body["params"] : {};
+    return new ApiError(
+      status,
+      body["code"],
+      params as Record<string, ErrorParam>,
+    );
+  }
+  // No code: the answer came from something in front of the API.
+  return new ApiError(status, status >= 502 ? UNAVAILABLE : UNEXPECTED);
+}
+
+/**
+ * The app's way to the API. Requests go to the page's own origin with the
+ * session cookie; `fetcher` is replaced in tests.
+ */
+export function createApi(fetcher: typeof fetch = fetch): Api {
+  return async (route, input = {}) => {
+    // The body goes out as its schema leaves it (an email trimmed and in
+    // lower case), and one the server would refuse is not sent at all.
+    const { body: schema } = route.schema;
+    const sent = schema?.safeParse(input.body);
+    if (schema && sent && !sent.success) {
+      throw new ApiError(0, INVALID, {
+        issues: validationIssues("body", schema, input.body),
+      });
+    }
+    const hasBody = sent !== undefined;
+    let response: Response;
+    let text: string;
+    try {
+      response = await fetcher(addressOf(route, input as RouteInput<never>), {
+        method: route.method,
+        credentials: "same-origin",
+        headers: {
+          accept: "application/json",
+          ...(hasBody ? { "content-type": "application/json" } : {}),
+        },
+        ...(hasBody ? { body: JSON.stringify(sent.data) } : {}),
+      });
+      text = await response.text();
+    } catch {
+      throw new ApiError(0, UNREACHABLE);
+    }
+    const body = text === "" ? undefined : parse(text);
+    if (!response.ok) throw refusal(response.status, body);
+    const checked = route.schema.response[response.status]?.safeParse(body);
+    if (!checked?.success) throw new ApiError(response.status, UNEXPECTED);
+    return checked.data as RouteResponse<typeof route>;
+  };
+}

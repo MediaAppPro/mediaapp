@@ -1,5 +1,5 @@
 import { LOCALES, type Locale } from "@mediaapp/shared";
-import type { DayPickerLocale, Numerals } from "react-day-picker";
+import type { DayPickerLocale } from "react-day-picker";
 import { ar, enUS } from "react-day-picker/locale";
 import { useTranslation } from "react-i18next";
 
@@ -8,9 +8,6 @@ const calendarLocales: Readonly<Record<Locale, DayPickerLocale>> = {
   en: enUS,
   ar,
 };
-
-/** The digit sets the calendar can draw that a locale may ask for. */
-const calendarNumerals: readonly Numerals[] = ["latn", "arab", "arabext"];
 
 /**
  * Languages whose short weekday names are too long for a calendar column.
@@ -31,13 +28,34 @@ export function calendarLocaleOf(locale: Locale): DayPickerLocale {
 }
 
 /**
- * The digits `Intl` uses for a language, so the calendar grid and a date
- * formatted with `Intl.DateTimeFormat` show the same digits.
+ * Digits are Latin (0-9) in every language, in numbers, dates and times
+ * (`ui-direction-f.md`, section 3). Left alone, `Intl` writes Arabic-Indic
+ * digits for some Arabic locales, such as `ar-SA` and `ar-IQ`, so every
+ * formatter is made here, with the digits pinned. ESLint refuses `Intl`
+ * formatters and `toLocaleString` anywhere else.
  */
-export function numeralsOf(locale: Locale): Numerals {
-  const system = new Intl.NumberFormat(locale).resolvedOptions()
-    .numberingSystem;
-  return calendarNumerals.find((numerals) => numerals === system) ?? "latn";
+export const DIGITS = "latn";
+
+/** `Intl.NumberFormat` for a language, with Latin digits. */
+export function numberFormat(
+  locale: string,
+  options?: Intl.NumberFormatOptions,
+): Intl.NumberFormat {
+  return new Intl.NumberFormat(locale, {
+    ...options,
+    numberingSystem: DIGITS,
+  });
+}
+
+/** `Intl.DateTimeFormat` for a language, with Latin digits. */
+export function dateTimeFormat(
+  locale: string,
+  options?: Intl.DateTimeFormatOptions,
+): Intl.DateTimeFormat {
+  return new Intl.DateTimeFormat(locale, {
+    ...options,
+    numberingSystem: DIGITS,
+  });
 }
 
 /**
@@ -48,11 +66,11 @@ export function weekdayNameOf(
   locale: Locale,
 ): ((day: Date) => string) | undefined {
   if (!narrowWeekdays.has(locale)) return undefined;
-  const format = new Intl.DateTimeFormat(locale, { weekday: "narrow" });
+  const format = dateTimeFormat(locale, { weekday: "narrow" });
   return (day) => format.format(day);
 }
 
 /** Formats a day the way the language writes it: "December 10, 2026". */
 export function formatDay(locale: Locale, day: Date): string {
-  return new Intl.DateTimeFormat(locale, { dateStyle: "long" }).format(day);
+  return dateTimeFormat(locale, { dateStyle: "long" }).format(day);
 }

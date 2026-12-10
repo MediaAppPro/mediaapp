@@ -1,4 +1,4 @@
-import type { Role } from "@mediaapp/shared";
+import type { Role, SessionUser } from "@mediaapp/shared";
 import {
   Button,
   Entrance,
@@ -10,7 +10,13 @@ import {
   enterStyle,
 } from "@mediaapp/ui";
 import { Link, Outlet } from "@tanstack/react-router";
-import { BugIcon, HouseIcon, MessageSquareIcon } from "lucide-react";
+import {
+  BugIcon,
+  HouseIcon,
+  MessageSquareIcon,
+  SettingsIcon,
+} from "lucide-react";
+import { isAdmin } from "../module-admin.ts";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { NavigationItem } from "../navigation.ts";
@@ -81,6 +87,8 @@ function RailButton(props: {
 function Rail(props: {
   navigation: readonly NavigationItem[];
   role: Role;
+  user?: SessionUser;
+  onSignOut?: () => Promise<void>;
   onReport: (kind: ReportKind) => void;
 }) {
   const { t } = useTranslation();
@@ -120,6 +128,14 @@ function Rail(props: {
               </RailLink>
             );
           })}
+          {isAdmin(props.role) ? (
+            <RailLink to="/settings/modules" label={t("app.nav.settings")}>
+              <SettingsIcon
+                aria-hidden="true"
+                className="block-5.5 inline-5.5"
+              />
+            </RailLink>
+          ) : null}
           <SlidingIndicator className="rounded-full bg-primary" />
         </ul>
       </nav>
@@ -136,7 +152,12 @@ function Rail(props: {
         >
           <MessageSquareIcon />
         </RailButton>
-        <AccountMenu role={props.role} onReport={props.onReport} />
+        <AccountMenu
+          role={props.role}
+          onReport={props.onReport}
+          {...(props.user ? { user: props.user } : {})}
+          {...(props.onSignOut ? { onSignOut: props.onSignOut } : {})}
+        />
       </div>
     </aside>
   );
@@ -149,6 +170,8 @@ function Rail(props: {
 export function Shell(props: {
   navigation: readonly NavigationItem[];
   role: Role;
+  user?: SessionUser;
+  onSignOut?: () => Promise<void>;
 }) {
   const [report, setReport] = useState<ReportKind | null>(null);
   return (
@@ -157,6 +180,8 @@ export function Shell(props: {
         navigation={props.navigation}
         role={props.role}
         onReport={setReport}
+        {...(props.user ? { user: props.user } : {})}
+        {...(props.onSignOut ? { onSignOut: props.onSignOut } : {})}
       />
       <main
         className="flex min-inline-0 flex-1 enter-rise flex-col gap-4 rounded-3xl bg-card px-6 pbs-5 pbe-6 inset-shadow-rim"

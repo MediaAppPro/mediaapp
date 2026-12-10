@@ -1,4 +1,4 @@
-import type { Bootstrap, Role } from "@mediaapp/shared";
+import type { Bootstrap, Role, SessionUser } from "@mediaapp/shared";
 import { PageHeader, type WebModule } from "@mediaapp/ui";
 import {
   type AnyRoute,
@@ -6,22 +6,46 @@ import {
   createRootRouteWithContext,
   createRoute,
   createRouter,
+  notFound,
   useRouteContext,
 } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
+import type { Api } from "./api.ts";
+import { isAdmin, listModules } from "./module-admin.ts";
 import { type NavigationItem, navigationFor } from "./navigation.ts";
+import {
+  ModulesFailed,
+  ModulesLoading,
+  ModulesPage,
+} from "./pages/modules.tsx";
 import { Shell } from "./shell/shell.tsx";
 
 interface AppContext {
   navigation: NavigationItem[];
   role: Role;
+  /** Who is signed in. Absent where there is no session, as on the preview. */
+  user?: SessionUser;
+  /** Ends the session and leaves the app. Absent where there is no session. */
+  signOut?: () => Promise<void>;
+  /** The way to the API. Absent where there is no session. */
+  api?: Api;
+  /**
+   * Loads the messages of every installed module, on or off, for a page
+   * that names them all.
+   */
+  loadModuleNames?: () => Promise<void>;
 }
 
 function Root() {
-  const { navigation, role }: AppContext = useRouteContext({
-    from: "__root__",
-  });
-  return <Shell navigation={navigation} role={role} />;
+  const context: AppContext = useRouteContext({ from: "__root__" });
+  return (
+    <Shell
+      navigation={context.navigation}
+      role={context.role}
+      {...(context.user ? { user: context.user } : {})}
+      {...(context.signOut ? { onSignOut: context.signOut } : {})}
+    />
+  );
 }
 
 function Home() {
@@ -54,7 +78,28 @@ function createRouteTree(moduleRoutes: (root: AnyRoute) => AnyRoute[]) {
     path: "/",
     component: Home,
   });
-  return root.addChildren([home, ...(moduleRoutes(root) as [])]);
+  // The organization's settings are for its owners and admins. For anyone
+  // else the address is not found, like a disabled module's.
+  const modules = createRoute({
+    getParentRoute: () => root,
+    path: "settings/modules",
+    beforeLoad: ({ context }) => {
+      if (!isAdmin(context.role)) throw notFound();
+    },
+    loader: async ({ context }) => {
+      const { api } = context;
+      if (!api) throw notFound();
+      const [states] = await Promise.all([
+        listModules(api),
+        context.loadModuleNames?.(),
+      ]);
+      return states;
+    },
+    component: ModulesPage,
+    pendingComponent: ModulesLoading,
+    errorComponent: ModulesFailed,
+  });
+  return root.addChildren([home, modules, ...(moduleRoutes(root) as [])]);
 }
 
 /**
@@ -65,9 +110,14 @@ function createRouteTree(moduleRoutes: (root: AnyRoute) => AnyRoute[]) {
 export function createAppRouter(options: {
   modules: readonly WebModule[];
   bootstrap: Pick<Bootstrap, "modules" | "permissions" | "role">;
+  user?: SessionUser;
+  signOut?: () => Promise<void>;
+  api?: Api;
+  loadModuleNames?: () => Promise<void>;
   history?: RouterHistory;
 }) {
-  const { modules, bootstrap, history } = options;
+  const { modules, bootstrap, user, signOut, history } = options;
+  const { api, loadModuleNames } = options;
   const enabled = new Set(bootstrap.modules);
   const routeTree = createRouteTree((root) =>
     modules
@@ -86,6 +136,10 @@ export function createAppRouter(options: {
     context: {
       navigation: navigationFor(modules, bootstrap),
       role: bootstrap.role,
+      ...(user ? { user } : {}),
+      ...(signOut ? { signOut } : {}),
+      ...(api ? { api } : {}),
+      ...(loadModuleNames ? { loadModuleNames } : {}),
     },
     ...(history ? { history } : {}),
   });

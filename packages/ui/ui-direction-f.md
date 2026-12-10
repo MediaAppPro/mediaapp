@@ -68,6 +68,9 @@ Rim and lift:
   Self-host them; no runtime request to a font CDN.
 - Sizes: 12 (meta), 13–14 (body, controls), 16 (card title), 26 (page title),
   44 (big number, weight 500, letter-spacing -0.02em).
+- Digits are Latin (0-9) in both languages, everywhere: numbers, dates and
+  times. Arabic text never switches to Arabic-Indic digits (٠-٩), whatever
+  regional Arabic locale is in use (for example `ar-IQ` or `ar-SA`).
 - Radius: sheet 28, card 20, row 16, timeline block 14, icon chip 12, logo tile
   16, controls and tags fully round.
 - Minimum hit target 44×44. Small round buttons (32) are allowed only inside a

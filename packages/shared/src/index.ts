@@ -41,6 +41,15 @@ export {
 } from "./schemas/settings.ts";
 export type { SettingsSchema } from "./schemas/settings.ts";
 export { unboundedFields } from "./schemas/bounds.ts";
-export { toValidationIssues } from "./schemas/issues.ts";
+export { toValidationIssues, validationIssues } from "./schemas/issues.ts";
 export type { SchemaIssue } from "./schemas/issues.ts";
-export type { RouteDefinition, RouteSchema } from "./schemas/routes.ts";
+export type {
+  RouteBody,
+  RouteDefinition,
+  RouteParams,
+  RouteQuery,
+  RouteResponse,
+  RouteSchema,
+} from "./schemas/routes.ts";
+export { sessionRoutes } from "./schemas/session.ts";
+export type { SessionUser } from "./schemas/session.ts";

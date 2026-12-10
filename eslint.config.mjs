@@ -83,5 +83,29 @@ export default tseslint.config(
     },
     rules: { "better-tailwindcss/enforce-logical-properties": "error" },
   },
+  {
+    // Digits are Latin (0-9) in every language (ui-direction-f.md, section
+    // 3). `Intl` picks Arabic-Indic digits for some Arabic locales, so
+    // formatters are made in one place, where the digits are pinned.
+    files: ["**/*.{ts,tsx}"],
+    ignores: ["packages/ui/src/lib/locale.ts", "**/*.test.{ts,tsx}"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector:
+            ":matches(NewExpression, CallExpression)[callee.object.name='Intl'][callee.property.name=/^(NumberFormat|DateTimeFormat|RelativeTimeFormat|DurationFormat)$/]",
+          message:
+            "Use numberFormat or dateTimeFormat from @mediaapp/ui: they keep digits Latin in every language.",
+        },
+        {
+          selector:
+            "CallExpression[callee.property.name=/^toLocale(Date|Time)?String$/]",
+          message:
+            "Use numberFormat or dateTimeFormat from @mediaapp/ui: they keep digits Latin in every language.",
+        },
+      ],
+    },
+  },
   prettier,
 );

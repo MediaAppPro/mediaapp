@@ -4,7 +4,9 @@ description: First-run setup, signing in, organizations, members and invitations
 ---
 
 <Callout>
-  The web pages for these steps are not built yet. Until they are, each step is
+  First-run setup, signing in, choosing an organization, signing out and
+  accepting an invitation have their web pages. The pages for inviting people
+  and managing members are not built yet; until they are, those steps are
   available through the API routes listed at the end of this page.
 </Callout>
 
@@ -17,20 +19,42 @@ the API writes a one-time **setup token** to its log when it starts:
 First-run setup is open. Use this setup token to create the first account and organization: <token> .
 ```
 
-Open the setup page and enter the token, your name, email and password, and
-the organization's name and short name (lower-case letters, digits and
-hyphens). This creates your account as the organization's **owner** and signs
-you in.
+Open MediaApp at its address. While setup is open it shows the setup page
+instead of the sign-in page. Enter the token, your name, email and a password
+of at least 8 characters, and the organization's name and short name
+(lower-case letters, digits and hyphens). The page suggests a short name from
+the organization's name when that is written in Latin letters; you can change
+it. This creates your account as the
+organization's **owner**, signs you in and opens the app.
 
 - Only the token from the latest startup works. Restarting the API, or
   starting another API instance, replaces it.
-- The token works once. After setup no token is made or logged, and the setup
-  page answers that setup is complete.
+- The token works once. After setup no token is made or logged, and the
+  address shows the sign-in page. A setup page that was still open elsewhere
+  answers that setup is complete and offers the sign-in page.
 
 ## Signing in
 
-You sign in with your email and password. Your session is stored in
-PostgreSQL, with Valkey as a fast cache in front of it:
+Open MediaApp at its address. Without a session it shows the sign-in page,
+whatever page you asked for, and takes you to that page once you are in. You
+sign in with your email and password.
+
+- A wrong email or a wrong password gets the same answer; the page does not
+  say which one was wrong.
+- The page is in the language of your browser. The other language is one
+  press away under the form, and your choice is remembered on that device.
+- A forgotten password cannot be reset from the page yet. Ask an
+  administrator of your organization.
+
+If you belong to one organization, it opens. If you belong to several, you
+choose the one to work in each time you sign in. If you belong to none, the
+page says so; ask an administrator for an invitation.
+
+**Sign out** is in the account menu, at the end of the rail. It ends the
+session on the server and loads the sign-in page afresh.
+
+Your session is stored in PostgreSQL, with Valkey as a fast cache in front of
+it:
 
 - If Valkey stops or loses its data, everyone stays signed in.
 - While Valkey is unreachable, signing out and ending other sessions are
@@ -92,9 +116,21 @@ Owners and admins invite people by email address and role.
 - **Email sender configured:** the link is emailed to the invited address.
 
 The link opens a page that shows the organization, the email address and the
-role. The person sets their name and password, and their account is created
-with the invited email address. Someone who already has an account signs in
-first and then accepts.
+role. What it asks for depends on who opens it:
+
+- **Someone new** enters a name and a password of at least 8 characters. The
+  account is created with the invited address, which cannot be changed, and
+  the app opens in the organization.
+- **Someone who has an account** with that address chooses "I already have an
+  account" and enters its password. The page switches to this by itself when
+  the address already has an account.
+- **Someone already signed in** with that address presses "Accept
+  invitation".
+- **Someone signed in with another address** sees both addresses and a "Sign
+  out" button; the invitation stays valid for the right person.
+
+A link that is unknown, expired, used or replaced opens a page that says the
+invitation is not valid, without saying which.
 
 An invitation:
 
@@ -111,6 +147,7 @@ An invitation:
 | ----------------------------------------------- | ---------------------------------------------------------- |
 | `GET /api/setup`                                | Whether first-run setup is open                            |
 | `POST /api/setup`                               | Create the owner and the organization with the setup token |
+| `GET /api/auth/get-session`                     | Who is signed in, or `null`                                |
 | `POST /api/auth/sign-in/email`                  | Sign in                                                    |
 | `POST /api/auth/sign-out`                       | Sign out                                                   |
 | `GET /api/organizations`                        | Your organizations and your role in each                   |

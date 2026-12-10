@@ -1,0 +1,105 @@
+// Turns what the server and the schemas answer with (codes and parameters)
+// into sentences in the language shown.
+import {
+  type RouteSchema,
+  type ValidationIssue,
+  validationIssues,
+} from "@mediaapp/shared";
+import type { TFunction } from "i18next";
+import { ApiError } from "./api.ts";
+
+/**
+ * The error codes the app has its own sentence for, under `app.<code>`.
+ * Every other code gets the general sentence.
+ */
+export const EXPLAINED_ERRORS: readonly string[] = [
+  "error.auth.invalid_credentials",
+  "error.auth.rate_limited",
+  "error.auth.unauthenticated",
+  "error.invitation.email_mismatch",
+  "error.invitation.email_unverified",
+  "error.invitation.invalid",
+  "error.invitation.sign_in_required",
+  "error.module.disabled",
+  "error.module.not_installed",
+  "error.network.unreachable",
+  "error.organization.not_member",
+  "error.permission.denied",
+  "error.request.origin_untrusted",
+  "error.service.unavailable",
+  "error.session.not_kept",
+  "error.setup.completed",
+  "error.setup.token_invalid",
+];
+
+export const GENERAL_ERROR = "app.error.general";
+
+/** The sentence for a failed request. */
+export function errorMessage(t: TFunction, error: unknown): string {
+  if (!(error instanceof ApiError) || !EXPLAINED_ERRORS.includes(error.code)) {
+    return t(GENERAL_ERROR);
+  }
+  const { retryAfter } = error.params;
+  return t(`app.${error.code}`, {
+    // How long to wait, for a code that says so.
+    count: typeof retryAfter === "number" ? retryAfter : 0,
+  });
+}
+
+/** A field's own sentences for an issue: the message key per issue code. */
+export type IssueRules = Partial<Record<ValidationIssue["code"], string>>;
+
+/**
+ * The sentence for a refused value. A field that has a rule of its own to
+ * state, such as the shape of a short name, passes it in `rules`.
+ */
+export function issueMessage(
+  t: TFunction,
+  issue: ValidationIssue,
+  rules: IssueRules = {},
+): string {
+  const own = rules[issue.code];
+  if (own !== undefined) return t(own);
+  switch (issue.code) {
+    case "missing":
+      return t("app.issue.missing");
+    case "too_short":
+      return t("app.issue.too_short", { count: issue.minimum ?? 0 });
+    case "too_long":
+      return t("app.issue.too_long", { count: issue.maximum ?? 0 });
+    case "invalid_format":
+      return t(
+        issue.format === "email" ? "app.issue.email" : "app.issue.invalid",
+      );
+    default:
+      return t("app.issue.invalid");
+  }
+}
+
+function valueAt(data: unknown, path: string): unknown {
+  let current = data;
+  for (const key of path.split(".")) {
+    if (current === null || typeof current !== "object") return undefined;
+    current = (current as Record<string, unknown>)[key];
+  }
+  return current;
+}
+
+/**
+ * Checks a form's values against the schema of the request they become. The
+ * answer is the shape TanStack Form takes field errors in: the first issue
+ * of each field, or nothing when the values are accepted. A field left
+ * empty is "missing", whatever rule it broke first.
+ */
+export function checkForm(
+  schema: NonNullable<RouteSchema["body"]>,
+  values: unknown,
+): { fields: Record<string, ValidationIssue> } | undefined {
+  const fields: Record<string, ValidationIssue> = {};
+  for (const issue of validationIssues("body", schema, values)) {
+    if (issue.field in fields) continue;
+    const empty = valueAt(values, issue.field) === "";
+    fields[issue.field] = empty ? { ...issue, code: "missing" } : issue;
+  }
+  return Object.keys(fields).length > 0 ? { fields } : undefined;
+}

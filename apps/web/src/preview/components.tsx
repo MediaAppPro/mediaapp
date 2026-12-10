@@ -29,13 +29,21 @@ import {
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
+  Field,
+  FieldDescription,
+  FieldError,
+  FieldGroup,
+  FieldLabel,
   IconChip,
+  Input,
   Item,
   ItemContent,
   ItemDescription,
   ItemGroup,
   ItemTitle,
+  PasswordInput,
   SegmentedControl,
+  Switch,
   SegmentedControlItem,
   Table,
   TableBody,
@@ -49,8 +57,10 @@ import {
   TabsContent,
   TabsList,
   TabsTrigger,
+  dateTimeFormat,
   enterStyle,
   formatDay,
+  numberFormat,
   useLocale,
 } from "@mediaapp/ui";
 import {
@@ -228,7 +238,7 @@ function Cards({ index }: { index: number }) {
   const { t } = useTranslation();
   const locale = useLocale();
   const time = (hour: number) =>
-    new Intl.DateTimeFormat(locale, {
+    dateTimeFormat(locale, {
       hour: "2-digit",
       minute: "2-digit",
       hourCycle: "h23",
@@ -423,10 +433,76 @@ function Dates({ index }: { index: number }) {
   );
 }
 
+function Fields({ index }: { index: number }) {
+  const { t } = useTranslation();
+  const [name, setName] = useState("");
+  return (
+    <Section index={index} title={t("preview.field.title")}>
+      <FieldGroup className="max-inline-sm">
+        <Field>
+          <FieldLabel>{t("preview.field.name")}</FieldLabel>
+          <Input
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            placeholder={t("preview.field.name.placeholder")}
+          />
+          <FieldDescription>{t("preview.field.name.help")}</FieldDescription>
+        </Field>
+        <Field invalid>
+          <FieldLabel>{t("preview.field.email")}</FieldLabel>
+          <Input type="email" dir="ltr" defaultValue="hassan@" />
+          <FieldError>{t("preview.field.email.error")}</FieldError>
+        </Field>
+        <Field>
+          <FieldLabel>{t("preview.field.password")}</FieldLabel>
+          <PasswordInput defaultValue="correct horse" />
+        </Field>
+        <Field disabled>
+          <FieldLabel>{t("preview.field.disabled")}</FieldLabel>
+          <Input defaultValue="north-studio" dir="ltr" />
+        </Field>
+      </FieldGroup>
+    </Section>
+  );
+}
+
+function Switches({ index }: { index: number }) {
+  const { t } = useTranslation();
+  const [on, setOn] = useState(true);
+  return (
+    <Section index={index} title={t("preview.switch.title")}>
+      <div className="flex max-inline-sm flex-col gap-4">
+        <div className="flex items-center justify-between gap-4">
+          <span id="preview-switch-on" className="text-sm">
+            {t("preview.switch.on")}
+          </span>
+          <Switch
+            aria-labelledby="preview-switch-on"
+            checked={on}
+            onCheckedChange={setOn}
+          />
+        </div>
+        <div className="flex items-center justify-between gap-4">
+          <span id="preview-switch-off" className="text-sm">
+            {t("preview.switch.off")}
+          </span>
+          <Switch aria-labelledby="preview-switch-off" />
+        </div>
+        <div className="flex items-center justify-between gap-4">
+          <span id="preview-switch-disabled" className="text-sm">
+            {t("preview.switch.disabled")}
+          </span>
+          <Switch aria-labelledby="preview-switch-disabled" disabled />
+        </div>
+      </div>
+    </Section>
+  );
+}
+
 function Members({ index }: { index: number }) {
   const { t } = useTranslation();
   const locale = useLocale();
-  const count = new Intl.NumberFormat(locale);
+  const count = numberFormat(locale);
   return (
     <Section index={index} title={t("preview.table.title")}>
       <Table>
@@ -481,6 +557,8 @@ export function Components() {
     Menu,
     RemoveDialog,
     Dates,
+    Fields,
+    Switches,
     Members,
   ];
   return (

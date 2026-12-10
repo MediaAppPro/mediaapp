@@ -1,3 +1,4 @@
+import type * as z from "zod";
 import type {
   RequestPart,
   ValidationIssue,
@@ -108,4 +109,20 @@ export function toValidationIssues(
         return [make("invalid_value")];
     }
   });
+}
+
+/**
+ * Checks a value against a request schema the way the server will, and
+ * answers with the issues the server would: a form shows both through the
+ * same messages. Empty when the value is accepted.
+ */
+export function validationIssues(
+  part: RequestPart,
+  schema: z.ZodType,
+  data: unknown,
+): ValidationIssue[] {
+  const result = schema.safeParse(data);
+  return result.success
+    ? []
+    : toValidationIssues(part, result.error.issues, data);
 }

@@ -1,0 +1,366 @@
+// Who is signed in and which organization they work in. The steps between
+// opening the app and seeing it: an installation with no account (first-run
+// setup), no session (sign in), a session without an organization (choose
+// one), and both (the app). An invitation link is a step of its own, with or
+// without a session.
+import {
+  type Bootstrap,
+  type Role,
+  type RouteBody,
+  type SessionUser,
+  accountRoutes,
+  bootstrapRoutes,
+  sessionRoutes,
+} from "@mediaapp/shared";
+import { type Api, ApiError } from "./api.ts";
+
+export interface Organization {
+  orgId: string;
+  slug: string;
+  name: string;
+  role: Role;
+}
+
+export type SessionState =
+  /** The installation has no account yet: first-run setup is open. */
+  | { status: "setup" }
+  | {
+      status: "signed-out";
+      /**
+       * An error code the sign-in page opens with, when a step before it
+       * left the person signed out and they should know why.
+       */
+      reason?: string;
+    }
+  /** Signed in, with no organization selected: several to choose from, or none. */
+  | {
+      status: "organizations";
+      user: SessionUser;
+      organizations: Organization[];
+    }
+  | { status: "ready"; user: SessionUser; bootstrap: Bootstrap }
+  /**
+   * At an invitation link. `invitation` is null when the link is unknown,
+   * expired, used or replaced; `user` is who is signed in, if anyone.
+   */
+  | {
+      status: "invitation";
+      link: InvitationLink;
+      invitation: Invitation | null;
+      user: SessionUser | null;
+    };
+
+/** What an invitation link carries: the organization and a one-time token. */
+export interface InvitationLink {
+  org: string;
+  token: string;
+}
+
+/** What a pending invitation offers. */
+export interface Invitation {
+  email: string;
+  role: Role;
+  organizationName: string;
+}
+
+/** The account an invited person creates; the email is the invited one. */
+export interface NewAccount {
+  name: string;
+  password: string;
+}
+
+export interface Credentials {
+  email: string;
+  password: string;
+}
+
+/** What first-run setup asks for. */
+export type SetupInput = RouteBody<typeof accountRoutes.setup>;
+
+/** The codes that mean "signed in, but no organization is selected". */
+const NO_ORGANIZATION: ReadonlySet<string> = new Set([
+  "error.organization.not_selected",
+  // The membership ended; the server has cleared the selection.
+  "error.organization.not_member",
+]);
+
+const UNAUTHENTICATED = "error.auth.unauthenticated";
+
+/**
+ * The server opened a session and the browser did not keep it: the next
+ * request arrived without one. Usually cookies are blocked for the site.
+ */
+export const SESSION_NOT_KEPT = "error.session.not_kept";
+
+/** The selected organization's bootstrap, or why there is none. */
+async function openOrganization(
+  api: Api,
+): Promise<Bootstrap | "signed-out" | "none"> {
+  try {
+    return await api(bootstrapRoutes.getBootstrap);
+  } catch (error) {
+    if (error instanceof ApiError) {
+      if (error.code === UNAUTHENTICATED) return "signed-out";
+      if (NO_ORGANIZATION.has(error.code)) return "none";
+    }
+    throw error;
+  }
+}
+
+/** Selects an organization for the session and opens it. */
+async function openChosen(
+  api: Api,
+  user: SessionUser,
+  orgId: string,
+): Promise<SessionState> {
+  await api(accountRoutes.selectOrganization, { body: { orgId } });
+  const bootstrap = await api(bootstrapRoutes.getBootstrap);
+  return { status: "ready", user, bootstrap };
+}
+
+/**
+ * Selects the organization a person chose and opens it. Each session has
+ * its own selection, so a new session starts without one. It rejects only
+ * with the server's refusal of the choice itself: once the choice is saved,
+ * an organization that does not open is the app failing to load (`failed`),
+ * and loading again opens the saved choice without sending it twice.
+ */
+export async function chooseOrganization(
+  api: Api,
+  user: SessionUser,
+  orgId: string,
+): Promise<SessionState | "failed"> {
+  await api(accountRoutes.selectOrganization, { body: { orgId } });
+  try {
+    const bootstrap = await api(bootstrapRoutes.getBootstrap);
+    return { status: "ready", user, bootstrap };
+  } catch {
+    return "failed";
+  }
+}
+
+/**
+ * Where the person stands. With a session and no organization selected, the
+ * only organization is selected for them; several are left to choose from.
+ */
+export async function loadSession(api: Api): Promise<SessionState> {
+  const [current, opened] = await Promise.all([
+    api(sessionRoutes.currentSession),
+    openOrganization(api),
+  ]);
+  if (!current || opened === "signed-out") {
+    // Whether setup is open decides between two pages. When that cannot be
+    // read, the sign-in page is shown: it works on every installation but
+    // a new one, and there a fresh load shows setup.
+    const setup = await api(accountRoutes.setupStatus).catch(() => ({
+      open: false,
+    }));
+    return { status: setup.open ? "setup" : "signed-out" };
+  }
+  const { user } = current;
+  if (opened !== "none") return { status: "ready", user, bootstrap: opened };
+  const organizations = await api(accountRoutes.listOrganizations);
+  const [only] = organizations;
+  if (only && organizations.length === 1) {
+    return openChosen(api, user, only.orgId);
+  }
+  return { status: "organizations", user, organizations };
+}
+
+/**
+ * Where the person stands after a step that opened a session on the server
+ * (signing in, first-run setup, accepting an invitation). The step itself has
+ * succeeded and must not be repeated, so what goes wrong from here is not
+ * the step's refusal:
+ *
+ * - the app could not load: `failed`, shown with its own way to try again;
+ * - the browser did not keep the session: said in words, since the same
+ *   form shown again with no message would look like nothing happened.
+ */
+export async function afterSessionOpened(
+  api: Api,
+): Promise<SessionState | "failed"> {
+  let state: SessionState;
+  try {
+    state = await loadSession(api);
+  } catch {
+    return "failed";
+  }
+  if (state.status === "signed-out") throw new ApiError(0, SESSION_NOT_KEPT);
+  return state;
+}
+
+/**
+ * Where the person stands, read again for an app that is already open,
+ * after a change that went through (a module turned on or off). The change
+ * is not undone by a failure here, so this never rejects: when the session
+ * cannot be read, what is on screen may no longer be so, and `failed` is
+ * the page that offers the fresh load that settles it.
+ */
+export function rereadSession(api: Api): Promise<SessionState | "failed"> {
+  return loadSession(api).catch((): "failed" => "failed");
+}
+
+/**
+ * Signs in and answers with where the person stands now. It rejects only
+ * with the server's refusal of the sign-in itself.
+ */
+export async function signIn(
+  api: Api,
+  credentials: Credentials,
+): Promise<SessionState | "failed"> {
+  await api(sessionRoutes.signIn, { body: credentials });
+  return afterSessionOpened(api);
+}
+
+/**
+ * What setup sends. The token is copied from a log line and often arrives
+ * with a space at an end, which the server would take as part of it.
+ */
+export function setupRequest(input: SetupInput): SetupInput {
+  return { ...input, token: input.token.trim() };
+}
+
+/**
+ * Creates the owner and the first organization. The server signs the owner
+ * in and selects the organization, so the answer is a ready session. Setup
+ * happens once: it rejects only with the server's refusal of the setup
+ * itself, never with what fails after it.
+ */
+export async function setUp(
+  api: Api,
+  input: SetupInput,
+): Promise<SessionState | "failed"> {
+  await api(accountRoutes.setup, { body: setupRequest(input) });
+  return afterSessionOpened(api);
+}
+
+/** The path of an invitation link, as the server writes it. */
+const INVITATION_PATH = "/invite";
+
+/**
+ * The invitation link in an address, or null when the address is not one.
+ * A link with a part missing is still a link: the server refuses it and the
+ * page says the invitation is not valid.
+ */
+export function invitationLinkOf(address: {
+  pathname: string;
+  search: string;
+}): InvitationLink | null {
+  if (address.pathname.replace(/\/+$/, "") !== INVITATION_PATH) return null;
+  const query = new URLSearchParams(address.search);
+  return { org: query.get("org") ?? "", token: query.get("token") ?? "" };
+}
+
+/** The answers that mean "this link opens no invitation". */
+const DEAD_LINK: ReadonlySet<string> = new Set([
+  "error.invitation.invalid",
+  // A link that was cut short or mistyped.
+  "error.request.invalid",
+]);
+
+/** Where the person stands at an invitation link. */
+export async function loadInvitation(
+  api: Api,
+  link: InvitationLink,
+): Promise<SessionState> {
+  const [current, invitation] = await Promise.all([
+    api(sessionRoutes.currentSession),
+    api(accountRoutes.previewInvitation, { query: link }).catch(
+      (error: unknown) => {
+        if (error instanceof ApiError && DEAD_LINK.has(error.code)) return null;
+        throw error;
+      },
+    ),
+  ]);
+  return {
+    status: "invitation",
+    link,
+    invitation,
+    user: current?.user ?? null,
+  };
+}
+
+/**
+ * Accepts an invitation: for the person signed in, or with `account` for
+ * someone new, whose account the server creates and signs in. The server
+ * selects the organization that was joined, so the answer is the app. An
+ * invitation is accepted once: it rejects only with the server's refusal of
+ * the acceptance itself, never with what fails after it. The link is used
+ * up by then, so there is no going back to its page:
+ *
+ * - the app could not load: `failed`, shown with its own way to try again;
+ * - the browser did not keep the session: the person is a member now and
+ *   signs in, on a sign-in page that says what happened.
+ */
+export async function acceptInvitation(
+  api: Api,
+  link: InvitationLink,
+  account?: NewAccount,
+): Promise<SessionState | "failed"> {
+  await api(accountRoutes.acceptInvitation, { body: { ...link, ...account } });
+  let state: SessionState;
+  try {
+    state = await loadSession(api);
+  } catch {
+    return "failed";
+  }
+  return state.status === "signed-out"
+    ? { status: "signed-out", reason: SESSION_NOT_KEPT }
+    : state;
+}
+
+/** Signs in as the invited person, then accepts. */
+export async function signInToAccept(
+  api: Api,
+  link: InvitationLink,
+  credentials: Credentials,
+): Promise<SessionState | "failed"> {
+  await api(sessionRoutes.signIn, { body: credentials });
+  return acceptInvitation(api, link);
+}
+
+/** Refusals that leave the page as it stands: nobody signed in or out. */
+const NOTHING_CHANGED: ReadonlySet<string> = new Set([
+  "error.auth.invalid_credentials",
+  "error.auth.rate_limited",
+]);
+
+/**
+ * Where the person stands after a refusal at an invitation link. The page
+ * may be out of date in more ways than the refusal's code tells: the link
+ * may be dead now, they may have signed in before the invitation was
+ * refused, or the session the page showed may have ended (the server then
+ * calls a bare acceptance an invalid request). So it looks again after
+ * every answer the server gave, but for a wrong password and too many
+ * tries. Null when there is nothing to look at again.
+ */
+export async function afterRefusal(
+  api: Api,
+  link: InvitationLink,
+  error: unknown,
+): Promise<SessionState | null> {
+  // No answer, or nothing was sent.
+  if (!(error instanceof ApiError) || error.status === 0) return null;
+  if (NOTHING_CHANGED.has(error.code)) return null;
+  return loadInvitation(api, link);
+}
+
+/**
+ * What to tell the person after a refusal at an invitation link. When the
+ * page showed them signed in and they no longer are, that is what
+ * happened, whatever the server called the request.
+ */
+export function refusalToShow(
+  error: unknown,
+  shown: SessionUser | null,
+  now: SessionState | null,
+): unknown {
+  const ended = shown && now?.status === "invitation" && !now.user;
+  return ended ? new ApiError(401, UNAUTHENTICATED) : error;
+}
+
+/** Ends the session on the server. */
+export async function signOut(api: Api): Promise<void> {
+  await api(sessionRoutes.signOut);
+}

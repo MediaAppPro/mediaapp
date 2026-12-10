@@ -6,6 +6,19 @@
     <meta name="color-scheme" content="light dark" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <title>MediaApp preview</title>
+    <script>
+      // The colour scheme chosen on this device, before the first paint.
+      // The key is THEME_KEY in src/preferences.ts. preview.html carries the
+      // same script; a test keeps the two alike.
+      try {
+        var theme = localStorage.getItem("mediaapp.theme");
+        if (theme === "light" || theme === "dark") {
+          document.documentElement.classList.add(theme);
+        }
+      } catch (error) {
+        // No storage: follow the system.
+      }
+    </script>
   </head>
   <body>
     <div id="root" class="isolate"></div>
