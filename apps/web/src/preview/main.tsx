@@ -1,5 +1,6 @@
-// A development-only page that shows every shared component, to check them
-// in English and Arabic: /preview.html, or /preview.html?lng=ar. It is not
+// A development-only page that shows the visual direction and every shared
+// component, to check them in English and Arabic and in both colour schemes:
+// /preview.html, with ?lng=ar, ?theme=dark and ?view=components. It is not
 // part of the production build, which starts from index.html.
 import "../app.css";
 import { LOCALES } from "@mediaapp/shared";
@@ -19,6 +20,13 @@ const locale =
   resolveLocale(navigator.languages);
 document.documentElement.lang = locale;
 document.documentElement.dir = directionOf(locale);
+
+// Without a choice the colour scheme follows the system; the theme does that
+// on its own. A `light` or `dark` class on <html> overrides it.
+const theme = new URLSearchParams(location.search).get("theme");
+if (theme === "light" || theme === "dark") {
+  document.documentElement.classList.add(theme);
+}
 
 const i18n = await createI18n(locale, [
   {
