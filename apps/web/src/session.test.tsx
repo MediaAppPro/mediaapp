@@ -43,6 +43,7 @@ import {
   chooseOrganization,
   loadSession,
   setUp,
+  setupRequest,
   signIn,
   signOut,
 } from "./session.ts";
@@ -263,6 +264,59 @@ describe("where a person stands", () => {
       name: "Zainab M.",
       email: "zainab@example.com",
     });
+  });
+
+  it("sends the setup token without the spaces copied around it", async () => {
+    const { api, calls } = server({
+      [`POST ${accountRoutes.setup.url}`]: [
+        201,
+        { orgId: north.orgId, userId: user.id },
+      ],
+      [GET_SESSION]: [200, { user }],
+      [GET_BOOTSTRAP]: [200, bootstrap],
+    });
+    const input = {
+      token: " from-the-log\t\n",
+      name: "Zainab M.",
+      email: user.email,
+      password: "correct horse",
+      organization: { name: "North Studio", slug: "north-studio" },
+    };
+    await setUp(api, input);
+    expect(calls[0]?.body).toMatchObject({ token: "from-the-log" });
+    // A token of spaces alone is a missing one, and is not sent.
+    expect(
+      checkForm(
+        accountRoutes.setup.schema.body,
+        setupRequest({ ...input, token: "   " }),
+      ),
+    ).toEqual({
+      fields: { token: expect.objectContaining({ code: "missing" }) },
+    });
+  });
+
+  it("does not blame a setup that went through for what fails after it", async () => {
+    // Setup cannot be sent twice: the second try would be told it is
+    // already complete, with the owner signed in all along.
+    const { api, calls } = server({
+      [`POST ${accountRoutes.setup.url}`]: [
+        201,
+        { orgId: north.orgId, userId: user.id },
+      ],
+      [GET_SESSION]: [200, { user }],
+      [GET_BOOTSTRAP]: [503, refused("error.service.unavailable")],
+    });
+    const state = await setUp(api, {
+      token: "from-the-log",
+      name: "Zainab M.",
+      email: user.email,
+      password: "correct horse",
+      organization: { name: "North Studio", slug: "north-studio" },
+    });
+    expect(state).toBe("failed");
+    expect(calls.filter((call) => call.route.startsWith("POST"))).toHaveLength(
+      1,
+    );
   });
 
   it("keeps the server's answer when setup is refused", async () => {

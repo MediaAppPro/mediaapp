@@ -109,7 +109,7 @@ export async function loadSession(api: Api): Promise<SessionState> {
 
 /**
  * Where the person stands after a step that opened a session on the server
- * (signing in). The step itself has succeeded and must not be repeated, so
+ * (signing in, first-run setup). The step itself has succeeded and must not be repeated, so
  * what goes wrong from here is not the step's refusal:
  *
  * - the app could not load: `failed`, shown with its own way to try again;
@@ -142,15 +142,25 @@ export async function signIn(
 }
 
 /**
+ * What setup sends. The token is copied from a log line and often arrives
+ * with a space at an end, which the server would take as part of it.
+ */
+export function setupRequest(input: SetupInput): SetupInput {
+  return { ...input, token: input.token.trim() };
+}
+
+/**
  * Creates the owner and the first organization. The server signs the owner
- * in and selects the organization, so the answer is a ready session.
+ * in and selects the organization, so the answer is a ready session. Setup
+ * happens once: it rejects only with the server's refusal of the setup
+ * itself, never with what fails after it.
  */
 export async function setUp(
   api: Api,
   input: SetupInput,
-): Promise<SessionState> {
-  await api(accountRoutes.setup, { body: input });
-  return loadSession(api);
+): Promise<SessionState | "failed"> {
+  await api(accountRoutes.setup, { body: setupRequest(input) });
+  return afterSessionOpened(api);
 }
 
 /** Ends the session on the server. */
