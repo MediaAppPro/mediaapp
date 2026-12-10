@@ -83,7 +83,22 @@ export async function createI18n(
       interpolation: { escapeValue: false },
       react: { useSuspense: false },
     });
+  requireMessages(instance, [APP_NAMESPACE, UI_NAMESPACE]);
   return instance;
+}
+
+/**
+ * Refuses to go on without the messages of a namespace. i18next reports a
+ * file that did not arrive and carries on, and the page would then show
+ * keys where sentences belong; the app says it could not load instead.
+ */
+function requireMessages(instance: i18n, namespaces: readonly string[]): void {
+  const missing = namespaces.find(
+    (namespace) => !instance.hasResourceBundle(instance.language, namespace),
+  );
+  if (missing !== undefined) {
+    throw new Error(`no messages for ${missing} in ${instance.language}`);
+  }
 }
 
 /** Loads the messages of the given modules in the current language. */
@@ -91,5 +106,7 @@ export async function loadModuleMessages(
   instance: i18n,
   moduleIds: readonly string[],
 ): Promise<void> {
-  if (moduleIds.length > 0) await instance.loadNamespaces([...moduleIds]);
+  if (moduleIds.length === 0) return;
+  await instance.loadNamespaces([...moduleIds]);
+  requireMessages(instance, moduleIds);
 }

@@ -1,0 +1,192 @@
+// What the core pages show with nothing to show, while something is on its
+// way, and when it did not arrive (#73). No browser is needed: the router
+// loads routes in memory and React renders to a string. What only a browser
+// can show (the wait before the loading line, the page before the app) is
+// checked by hand.
+import { readFileSync } from "node:fs";
+import type { Bootstrap, Locale } from "@mediaapp/shared";
+import { Logo, type WebModule, defineWebModule } from "@mediaapp/ui";
+import { createMemoryHistory, createRoute } from "@tanstack/react-router";
+import { renderToString } from "react-dom/server";
+import { ApiError } from "./api.ts";
+import { App } from "./app.tsx";
+import notes from "./fixtures/notes/index.ts";
+import { createI18n, loadModuleMessages } from "./i18n.ts";
+import { Loading } from "./pages/states.tsx";
+import { createAppRouter } from "./router.tsx";
+
+const nothingOn: Bootstrap = {
+  orgId: "0198f2c4-7b8e-7a51-9b3c-2f4d6e8a0c12",
+  role: "owner",
+  modules: [],
+  permissions: [],
+};
+
+async function renderAt(
+  path: string,
+  bootstrap: Bootstrap,
+  modules: readonly WebModule[] = [notes],
+  locale: Locale = "en",
+) {
+  const i18n = await createI18n(locale, modules);
+  await loadModuleMessages(i18n, bootstrap.modules);
+  const router = createAppRouter({
+    modules,
+    bootstrap,
+    history: createMemoryHistory({ initialEntries: [path] }),
+  });
+  await router.load();
+  return { router, html: renderToString(<App i18n={i18n} router={router} />) };
+}
+
+/** The page on the sheet, without the rail around it. */
+function sheet(html: string): string {
+  const [, main = ""] = /<main[^>]*>(.*)<\/main>/s.exec(html) ?? [];
+  return main;
+}
+
+/** A module with one page, which fails the way it is told to. */
+function faulty(options: {
+  loader?: () => never;
+  messages?: () => Promise<Record<string, string>>;
+}): WebModule {
+  const messages =
+    options.messages ?? (() => Promise.resolve({ "faulty.name": "Faulty" }));
+  return defineWebModule({
+    id: "faulty",
+    routes: (parent) => [
+      createRoute({
+        getParentRoute: () => parent,
+        path: "page",
+        ...(options.loader ? { loader: options.loader } : {}),
+        component: () => null,
+      }),
+    ],
+    messages: { en: messages, ar: messages },
+  });
+}
+
+describe("the states of the core pages", () => {
+  it("lists on Home what the person can open, by name", async () => {
+    const on = { ...nothingOn, role: "member" as const, modules: ["notes"] };
+    const one = sheet((await renderAt("/", on)).html);
+    expect(one).toMatch(/<a[^>]*href="\/notes\/list"[^>]*>.*Notes/s);
+    // Not what their permissions leave out.
+    expect(one).not.toContain("Note settings");
+    expect(one).not.toContain("empty-state");
+    const both = sheet(
+      (await renderAt("/", { ...on, permissions: ["notes.admin"] })).html,
+    );
+    expect(both.match(/<a /g)).toHaveLength(2);
+    // An entry without an icon shows its label's first letter, as the rail does.
+    expect(both).toMatch(/<span aria-hidden="true">N<\/span>.*Note settings/s);
+  });
+
+  it("leads an owner or admin to the modules when nothing is turned on", async () => {
+    for (const role of ["owner", "admin"] as const) {
+      const html = sheet((await renderAt("/", { ...nothingOn, role })).html);
+      expect(html).toMatch(/<h2[^>]*>Nothing to open yet<\/h2>/);
+      expect(html).toMatch(
+        /<a[^>]*href="\/settings\/modules"[^>]*>Open Modules<\/a>/,
+      );
+    }
+    // Installed and turned on, but with no entry for this person: the same.
+    const noEntry = await renderAt("/", nothingOn, [faulty({})]);
+    expect(sheet(noEntry.html)).toContain("Nothing to open yet");
+  });
+
+  it("tells a member who can turn modules on, and offers nothing to press", async () => {
+    const member = { ...nothingOn, role: "member" as const };
+    const html = sheet((await renderAt("/", member)).html);
+    expect(html).toContain("An owner or admin of this organization decides");
+    expect(html).not.toContain("<a ");
+    expect(html).not.toContain("<button");
+    const arabic = sheet((await renderAt("/", member, [notes], "ar")).html);
+    expect(arabic).toMatch(/<h2[^>]*>لا شيء لفتحه بعد<\/h2>/);
+    expect(arabic).not.toContain("<a ");
+  });
+
+  it("offers the way back from an address that leads nowhere", async () => {
+    const html = sheet((await renderAt("/nowhere", nothingOn)).html);
+    expect(html).toMatch(/<h1[^>]*>Page not found<\/h1>/);
+    expect(html).toMatch(/<a[^>]*href="\/"[^>]*>Go to Home<\/a>/);
+    const arabic = await renderAt("/nowhere", nothingOn, [notes], "ar");
+    expect(sheet(arabic.html)).toMatch(
+      /<a[^>]*href="\/"[^>]*>الذهاب إلى الصفحة الرئيسية<\/a>/,
+    );
+  });
+
+  it("says why a module's page failed, with nothing written by the module", async () => {
+    const on = { ...nothingOn, modules: ["faulty"] };
+    // The server's refusal: its own sentence, and asking again in place.
+    const refused = faulty({
+      loader: () => {
+        throw new ApiError(503, "error.service.unavailable");
+      },
+    });
+    const first = sheet((await renderAt("/faulty/page", on, [refused])).html);
+    expect(first).toMatch(/role="alert"[^>]*>The service is not available/);
+    expect(first).toMatch(/<button[^>]*>Try again<\/button>/);
+    // Anything else is the app's own: only loading it again clears that.
+    const broken = faulty({
+      loader: () => {
+        throw new TypeError("Failed to fetch dynamically imported module");
+      },
+    });
+    const second = sheet((await renderAt("/faulty/page", on, [broken])).html);
+    expect(second).toMatch(/role="alert"[^>]*>This page could not be shown/);
+    expect(second).toMatch(/<button[^>]*>Load again<\/button>/);
+    // Never what the error itself says.
+    expect(second).not.toContain("dynamically imported");
+    const arabic = await renderAt("/faulty/page", on, [broken], "ar");
+    expect(sheet(arabic.html)).toMatch(/<button[^>]*>تحميل من جديد<\/button>/);
+    // The frame stays: the rail is still there to leave by.
+    expect(arabic.html).toContain("<aside");
+  });
+
+  it("gives every page the same line while it waits", async () => {
+    const { router } = await renderAt("/", nothingOn);
+    expect(router.options.defaultPendingComponent).toBe(Loading);
+  });
+
+  it("does not open with keys in place of sentences", async () => {
+    // A module's messages that did not arrive: the app cannot load, and
+    // says so, where i18next alone would show `faulty.name`.
+    const offline = faulty({
+      messages: () => Promise.reject(new Error("offline")),
+    });
+    const i18n = await createI18n("en", [offline]);
+    await expect(loadModuleMessages(i18n, ["faulty"])).rejects.toThrow(
+      "no messages for faulty in en",
+    );
+    const arrived = await createI18n("en", [faulty({})]);
+    await loadModuleMessages(arrived, ["faulty"]);
+    expect(arrived.t("faulty.name", { ns: "faulty" })).toBe("Faulty");
+  });
+
+  it("shows the logo before the app, and a notice in both languages if it never comes", () => {
+    const page = readFileSync(
+      new URL("../index.html", import.meta.url),
+      "utf8",
+    );
+    const [, root = ""] =
+      /<div id="root"[^>]*>(.*)<script type="module"/s.exec(page) ?? [];
+    // Inside the root, so the app's first render replaces it.
+    const [, boot = ""] =
+      /<div id="boot">(.*)<\/div>\s*<\/div>\s*$/s.exec(root) ?? [];
+    const shapes = (html: string) =>
+      [...html.matchAll(/ d="([^"]+)"/g)].map(([, shape]) => shape);
+    // The same mark as the Logo component draws.
+    expect(shapes(boot)).toEqual(shapes(renderToString(<Logo />)));
+    expect(shapes(boot)).toHaveLength(3);
+    // The notice waits hidden, and is announced when it is shown.
+    expect(boot).toMatch(/<div id="boot-failed" role="alert" hidden>/);
+    expect(boot).toMatch(/<p lang="en" dir="ltr">\s*MediaApp could not load/);
+    expect(boot).toMatch(/<p lang="ar" dir="rtl">\s*تعذّر تحميل MediaApp/);
+    // What shows it is in the page itself, and listens before the app's
+    // code is asked for: the build moves that code's tag into the head.
+    const listens = page.indexOf('addEventListener("error"');
+    expect(listens).toBeGreaterThan(-1);
+    expect(listens).toBeLessThan(page.indexOf("</head>"));
+  });
+});

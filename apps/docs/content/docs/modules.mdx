@@ -16,6 +16,11 @@ organization turns it on.
 - Turning a module off keeps its data. Turning it on again brings it back.
 - A change takes effect on the next request.
 
+**Home** lists what a person can open: the navigation entries of the modules
+that are on, without those their permissions leave out. With nothing to open,
+it leads an owner or admin to the Modules page, and tells other members that
+an owner or admin decides which modules are on.
+
 Owners and admins turn modules on and off on the **Modules** page, next to
 Members under **Settings** in the rail. Other members do not see the entry, and the routes
 answer them with `error.permission.denied`.
@@ -266,6 +271,14 @@ Add the manifest to the web app's installed list in `apps/web/src/modules.ts`.
 - **Pages** render on the sheet of the app's shell, next to the rail. Start
   each page with `PageHeader` from `@mediaapp/ui`: a title, an optional line
   under it, and the page's actions as children.
+- **Empty, loading and failed.** Where a page has nothing to list yet, show
+  `EmptyState` from `@mediaapp/ui` in the list's place: what belongs there, a
+  line on how it gets there or who can bring it, and the actions as children.
+  While a route's `loader` or a page's code is on its way, the app shows its
+  loading line, after a wait of one second so that a quick answer flashes
+  nothing. When either fails, the app says why and offers to try again. A
+  route needs a `pendingComponent` or an `errorComponent` of its own only to
+  keep more of the page on screen meanwhile.
 - **Messages** are flat JSON files whose keys start with the module's id, one
   per language. Arabic plurals take the suffixes `_zero`, `_one`, `_two`,
   `_few`, `_many` and `_other`:

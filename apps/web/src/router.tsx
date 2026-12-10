@@ -1,5 +1,5 @@
 import type { Bootstrap, Role, SessionUser } from "@mediaapp/shared";
-import { PageHeader, type WebModule } from "@mediaapp/ui";
+import type { WebModule } from "@mediaapp/ui";
 import {
   type AnyRoute,
   type RouterHistory,
@@ -10,11 +10,11 @@ import {
   redirect,
   useRouteContext,
 } from "@tanstack/react-router";
-import { useTranslation } from "react-i18next";
 import type { Api } from "./api.ts";
 import { listMembers } from "./member-admin.ts";
 import { isAdmin, listModules } from "./module-admin.ts";
 import { type NavigationItem, navigationFor } from "./navigation.ts";
+import { Home, NotFound } from "./pages/home.tsx";
 import {
   MembersFailed,
   MembersLoading,
@@ -25,6 +25,7 @@ import {
   ModulesLoading,
   ModulesPage,
 } from "./pages/modules.tsx";
+import { Failed, Loading } from "./pages/states.tsx";
 import { Shell } from "./shell/shell.tsx";
 
 interface AppContext {
@@ -51,21 +52,6 @@ function Root() {
       role={context.role}
       {...(context.user ? { user: context.user } : {})}
       {...(context.signOut ? { onSignOut: context.signOut } : {})}
-    />
-  );
-}
-
-function Home() {
-  const { t } = useTranslation();
-  return <PageHeader title={t("app.home.title")} />;
-}
-
-function NotFound() {
-  const { t } = useTranslation();
-  return (
-    <PageHeader
-      title={t("app.not_found.title")}
-      description={t("app.not_found")}
     />
   );
 }
@@ -170,6 +156,10 @@ export function createAppRouter(options: {
   );
   return createRouter({
     routeTree,
+    // For every page that brings none of its own, a module's included: a
+    // line while it waits, and the reason with a way on when it fails.
+    defaultPendingComponent: Loading,
+    defaultErrorComponent: Failed,
     context: {
       navigation: navigationFor(modules, bootstrap),
       role: bootstrap.role,

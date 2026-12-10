@@ -60,6 +60,7 @@ import { isAdmin } from "../module-admin.ts";
 import { SessionRefresh } from "../refresh.ts";
 import { Failure } from "./entry.tsx";
 import { SettingsNav } from "./settings-nav.tsx";
+import { Failed, Loading } from "./states.tsx";
 import { TextField, focusFirstRefused } from "./text-field.tsx";
 
 const route = getRouteApi("/settings/members");
@@ -611,30 +612,20 @@ export function MembersPage() {
 
 /** Shown while the list takes long to arrive. */
 export function MembersLoading() {
-  const { t } = useTranslation();
   return (
     <>
       <Header />
-      <p role="status" className="text-sm text-muted-foreground">
-        {t("app.loading")}
-      </p>
+      <Loading />
     </>
   );
 }
 
 /** Shown when the list could not be read. */
 export function MembersFailed({ error }: ErrorComponentProps) {
-  const { t } = useTranslation();
-  const router = useRouter();
   return (
     <>
       <Header />
-      <Failure>{errorMessage(t, error)}</Failure>
-      <div>
-        <Button variant="secondary" onClick={() => void router.invalidate()}>
-          {t("app.retry")}
-        </Button>
-      </div>
+      <Failed error={error} />
     </>
   );
 }
