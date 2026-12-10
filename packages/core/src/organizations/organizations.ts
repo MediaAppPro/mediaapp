@@ -192,11 +192,37 @@ export async function findRole(
   if (!row) return undefined;
 
   try {
-    await cache.set(key, row.role, "EX", MEMBERSHIP_TTL_SECONDS);
+    // Only where the cache is empty: never over what a role change wrote
+    // since this request read the role (see `holdRole`).
+    await cache.set(key, row.role, "EX", MEMBERSHIP_TTL_SECONDS, "NX");
   } catch (error) {
     onCacheError?.("set", error);
   }
   return row.role;
+}
+
+/**
+ * Keeps a member's cached role empty for one cache lifetime, so that every
+ * request reads the role from PostgreSQL meanwhile. Deleting the entry is
+ * not enough when a role changes: a request that read the old role just
+ * before the commit would write it back just after, and the old role would
+ * be served until it expired. `findRole` fills the cache only where it is
+ * empty, and takes an empty value as a miss.
+ *
+ * Called inside the transaction that changes the role, so if Valkey is down
+ * the change fails with `error.service.unavailable` instead of leaving the
+ * old role cached.
+ */
+async function holdRole(
+  { cache, onCacheError }: MembershipServices,
+  key: string,
+): Promise<void> {
+  try {
+    await cache.set(key, "", "EX", MEMBERSHIP_TTL_SECONDS);
+  } catch (error) {
+    onCacheError?.("set", error);
+    throw new CoreError("error.service.unavailable", 503);
+  }
 }
 
 export interface Member {
@@ -250,11 +276,10 @@ export function mayChangeRole(
  * Gives `userId` the role `role` on behalf of `actorId`. Both roles, and the
  * organization's owners, are read and locked in the transaction that changes
  * the role, so two changes at once cannot slip past the check or leave the
- * organization without an owner. The cached membership is deleted inside
- * the transaction, as removal does, so the new role applies on the member's
- * next request and a Valkey outage fails the change instead of leaving the
- * old role cached; and again after commit in case a request cached it in
- * between.
+ * organization without an owner. The cached role is held empty inside the
+ * transaction (`holdRole`), so the new role applies on the member's next
+ * request, a request under way cannot cache the old one, and a Valkey
+ * outage fails the change instead of leaving the old role cached.
  */
 export async function changeMemberRole(
   services: MembershipServices,
@@ -297,14 +322,11 @@ export async function changeMemberRole(
         .update(membership)
         .set({ role })
         .where(and(eq(membership.orgId, orgId), eq(membership.userId, userId)));
-      await forgetCached(services.cache, key, services.onCacheError);
+      await holdRole(services, key);
     });
   } catch (error) {
     throw organizationError(error);
   }
-  await forgetCached(services.cache, key, services.onCacheError).catch(
-    () => undefined,
-  );
 }
 
 /**

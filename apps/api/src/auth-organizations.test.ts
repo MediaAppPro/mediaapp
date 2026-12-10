@@ -3,6 +3,7 @@ import {
   type Cache,
   acceptInvitation,
   changeMemberRole,
+  findRole,
   mayChangeRole,
   openSetup,
   syncMultiTenant,
@@ -18,6 +19,7 @@ import {
   cookiesFrom,
   createTestCache,
   createTestDatabase,
+  unreachableCache,
 } from "./testing.ts";
 
 const ORIGIN = { origin: TEST_ORIGIN };
@@ -740,6 +742,67 @@ describe("organizations and invitations", () => {
       expect(demoted.statusCode).toBe(200);
       expect((await currentOrg(member)).json().role).toBe("member");
       expect((await request("GET", MEMBERS, member)).statusCode).toBe(403);
+    });
+
+    it("does not let a request that read the old role put it back in the cache", async () => {
+      // A request reads the role from the database just before the change
+      // commits, and writes it to the cache just after. Left alone, the
+      // old role would then be served for the cache's whole lifetime.
+      await join(await invite(owner, "racer@epsilon.example"), "Racer");
+      const racer = await userId("racer@epsilon.example");
+      const services = { db: database.client.db, cache };
+      let reached = (): void => undefined;
+      const atCache = new Promise<void>((resolve) => (reached = resolve));
+      let release = (): void => undefined;
+      const held = new Promise<void>((resolve) => (release = resolve));
+      type Method = (...values: unknown[]) => unknown;
+      // The same cache, with the write of what was read held back.
+      const slow = new Proxy(cache, {
+        get(target, property) {
+          const value: unknown = Reflect.get(target, property);
+          if (typeof value !== "function") return value;
+          const method = (value as Method).bind(target);
+          if (property !== "set") return method;
+          return async (...values: unknown[]) => {
+            reached();
+            await held;
+            return method(...values);
+          };
+        },
+      });
+
+      const reading = findRole({ ...services, cache: slow }, orgD, racer);
+      await atCache;
+      await changeMemberRole(
+        services,
+        orgD,
+        await userId("owner@example.com"),
+        racer,
+        "admin",
+      );
+      release();
+      // The request that was under way keeps what it read.
+      expect(await reading).toBe("member");
+      // Every request after the change sees the new role.
+      expect(await findRole(services, orgD, racer)).toBe("admin");
+      expect(await findRole(services, orgD, racer)).toBe("admin");
+    });
+
+    it("changes no role while the cache cannot be told", async () => {
+      // The old role would stay cached, so the change fails as a whole.
+      const racer = await userId("racer@epsilon.example");
+      const down = unreachableCache();
+      await expect(
+        changeMemberRole(
+          { db: database.client.db, cache: down },
+          orgD,
+          await userId("owner@example.com"),
+          racer,
+          "member",
+        ),
+      ).rejects.toMatchObject({ code: "error.service.unavailable" });
+      down.disconnect();
+      expect(await roleOf("racer@epsilon.example")).toBe("admin");
     });
 
     it("lets an admin step down, and not up again", async () => {
