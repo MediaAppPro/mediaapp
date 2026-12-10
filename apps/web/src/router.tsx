@@ -7,12 +7,19 @@ import {
   createRoute,
   createRouter,
   notFound,
+  redirect,
   useRouteContext,
 } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import type { Api } from "./api.ts";
+import { listMembers } from "./member-admin.ts";
 import { isAdmin, listModules } from "./module-admin.ts";
 import { type NavigationItem, navigationFor } from "./navigation.ts";
+import {
+  MembersFailed,
+  MembersLoading,
+  MembersPage,
+} from "./pages/members.tsx";
 import {
   ModulesFailed,
   ModulesLoading,
@@ -80,6 +87,30 @@ function createRouteTree(moduleRoutes: (root: AnyRoute) => AnyRoute[]) {
   });
   // The organization's settings are for its owners and admins. For anyone
   // else the address is not found, like a disabled module's.
+  const settings = createRoute({
+    getParentRoute: () => root,
+    path: "settings",
+    beforeLoad: ({ context }) => {
+      if (!isAdmin(context.role)) throw notFound();
+      // Settings has no page of its own: its first page is the members.
+      throw redirect({ to: "/settings/members", replace: true });
+    },
+  });
+  const members = createRoute({
+    getParentRoute: () => root,
+    path: "settings/members",
+    beforeLoad: ({ context }) => {
+      if (!isAdmin(context.role)) throw notFound();
+    },
+    loader: ({ context }) => {
+      const { api } = context;
+      if (!api) throw notFound();
+      return listMembers(api);
+    },
+    component: MembersPage,
+    pendingComponent: MembersLoading,
+    errorComponent: MembersFailed,
+  });
   const modules = createRoute({
     getParentRoute: () => root,
     path: "settings/modules",
@@ -99,7 +130,13 @@ function createRouteTree(moduleRoutes: (root: AnyRoute) => AnyRoute[]) {
     pendingComponent: ModulesLoading,
     errorComponent: ModulesFailed,
   });
-  return root.addChildren([home, modules, ...(moduleRoutes(root) as [])]);
+  return root.addChildren([
+    home,
+    settings,
+    members,
+    modules,
+    ...(moduleRoutes(root) as []),
+  ]);
 }
 
 /**

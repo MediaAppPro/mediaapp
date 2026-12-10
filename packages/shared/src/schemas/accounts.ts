@@ -15,6 +15,9 @@ import { defineRoutes } from "./routes.ts";
 
 const organizationInput = z.strictObject({ name: displayName, slug });
 
+/** How long an invitation can be accepted, in days. */
+export const INVITATION_DAYS = 7;
+
 const invitationLink = z.strictObject({ org: id, token: secret });
 
 export const accountRoutes = defineRoutes({

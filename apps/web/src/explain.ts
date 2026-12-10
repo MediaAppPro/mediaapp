@@ -23,6 +23,8 @@ export const EXPLAINED_ERRORS: readonly string[] = [
   "error.module.disabled",
   "error.module.not_installed",
   "error.network.unreachable",
+  "error.organization.last_owner",
+  "error.organization.member_not_found",
   "error.organization.not_member",
   "error.permission.denied",
   "error.request.origin_untrusted",

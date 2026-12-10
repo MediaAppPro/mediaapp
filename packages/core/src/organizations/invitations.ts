@@ -1,3 +1,4 @@
+import { INVITATION_DAYS } from "@mediaapp/shared";
 import { and, eq, gt, isNull, sql } from "drizzle-orm";
 import { hashSecret, newSecret } from "../auth/secret.ts";
 import { type Database, withOrgContext } from "../db/client.ts";
@@ -10,8 +11,8 @@ import {
 } from "../db/schema.ts";
 import { CoreError } from "../errors.ts";
 
-/** How long an invitation can be accepted. */
-export const INVITATION_DAYS = 7;
+/** How long an invitation can be accepted: declared once, in shared. */
+export { INVITATION_DAYS };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 

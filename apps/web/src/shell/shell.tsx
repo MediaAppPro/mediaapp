@@ -129,7 +129,7 @@ function Rail(props: {
             );
           })}
           {isAdmin(props.role) ? (
-            <RailLink to="/settings/modules" label={t("app.nav.settings")}>
+            <RailLink to="/settings" label={t("app.nav.settings")}>
               <SettingsIcon
                 aria-hidden="true"
                 className="block-5.5 inline-5.5"
