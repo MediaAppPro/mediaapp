@@ -49,6 +49,12 @@ const NO_ORGANIZATION: ReadonlySet<string> = new Set([
 
 const UNAUTHENTICATED = "error.auth.unauthenticated";
 
+/**
+ * The server opened a session and the browser did not keep it: the next
+ * request arrived without one. Usually cookies are blocked for the site.
+ */
+export const SESSION_NOT_KEPT = "error.session.not_kept";
+
 /** The selected organization's bootstrap, or why there is none. */
 async function openOrganization(
   api: Api,
@@ -101,13 +107,38 @@ export async function loadSession(api: Api): Promise<SessionState> {
   return { status: "organizations", user, organizations };
 }
 
-/** Signs in and answers with where the person stands now. */
+/**
+ * Where the person stands after a step that opened a session on the server
+ * (signing in). The step itself has succeeded and must not be repeated, so
+ * what goes wrong from here is not the step's refusal:
+ *
+ * - the app could not load: `failed`, shown with its own way to try again;
+ * - the browser did not keep the session: said in words, since the same
+ *   form shown again with no message would look like nothing happened.
+ */
+export async function afterSessionOpened(
+  api: Api,
+): Promise<SessionState | "failed"> {
+  let state: SessionState;
+  try {
+    state = await loadSession(api);
+  } catch {
+    return "failed";
+  }
+  if (state.status === "signed-out") throw new ApiError(0, SESSION_NOT_KEPT);
+  return state;
+}
+
+/**
+ * Signs in and answers with where the person stands now. It rejects only
+ * with the server's refusal of the sign-in itself.
+ */
 export async function signIn(
   api: Api,
   credentials: Credentials,
-): Promise<SessionState> {
+): Promise<SessionState | "failed"> {
   await api(sessionRoutes.signIn, { body: credentials });
-  return loadSession(api);
+  return afterSessionOpened(api);
 }
 
 /**

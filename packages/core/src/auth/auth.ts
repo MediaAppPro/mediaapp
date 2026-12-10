@@ -36,6 +36,10 @@ export const RATE_LIMITS = {
     "/change-email": { window: 60, max: 5 },
     "/request-password-reset": { window: 300, max: 3 },
     "/send-verification-email": { window: 300, max: 3 },
+    // Not counted. The web app reads the session on every page load, so
+    // people behind one address would use up a shared limit between them,
+    // and the app's other routes read the session without one.
+    "/get-session": false,
   },
 } as const;
 

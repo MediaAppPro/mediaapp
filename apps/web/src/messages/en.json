@@ -44,6 +44,7 @@
   "app.error.organization.not_member": "You are no longer a member of this organization.",
   "app.error.request.origin_untrusted": "The server does not accept requests from this address. Open MediaApp at its own address.",
   "app.error.service.unavailable": "The service is not available right now. Try again in a moment.",
+  "app.error.session.not_kept": "You were signed in, but this browser did not keep the session. Allow cookies for this site, then sign in again.",
   "app.issue.missing": "This field is required.",
   "app.issue.email": "Enter a valid email address.",
   "app.issue.invalid": "This value is not valid.",

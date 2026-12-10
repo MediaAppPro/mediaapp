@@ -20,7 +20,12 @@ import {
   UNREACHABLE,
   createApi,
 } from "./api.ts";
-import { Session, open } from "./app.tsx";
+import {
+  type RestorablePage,
+  Session,
+  open,
+  reloadWhenRestored,
+} from "./app.tsx";
 import {
   EXPLAINED_ERRORS,
   GENERAL_ERROR,
@@ -33,6 +38,7 @@ import { suggestSlug } from "./pages/setup.tsx";
 import { createI18n } from "./i18n.ts";
 import {
   type Organization,
+  SESSION_NOT_KEPT,
   type SessionState,
   chooseOrganization,
   loadSession,
@@ -356,8 +362,53 @@ describe("where a person stands", () => {
       email: user.email,
       password: "correct horse",
     });
-    expect(state.status).toBe("ready");
+    expect(state).toMatchObject({ status: "ready" });
     expect(calls[0]?.route).toBe(SIGN_IN);
+  });
+
+  it("does not blame the sign-in for what fails after it", async () => {
+    // The password was right and the session exists. Shown as a refusal,
+    // each new try would open another session and count against the limit.
+    const { api, calls } = server({
+      [SIGN_IN]: [200, { user, redirect: false }],
+      [GET_SESSION]: [200, { user }],
+      [GET_BOOTSTRAP]: [503, refused("error.service.unavailable")],
+    });
+    const state = await signIn(api, {
+      email: user.email,
+      password: "correct horse",
+    });
+    expect(state).toBe("failed");
+    expect(calls.filter((call) => call.route === SIGN_IN)).toHaveLength(1);
+  });
+
+  it("says so when the browser does not keep the session", async () => {
+    const { api } = server({
+      [SIGN_IN]: [200, { user, redirect: false }],
+      [GET_SESSION]: [200, null],
+      [GET_BOOTSTRAP]: [401, refused("error.auth.unauthenticated")],
+      [SETUP]: [200, { open: false }],
+    });
+    await expect(
+      signIn(api, { email: user.email, password: "correct horse" }),
+    ).rejects.toMatchObject({ code: SESSION_NOT_KEPT });
+  });
+
+  it("loads a page again when the browser brings it back as it was", () => {
+    const shown: ((event: { persisted: boolean }) => void)[] = [];
+    const reload = vi.fn();
+    const page: RestorablePage = {
+      addEventListener: (_type, listener) => void shown.push(listener),
+      location: { reload },
+    };
+    reloadWhenRestored(page);
+    expect(shown).toHaveLength(1);
+    // An ordinary load.
+    shown[0]?.({ persisted: false });
+    expect(reload).not.toHaveBeenCalled();
+    // Back, after signing out: the page as it was left.
+    shown[0]?.({ persisted: true });
+    expect(reload).toHaveBeenCalledTimes(1);
   });
 
   it("keeps the server's answer when sign-in is refused", async () => {

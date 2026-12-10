@@ -48,6 +48,7 @@
   "app.error.organization.not_member": "لم تعد عضوًا في هذه المؤسسة.",
   "app.error.request.origin_untrusted": "الخادم لا يقبل الطلبات من هذا العنوان. افتح MediaApp من عنوانه الخاص.",
   "app.error.service.unavailable": "الخدمة غير متاحة الآن. حاول مرة أخرى بعد قليل.",
+  "app.error.session.not_kept": "تم تسجيل دخولك، لكن هذا المتصفح لم يحتفظ بالجلسة. اسمح بملفات تعريف الارتباط لهذا الموقع، ثم سجّل الدخول مرة أخرى.",
   "app.issue.missing": "هذا الحقل مطلوب.",
   "app.issue.email": "أدخل بريدًا إلكترونيًا صحيحًا.",
   "app.issue.invalid": "هذه القيمة غير صحيحة.",

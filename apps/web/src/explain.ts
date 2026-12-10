@@ -20,6 +20,7 @@ export const EXPLAINED_ERRORS: readonly string[] = [
   "error.organization.not_member",
   "error.request.origin_untrusted",
   "error.service.unavailable",
+  "error.session.not_kept",
   "error.setup.completed",
   "error.setup.token_invalid",
 ];

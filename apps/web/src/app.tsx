@@ -93,7 +93,31 @@ export interface Opened {
 
 /** A fresh page load of the app's first page. */
 function leaveToStart() {
+  // A browser may keep the page it leaves and show it again on Back. What
+  // it keeps of this one is blank.
+  document.body.hidden = true;
   window.location.assign("/");
+}
+
+/** The part of `window` that `reloadWhenRestored` uses. */
+export interface RestorablePage {
+  addEventListener(
+    type: "pageshow",
+    listener: (event: { persisted: boolean }) => void,
+  ): void;
+  location: { reload(): void };
+}
+
+/**
+ * Loads the page again when the browser brings it back as it was left
+ * (Back or Forward), which it does without asking the server anything. The
+ * session may have ended since: after signing out, Back would otherwise
+ * show the last person's screen.
+ */
+export function reloadWhenRestored(page: RestorablePage = window): void {
+  page.addEventListener("pageshow", (event) => {
+    if (event.persisted) page.location.reload();
+  });
 }
 
 /**
@@ -140,8 +164,12 @@ export function Session(props: SessionOptions & { initial: Opened }) {
   const { api } = props;
   const [{ state, router }, setOpened] = useState(props.initial);
 
-  const settle = async (next: Promise<SessionState>) => {
-    setOpened(await open(props, await next));
+  // A step that is refused rejects, and its page says why. Once the step
+  // has gone through, what fails is the app's own loading: that is the
+  // load-failed page, not a reason to send the step again.
+  const settle = async (next: Promise<SessionState | "failed">) => {
+    const state = await next;
+    setOpened(await open(props, state).catch(() => open(props, "failed")));
   };
   const leave = async () => {
     await signOut(api);
