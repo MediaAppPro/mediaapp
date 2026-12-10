@@ -17,6 +17,7 @@ import {
   DialogFooter,
   DirectionProvider,
   DropdownMenuShortcut,
+  EmptyState,
   Entrance,
   Field,
   FieldDescription,
@@ -290,6 +291,23 @@ describe("shared components", () => {
     const bare = await render("en", <PageHeader title="Home" />);
     expect(bare).not.toContain("<p");
     expect(bare).not.toContain("page-header-actions");
+  });
+
+  it("says a page has nothing yet, with what to do about it", async () => {
+    const html = await render(
+      "ar",
+      <EmptyState title="لا توجد مجموعات بعد" description="المجموعة تضمّ الأصول">
+        <Button>مجموعة جديدة</Button>
+      </EmptyState>,
+    );
+    expect(html).toMatch(/^<div data-slot="empty-state"/);
+    // Under the page's own title.
+    expect(html).toMatch(/<h2[^>]*>لا توجد مجموعات بعد<\/h2>/);
+    expect(html).toContain("المجموعة تضمّ الأصول");
+    expect(html).toMatch(/data-slot="empty-state-actions"[^>]*><button/);
+    const bare = await render("en", <EmptyState title="Nothing yet" />);
+    expect(bare).not.toContain("<p");
+    expect(bare).not.toContain("empty-state-actions");
   });
 
   it("ties a field's label, description and error to its control", async () => {

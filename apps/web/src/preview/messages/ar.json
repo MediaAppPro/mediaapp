@@ -133,5 +133,9 @@
   "preview.switch.title": "مفتاح التبديل",
   "preview.switch.on": "الملاحظات",
   "preview.switch.off": "الأرشيف",
-  "preview.switch.disabled": "الطلبات (غير متاحة)"
+  "preview.switch.disabled": "الطلبات (غير متاحة)",
+  "preview.empty.title": "حالة فارغة",
+  "preview.empty.heading": "لا توجد مجموعات بعد",
+  "preview.empty.description": "المجموعة تضمّ أصول إنتاج واحد.",
+  "preview.empty.action": "مجموعة جديدة"
 }

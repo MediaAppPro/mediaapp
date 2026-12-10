@@ -29,6 +29,7 @@ import {
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
+  EmptyState,
   Field,
   FieldDescription,
   FieldError,
@@ -499,6 +500,20 @@ function Switches({ index }: { index: number }) {
   );
 }
 
+function Empty({ index }: { index: number }) {
+  const { t } = useTranslation();
+  return (
+    <Section index={index} title={t("preview.empty.title")}>
+      <EmptyState
+        title={t("preview.empty.heading")}
+        description={t("preview.empty.description")}
+      >
+        <Button>{t("preview.empty.action")}</Button>
+      </EmptyState>
+    </Section>
+  );
+}
+
 function Members({ index }: { index: number }) {
   const { t } = useTranslation();
   const locale = useLocale();
@@ -560,6 +575,7 @@ export function Components() {
     Fields,
     Switches,
     Members,
+    Empty,
   ];
   return (
     <div className="flex max-inline-4xl flex-col gap-8">

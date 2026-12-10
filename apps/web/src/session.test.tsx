@@ -1184,7 +1184,7 @@ describe("the modules page", () => {
       "/settings/modules",
       table,
     );
-    expect(html).toContain("No modules are installed.");
+    expect(html).toMatch(/<h2[^>]*>No modules are installed<\/h2>/);
     expect(html).not.toContain('role="list"');
     const arabic = await renderSession(
       ready("owner"),
@@ -1193,7 +1193,7 @@ describe("the modules page", () => {
       table,
     );
     expect(arabic).toMatch(/<h1[^>]*>الوحدات<\/h1>/);
-    expect(arabic).toContain("لا توجد وحدات مثبّتة.");
+    expect(arabic).toMatch(/<h2[^>]*>لا توجد وحدات مثبّتة<\/h2>/);
   });
 
   it("says why when the list could not be read, and offers to try again", async () => {

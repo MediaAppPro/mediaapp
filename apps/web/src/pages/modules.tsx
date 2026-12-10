@@ -7,6 +7,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  EmptyState,
   Item,
   ItemContent,
   ItemDescription,
@@ -35,6 +36,7 @@ import {
 import { SessionRefresh } from "../refresh.ts";
 import { Failure } from "./entry.tsx";
 import { SettingsNav } from "./settings-nav.tsx";
+import { Failed, Loading } from "./states.tsx";
 
 const route = getRouteApi("/settings/modules");
 
@@ -197,7 +199,7 @@ export function ModuleList(props: {
       <Header />
       {failure ? <Failure>{errorMessage(t, failure)}</Failure> : null}
       {props.modules.length === 0 ? (
-        <p className="text-sm text-muted-foreground">{t("app.modules.none")}</p>
+        <EmptyState title={t("app.modules.none")} />
       ) : (
         <ItemGroup role="list" aria-busy={busy !== null}>
           {props.modules.map((module) => (
@@ -278,30 +280,20 @@ export function ModulesPage() {
 
 /** Shown while the list takes long to arrive. */
 export function ModulesLoading() {
-  const { t } = useTranslation();
   return (
     <>
       <Header />
-      <p role="status" className="text-sm text-muted-foreground">
-        {t("app.loading")}
-      </p>
+      <Loading />
     </>
   );
 }
 
 /** Shown when the list could not be read. */
 export function ModulesFailed({ error }: ErrorComponentProps) {
-  const { t } = useTranslation();
-  const router = useRouter();
   return (
     <>
       <Header />
-      <Failure>{errorMessage(t, error)}</Failure>
-      <div>
-        <Button variant="secondary" onClick={() => void router.invalidate()}>
-          {t("app.retry")}
-        </Button>
-      </div>
+      <Failed error={error} />
     </>
   );
 }

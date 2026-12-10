@@ -133,5 +133,9 @@
   "preview.switch.title": "Switch",
   "preview.switch.on": "Notes",
   "preview.switch.off": "Archive",
-  "preview.switch.disabled": "Orders (not available)"
+  "preview.switch.disabled": "Orders (not available)",
+  "preview.empty.title": "Empty state",
+  "preview.empty.heading": "No collections yet",
+  "preview.empty.description": "A collection groups the assets of one production.",
+  "preview.empty.action": "New collection"
 }

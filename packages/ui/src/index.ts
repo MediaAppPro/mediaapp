@@ -51,6 +51,7 @@ export {
   FieldGroup,
   FieldLabel,
 } from "./components/field.tsx";
+export { EmptyState } from "./components/empty-state.tsx";
 export { IconChip } from "./components/icon-chip.tsx";
 export { Input } from "./components/input.tsx";
 export { Logo } from "./components/logo.tsx";
