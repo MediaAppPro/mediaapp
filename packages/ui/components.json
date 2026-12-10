@@ -1,0 +1,21 @@
+{
+  "$schema": "https://ui.shadcn.com/schema.json",
+  "style": "base-nova",
+  "rsc": false,
+  "tsx": true,
+  "rtl": true,
+  "tailwind": {
+    "config": "",
+    "css": "src/styles/globals.css",
+    "baseColor": "neutral",
+    "cssVariables": true
+  },
+  "iconLibrary": "lucide",
+  "aliases": {
+    "components": "@mediaapp/ui/components",
+    "utils": "@mediaapp/ui/lib/utils",
+    "hooks": "@mediaapp/ui/hooks",
+    "lib": "@mediaapp/ui/lib",
+    "ui": "@mediaapp/ui/components"
+  }
+}

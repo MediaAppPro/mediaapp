@@ -1,5 +1,11 @@
 import type { Locale } from "@mediaapp/shared";
-import type { Messages, MessagesLoader, WebModule } from "@mediaapp/ui";
+import {
+  type Messages,
+  type MessagesLoader,
+  UI_NAMESPACE,
+  type WebModule,
+  uiMessages,
+} from "@mediaapp/ui";
 import i18next, { type BackendModule, type i18n } from "i18next";
 import { initReactI18next } from "react-i18next";
 
@@ -13,9 +19,10 @@ const appMessages: Record<Locale, MessagesLoader> = {
 export const APP_NAMESPACE = "app";
 
 /**
- * Creates the translator. Each module's messages are a namespace named after
- * its id, loaded only for enabled modules (`loadModuleMessages`) and only in
- * the languages actually shown. Keys are flat (`projects.nav.tasks`).
+ * Creates the translator. The app's messages and the shared components'
+ * (`ui`) are loaded at once. Each module's messages are a namespace named
+ * after its id, loaded only for enabled modules (`loadModuleMessages`) and
+ * only in the languages actually shown. Keys are flat (`projects.nav.tasks`).
  * Plural forms follow `Intl.PluralRules`: Arabic keys take the suffixes
  * `_zero`, `_one`, `_two`, `_few`, `_many` and `_other`.
  */
@@ -23,17 +30,16 @@ export async function createI18n(
   locale: Locale,
   modules: readonly WebModule[],
 ): Promise<i18n> {
-  const loaders = new Map(
-    modules.map((module) => [module.id, module.messages]),
-  );
+  const loaders = new Map<string, WebModule["messages"]>([
+    ...modules.map((module) => [module.id, module.messages] as const),
+    [APP_NAMESPACE, appMessages],
+    [UI_NAMESPACE, uiMessages],
+  ]);
   const backend: BackendModule = {
     type: "backend",
     init: () => undefined,
     read(language, namespace, callback) {
-      const loader =
-        namespace === APP_NAMESPACE
-          ? appMessages[language as Locale]
-          : loaders.get(namespace)?.[language as Locale];
+      const loader = loaders.get(namespace)?.[language as Locale];
       if (!loader) {
         callback(
           new Error(`no messages for ${namespace} in ${language}`),
@@ -45,7 +51,7 @@ export async function createI18n(
         (loaded) => {
           const messages: Messages =
             "default" in loaded ? (loaded.default as Messages) : loaded;
-          const prefix = namespace === APP_NAMESPACE ? "app." : `${namespace}.`;
+          const prefix = `${namespace}.`;
           const stray = Object.keys(messages).find(
             (key) => !key.startsWith(prefix),
           );
@@ -69,7 +75,7 @@ export async function createI18n(
     .init({
       lng: locale,
       fallbackLng: false,
-      ns: [APP_NAMESPACE],
+      ns: [APP_NAMESPACE, UI_NAMESPACE],
       defaultNS: APP_NAMESPACE,
       keySeparator: false,
       nsSeparator: false,

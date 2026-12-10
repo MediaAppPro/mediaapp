@@ -1,7 +1,2 @@
-/*
- * Tailwind's theme variables and utilities, without its base styles. The
- * visual layer comes later, in packages/ui.
- */
-@layer theme, utilities;
-@import "tailwindcss/theme.css" layer(theme);
-@import "tailwindcss/utilities.css" layer(utilities);
+/* Tailwind and the theme come from packages/ui. */
+@import "@mediaapp/ui/globals.css";
