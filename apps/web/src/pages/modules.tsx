@@ -227,7 +227,8 @@ export function ModulesPage() {
       onSwitch={async (moduleId, enabled) => {
         await setModuleEnabled(api, moduleId, enabled);
         // The navigation and the routes come from the session: read it
-        // again, so they match without a page reload.
+        // again, so they match without a page reload. From here the change
+        // has gone through, and nothing below reports it as refused.
         await (refresh ? refresh() : router.invalidate());
       }}
       onDecide={async (moduleId, action) => {

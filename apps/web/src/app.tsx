@@ -24,8 +24,8 @@ import {
   afterRefusal,
   chooseOrganization,
   loadInvitation,
-  loadSession,
   refusalToShow,
+  rereadSession,
   setUp,
   signIn,
   signInToAccept,
@@ -267,7 +267,7 @@ export function Session(props: SessionOptions & { initial: Opened }) {
     );
   } else {
     page = router ? (
-      <SessionRefresh.Provider value={() => settle(loadSession(api))}>
+      <SessionRefresh.Provider value={() => settle(rereadSession(api))}>
         <RouterProvider router={router} />
       </SessionRefresh.Provider>
     ) : null;

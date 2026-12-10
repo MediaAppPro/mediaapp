@@ -58,6 +58,7 @@ import {
   loadInvitation,
   refusalToShow,
   loadSession,
+  rereadSession,
   setUp,
   setupRequest,
   signIn,
@@ -444,6 +445,23 @@ describe("where a person stands", () => {
     });
     expect(state).toMatchObject({ status: "ready" });
     expect(calls[0]?.route).toBe(SIGN_IN);
+  });
+
+  it("reads the session again for an open app, and never as a refusal", async () => {
+    // After a module was turned off: the change stays, whatever this says.
+    const fine = server({
+      [GET_SESSION]: [200, { user }],
+      [GET_BOOTSTRAP]: [200, { ...bootstrap, modules: [] }],
+    });
+    expect(await rereadSession(fine.api)).toMatchObject({
+      status: "ready",
+      bootstrap: { modules: [] },
+    });
+    const down = server({
+      [GET_SESSION]: [200, { user }],
+      [GET_BOOTSTRAP]: [503, refused("error.service.unavailable")],
+    });
+    expect(await rereadSession(down.api)).toBe("failed");
   });
 
   it("does not blame the sign-in for what fails after it", async () => {
