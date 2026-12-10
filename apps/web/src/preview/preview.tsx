@@ -1,293 +1,232 @@
 import {
   Button,
-  Calendar,
-  DatePicker,
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-  DropdownMenu,
-  DropdownMenuCheckboxItem,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuSeparator,
-  DropdownMenuShortcut,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
-  DropdownMenuTrigger,
-  Table,
-  TableBody,
-  TableCaption,
-  TableCell,
-  TableFooter,
-  TableHead,
-  TableHeader,
-  TableRow,
-  formatDay,
+  Entrance,
+  SlidingIndicator,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+  enterStyle,
   useLocale,
 } from "@mediaapp/ui";
 import {
-  ArrowRightIcon,
-  EllipsisIcon,
-  LogOutIcon,
+  ActivityIcon,
+  ArchiveIcon,
+  BellIcon,
+  BugIcon,
+  CircleCheckIcon,
+  DownloadIcon,
+  LayoutGridIcon,
+  MessageSquareIcon,
   PlusIcon,
+  SearchIcon,
   SettingsIcon,
-  UserIcon,
+  WorkflowIcon,
 } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Board } from "./board.tsx";
+import { Components } from "./components.tsx";
 
-const members = [
-  { name: "sara", role: "owner", joined: new Date(2026, 0, 5), tasks: 12 },
-  { name: "omar", role: "admin", joined: new Date(2026, 5, 21), tasks: 7 },
-  { name: "lina", role: "member", joined: new Date(2026, 10, 30), tasks: 1250 },
+const destinations = [
+  { key: "monitoring", icon: ActivityIcon },
+  { key: "projects", icon: LayoutGridIcon },
+  { key: "review", icon: CircleCheckIcon },
+  { key: "archive", icon: ArchiveIcon },
+  { key: "workflows", icon: WorkflowIcon },
+  { key: "settings", icon: SettingsIcon },
 ] as const;
 
-function Section(props: { title: string; children: ReactNode }) {
-  return (
-    <section className="flex flex-col gap-3">
-      <h2 className="text-base font-medium">{props.title}</h2>
-      {props.children}
-    </section>
-  );
+/** The same page with one search parameter changed. */
+function hrefWith(name: string, value: string | null): string {
+  const search = new URLSearchParams(location.search);
+  if (value === null) search.delete(name);
+  else search.set(name, value);
+  const query = search.toString();
+  return query ? `?${query}` : location.pathname;
 }
 
-function Buttons() {
+/**
+ * The icon rail. The real one, with the app's navigation, comes with the app
+ * shell; this one shows the shared sliding indicator running vertically.
+ */
+function Rail() {
   const { t } = useTranslation();
+  const [current, setCurrent] = useState<string>("monitoring");
   return (
-    <Section title={t("preview.button.title")}>
-      <div className="flex flex-wrap items-center gap-2">
-        <Button>{t("preview.button.save")}</Button>
-        <Button variant="outline">{t("preview.button.cancel")}</Button>
-        <Button variant="secondary">{t("preview.button.secondary")}</Button>
-        <Button variant="ghost">{t("preview.button.ghost")}</Button>
-        <Button variant="destructive">{t("preview.button.remove")}</Button>
-        <Button variant="link">{t("preview.button.link")}</Button>
-      </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <Button>
-          <PlusIcon data-icon="inline-start" />
-          {t("preview.button.add")}
-        </Button>
-        <Button variant="outline">
-          {t("preview.button.next")}
-          <ArrowRightIcon data-icon="inline-end" className="rtl:rotate-180" />
-        </Button>
-        <Button disabled>{t("preview.button.disabled")}</Button>
-        <Button
-          variant="outline"
-          size="icon"
-          aria-label={t("preview.button.more")}
+    <aside className="sticky inset-bs-3 flex block-[calc(100dvb-1.5rem)] inline-18 shrink-0 enter-rise flex-col items-center justify-between gap-4 self-start py-2">
+      <div className="flex flex-col items-center gap-4">
+        <span
+          aria-hidden="true"
+          className="flex block-12 inline-12 items-center justify-center rounded-xl bg-primary text-base font-semibold text-primary-foreground"
         >
-          <EllipsisIcon />
+          M
+        </span>
+        <Button
+          variant="secondary"
+          size="icon"
+          aria-label={t("preview.shell.search")}
+        >
+          <SearchIcon />
         </Button>
-        <Button size="sm">{t("preview.button.save")}</Button>
-        <Button size="lg">{t("preview.button.save")}</Button>
       </div>
-    </Section>
-  );
-}
-
-function Menu() {
-  const { t } = useTranslation();
-  const [notifications, setNotifications] = useState(true);
-  const [theme, setTheme] = useState("light");
-  return (
-    <Section title={t("preview.menu.title")}>
-      <div>
-        <DropdownMenu>
-          <DropdownMenuTrigger render={<Button variant="outline" />}>
-            <UserIcon data-icon="inline-start" />
-            {t("preview.menu.open")}
-          </DropdownMenuTrigger>
-          <DropdownMenuContent className="min-inline-56">
-            <DropdownMenuGroup>
-              <DropdownMenuLabel>{t("preview.menu.label")}</DropdownMenuLabel>
-              <DropdownMenuItem>
-                <UserIcon />
-                {t("preview.menu.profile")}
-                <DropdownMenuShortcut>⇧⌘P</DropdownMenuShortcut>
-              </DropdownMenuItem>
-              <DropdownMenuItem>
-                <SettingsIcon />
-                {t("preview.menu.settings")}
-                <DropdownMenuShortcut>⌘,</DropdownMenuShortcut>
-              </DropdownMenuItem>
-            </DropdownMenuGroup>
-            <DropdownMenuSeparator />
-            <DropdownMenuCheckboxItem
-              checked={notifications}
-              onCheckedChange={setNotifications}
-            >
-              {t("preview.menu.notifications")}
-            </DropdownMenuCheckboxItem>
-            <DropdownMenuSub>
-              <DropdownMenuSubTrigger>
-                {t("preview.menu.theme")}
-              </DropdownMenuSubTrigger>
-              <DropdownMenuSubContent>
-                <DropdownMenuRadioGroup value={theme} onValueChange={setTheme}>
-                  <DropdownMenuRadioItem value="light">
-                    {t("preview.menu.theme.light")}
-                  </DropdownMenuRadioItem>
-                  <DropdownMenuRadioItem value="dark">
-                    {t("preview.menu.theme.dark")}
-                  </DropdownMenuRadioItem>
-                </DropdownMenuRadioGroup>
-              </DropdownMenuSubContent>
-            </DropdownMenuSub>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem variant="destructive">
-              <LogOutIcon className="rtl:rotate-180" />
-              {t("preview.menu.sign_out")}
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </div>
-    </Section>
-  );
-}
-
-function RemoveDialog() {
-  const { t } = useTranslation();
-  return (
-    <Section title={t("preview.dialog.title")}>
-      <div>
-        <Dialog>
-          <DialogTrigger render={<Button variant="outline" />}>
-            {t("preview.dialog.open")}
-          </DialogTrigger>
-          <DialogContent>
-            <DialogHeader>
-              <DialogTitle>{t("preview.dialog.heading")}</DialogTitle>
-              <DialogDescription>{t("preview.dialog.body")}</DialogDescription>
-            </DialogHeader>
-            <DialogFooter>
-              <DialogClose render={<Button variant="outline" />}>
-                {t("preview.button.cancel")}
-              </DialogClose>
-              <DialogClose render={<Button variant="destructive" />}>
-                {t("preview.button.remove")}
-              </DialogClose>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
-      </div>
-    </Section>
-  );
-}
-
-function Dates() {
-  const { t } = useTranslation();
-  const locale = useLocale();
-  const [day, setDay] = useState<Date | undefined>(new Date(2026, 11, 10));
-  return (
-    <Section title={t("preview.date.title")}>
-      <div className="flex flex-wrap items-start gap-6">
-        <div className="flex flex-col gap-2">
-          <DatePicker
-            value={day}
-            onValueChange={setDay}
-            placeholder={t("preview.date.placeholder")}
-          />
-          <p className="text-sm text-muted-foreground">
-            {day
-              ? t("preview.date.chosen", { day: formatDay(locale, day) })
-              : t("preview.date.none")}
-          </p>
-        </div>
-        <Calendar
-          mode="single"
-          selected={day}
-          onSelect={setDay}
-          defaultMonth={new Date(2026, 11, 1)}
-          className="rounded-lg border"
-        />
-      </div>
-    </Section>
-  );
-}
-
-function Members() {
-  const { t } = useTranslation();
-  const locale = useLocale();
-  const count = new Intl.NumberFormat(locale);
-  return (
-    <Section title={t("preview.table.title")}>
-      <Table>
-        <TableCaption>{t("preview.table.caption")}</TableCaption>
-        <TableHeader>
-          <TableRow>
-            <TableHead>{t("preview.table.name")}</TableHead>
-            <TableHead>{t("preview.table.role")}</TableHead>
-            <TableHead>{t("preview.table.joined")}</TableHead>
-            <TableHead className="text-end">
-              {t("preview.table.tasks")}
-            </TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {members.map((member) => (
-            <TableRow key={member.name}>
-              <TableCell className="font-medium">
-                {t(`preview.person.${member.name}`)}
-              </TableCell>
-              <TableCell>{t(`preview.role.${member.role}`)}</TableCell>
-              <TableCell>{formatDay(locale, member.joined)}</TableCell>
-              <TableCell className="text-end tabular-nums">
-                {count.format(member.tasks)}
-              </TableCell>
-            </TableRow>
+      <nav aria-label={t("preview.shell.organization")}>
+        <ul className="relative isolate flex flex-col gap-1 rounded-full bg-card p-1.5 inset-shadow-rim">
+          {destinations.map((destination) => (
+            <li key={destination.key}>
+              <a
+                href={`#${destination.key}`}
+                aria-current={current === destination.key ? "page" : undefined}
+                aria-label={t(`preview.nav.${destination.key}`)}
+                title={t(`preview.nav.${destination.key}`)}
+                onClick={() => setCurrent(destination.key)}
+                className="flex block-12 inline-12 items-center justify-center rounded-full text-muted-foreground transition-[color,scale] duration-base ease-out hover:text-foreground active:scale-92 aria-[current=page]:text-primary-foreground"
+              >
+                <destination.icon
+                  aria-hidden="true"
+                  className="block-5.5 inline-5.5"
+                />
+              </a>
+            </li>
           ))}
-        </TableBody>
-        <TableFooter>
-          <TableRow>
-            <TableCell colSpan={3}>{t("preview.table.total")}</TableCell>
-            <TableCell className="text-end tabular-nums">
-              {count.format(
-                members.reduce((sum, member) => sum + member.tasks, 0),
-              )}
-            </TableCell>
-          </TableRow>
-        </TableFooter>
-      </Table>
-    </Section>
+          <SlidingIndicator className="rounded-full bg-primary" />
+        </ul>
+      </nav>
+      <div className="flex flex-col items-center gap-2">
+        <Button
+          variant="secondary"
+          size="icon"
+          aria-label={t("preview.shell.bug")}
+        >
+          <BugIcon />
+        </Button>
+        <Button
+          variant="secondary"
+          size="icon"
+          aria-label={t("preview.shell.feedback")}
+        >
+          <MessageSquareIcon />
+        </Button>
+        <Button
+          size="icon"
+          aria-label={t("preview.shell.account")}
+          className="bg-accent text-accent-foreground"
+        >
+          {t("preview.shell.initial")}
+        </Button>
+      </div>
+    </aside>
   );
 }
 
-/** Every shared component on one page. */
+/** Links that reload the page in another language or colour scheme. */
+function Switches() {
+  const { t } = useTranslation();
+  const link = (name: string, value: string | null, label: string) => (
+    <Button
+      key={label}
+      variant="ghost"
+      nativeButton={false}
+      render={<a href={hrefWith(name, value)} />}
+    >
+      {label}
+    </Button>
+  );
+  return (
+    <footer className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm text-muted-foreground">
+      <nav
+        aria-label={t("preview.shell.language")}
+        className="flex flex-wrap items-center gap-1"
+      >
+        <span>{t("preview.shell.language")}</span>
+        <span lang="en">{link("lng", "en", "English")}</span>
+        <span lang="ar">{link("lng", "ar", "العربية")}</span>
+      </nav>
+      <nav
+        aria-label={t("preview.shell.theme")}
+        className="flex flex-wrap items-center gap-1"
+      >
+        <span>{t("preview.shell.theme")}</span>
+        {link("theme", null, t("preview.shell.theme.system"))}
+        {link("theme", "light", t("preview.shell.theme.light"))}
+        {link("theme", "dark", t("preview.shell.theme.dark"))}
+      </nav>
+    </footer>
+  );
+}
+
+/**
+ * The preview: the approved board under "Overview", every shared component
+ * under "Components".
+ */
 export function Preview() {
   const { t } = useTranslation();
+  const locale = useLocale();
+  const asked = new URLSearchParams(location.search).get("view");
+  const [view, setView] = useState(
+    asked === "components" ? "components" : "overview",
+  );
+  const day = new Intl.DateTimeFormat(locale, {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+  }).format(new Date(2026, 11, 5));
   return (
-    <main className="mx-auto flex max-inline-3xl flex-col gap-8 p-6">
-      <header className="flex flex-col gap-2">
-        <div className="flex items-center justify-between gap-4">
-          <h1 className="text-2xl font-medium">{t("preview.title")}</h1>
-          <nav className="flex gap-3 text-sm underline underline-offset-4">
-            <a href="?lng=en" lang="en">
-              English
-            </a>
-            <a href="?lng=ar" lang="ar">
-              العربية
-            </a>
-          </nav>
-        </div>
-        <p className="text-sm text-muted-foreground">{t("preview.intro")}</p>
-      </header>
-      <Buttons />
-      <Menu />
-      <RemoveDialog />
-      <Dates />
-      <Members />
-    </main>
+    <Entrance className="flex min-block-screen gap-3 p-3">
+      <Rail />
+      <Tabs
+        value={view}
+        onValueChange={(value) => setView(value as string)}
+        render={<main />}
+        className="min-inline-0 flex-1 gap-4 rounded-3xl bg-card px-6 pbs-5 pbe-6 inset-shadow-rim"
+      >
+        <header
+          className="flex enter-rise flex-wrap items-center justify-between gap-3"
+          style={enterStyle(0)}
+        >
+          <div className="flex flex-col gap-0.5">
+            <h1 className="type-title">{t("preview.shell.title")}</h1>
+            <span className="text-sm text-muted-foreground">
+              {t("preview.shell.subtitle", {
+                organization: t("preview.shell.organization"),
+                day,
+              })}
+            </span>
+          </div>
+          <TabsList aria-label={t("preview.shell.views")}>
+            <TabsTrigger value="overview">
+              {t("preview.view.overview")}
+            </TabsTrigger>
+            <TabsTrigger value="components">
+              {t("preview.view.components")}
+            </TabsTrigger>
+          </TabsList>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="secondary" className="text-accent">
+              <DownloadIcon />
+              {t("preview.shell.update")}
+            </Button>
+            <Button>
+              <PlusIcon />
+              {t("preview.shell.assign")}
+            </Button>
+            <Button
+              variant="secondary"
+              size="icon"
+              aria-label={t("preview.shell.notifications")}
+            >
+              <BellIcon />
+            </Button>
+          </div>
+        </header>
+        <TabsContent value="overview" className="flex flex-col gap-4">
+          <Board />
+        </TabsContent>
+        <TabsContent value="components">
+          <Components />
+        </TabsContent>
+        <Switches />
+      </Tabs>
+    </Entrance>
   );
 }

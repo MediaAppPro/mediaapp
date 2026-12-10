@@ -30,11 +30,11 @@ function DatePicker({
       <PopoverTrigger
         render={
           <Button
-            variant="outline"
+            variant="secondary"
             data-slot="date-picker"
             data-empty={value === undefined}
             className={cn(
-              "min-inline-56 justify-start font-normal data-[empty=true]:text-muted-foreground",
+              "min-inline-56 justify-start data-[empty=true]:text-muted-foreground",
               className,
             )}
             {...props}

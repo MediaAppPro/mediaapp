@@ -1,25 +1,106 @@
 /*
- * The theme: Tailwind, the shadcn/ui variables and their light and dark
- * values. The web app imports this file; components.json points the shadcn
- * CLI at it.
+ * The theme: Tailwind, the shadcn/ui variables and the tokens of the visual
+ * direction (ui-direction-f.md, next to this package's package.json). The web
+ * app imports this file; components.json points the shadcn CLI at it.
+ *
+ * Every colour, radius, shadow, duration and easing in the product comes from
+ * here. A module page uses these utilities and defines none of its own.
  */
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "./shadcn.css";
+@import "./fonts.css";
 
 /* This package is outside the web app, so Tailwind is told to read it. */
 @source "..";
 
-@custom-variant dark (&:is(.dark *));
+/*
+ * Dark follows the system unless the page says otherwise with a `light` or
+ * `dark` class on <html> (see `color-scheme` below).
+ */
+@custom-variant dark {
+  &:where(.dark, .dark *) {
+    @slot;
+  }
+  @media (prefers-color-scheme: dark) {
+    &:where(:not(.light, .light *)) {
+      @slot;
+    }
+  }
+}
+
+/*
+ * Colours. Each token of the direction sits in the shadcn/ui variable that
+ * means the same thing; only tokens shadcn/ui has no slot for get a variable
+ * of their own.
+ *
+ *   shell       background           page behind the main sheet
+ *   sheet       card, popover        main content surface, active segment
+ *   well        well, secondary,     cards, buttons, segmented-control track
+ *               muted
+ *   tint        tint                 row hover on the sheet
+ *   block       block                timeline blocks, button and tag hover
+ *   line        border, input        hairlines between rows
+ *   text        foreground           primary text
+ *   text-muted  muted-foreground     secondary text
+ *   strong      primary              primary button, active rail item
+ *   on-strong   primary-foreground   text and icons on strong
+ *   dot-off     dot-off              empty dots in dot charts and counters
+ *   accent      accent, ring         the one thing that matters most now
+ *   on-accent   accent-foreground    text and icons on accent
+ *
+ * `accent` is the brand colour, not a hover surface: a component from the
+ * shadcn registry that hovers with `bg-accent` is changed to `bg-tint` or
+ * `bg-block` when it is added.
+ *
+ * `destructive` is not part of the direction; it keeps the registry's value.
+ */
+:root {
+  color-scheme: light dark;
+
+  --background: light-dark(#efeef1, #0a0a0b);
+  --foreground: light-dark(#1b1a1e, #f2f1f4);
+  --card: light-dark(#ffffff, #141416);
+  --card-foreground: var(--foreground);
+  --popover: var(--card);
+  --popover-foreground: var(--foreground);
+  --primary: light-dark(#1b1a1e, #f2f1f4);
+  --primary-foreground: light-dark(#ffffff, #141416);
+  --well: light-dark(#f3f2f5, #1c1c20);
+  --secondary: var(--well);
+  --secondary-foreground: var(--foreground);
+  --muted: var(--well);
+  --muted-foreground: light-dark(#5c5862, #a8a5ae);
+  --tint: light-dark(#f7f6f8, #1a1a1d);
+  --block: light-dark(#efeef2, #232327);
+  --border: light-dark(#e6e4e9, #29292e);
+  --input: var(--border);
+  --dot-off: light-dark(#dddbe1, #34343a);
+  --accent: light-dark(#00697d, #46c2d4);
+  --accent-foreground: light-dark(#ffffff, #06222a);
+  --ring: var(--accent);
+  --destructive: light-dark(
+    oklch(0.577 0.245 27.325),
+    oklch(0.704 0.191 22.216)
+  );
+
+  /* Workflow stages: a small bar or an icon's colour, never a filled block. */
+  --stage-script: light-dark(#6a4be0, #a894ff);
+  --stage-shoot: light-dark(#2f6bdb, #7faeff);
+  --stage-edit: light-dark(#0e8c7f, #5fd3c4);
+  --stage-review: light-dark(#a86f00, #f2c14e);
+  --stage-publish: light-dark(#c94a30, #ff9b85);
+}
+
+.light {
+  color-scheme: light;
+}
+
+.dark {
+  color-scheme: dark;
+}
 
 @theme inline {
-  --radius-sm: calc(var(--radius) * 0.6);
-  --radius-md: calc(var(--radius) * 0.8);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) * 1.4);
-  --radius-2xl: calc(var(--radius) * 1.8);
-  --radius-3xl: calc(var(--radius) * 2.2);
-  --radius-4xl: calc(var(--radius) * 2.6);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -38,106 +119,168 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
-  --color-chart-1: var(--chart-1);
-  --color-chart-2: var(--chart-2);
-  --color-chart-3: var(--chart-3);
-  --color-chart-4: var(--chart-4);
-  --color-chart-5: var(--chart-5);
-  --color-sidebar: var(--sidebar);
-  --color-sidebar-foreground: var(--sidebar-foreground);
-  --color-sidebar-primary: var(--sidebar-primary);
-  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
-  --color-sidebar-accent: var(--sidebar-accent);
-  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
-  --color-sidebar-border: var(--sidebar-border);
-  --color-sidebar-ring: var(--sidebar-ring);
+  --color-well: var(--well);
+  --color-tint: var(--tint);
+  --color-block: var(--block);
+  --color-dot-off: var(--dot-off);
+  --color-stage-script: var(--stage-script);
+  --color-stage-shoot: var(--stage-shoot);
+  --color-stage-edit: var(--stage-edit);
+  --color-stage-review: var(--stage-review);
+  --color-stage-publish: var(--stage-publish);
 }
 
-:root {
-  --radius: 0.625rem;
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.205 0 0);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
+@theme static {
+  /* Type: Geist for Latin, IBM Plex Sans Arabic for Arabic; 400, 500, 600. */
+  --font-sans:
+    "Geist", "IBM Plex Sans Arabic", ui-sans-serif, system-ui, sans-serif,
+    "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
+
+  /*
+   * Radius. Controls and tags are fully round (`rounded-full`).
+   */
+  --radius-sm: 0.5rem;
+  --radius-md: 0.75rem; /* 12: icon chip */
+  --radius-lg: 0.875rem; /* 14: timeline block, menu item */
+  --radius-xl: 1rem; /* 16: row, logo tile */
+  --radius-2xl: 1.25rem; /* 20: card, menu, popover */
+  --radius-3xl: 1.75rem; /* 28: sheet, dialog */
+
+  /*
+   * Surfaces are separated by the rim, a 1px inner light edge
+   * (`inset-shadow-rim`), not by drop shadows. `shadow-lift` appears only
+   * while an element is lifted on hover, and under what floats above the
+   * page. Each lift layer is transparent in the other colour scheme.
+   */
+  --inset-shadow-rim:
+    inset 1px 1px 0 0
+      light-dark(rgb(255 255 255 / 0.95), rgb(255 255 255 / 0.09)),
+    inset -1px -1px 0 0
+      light-dark(rgb(255 255 255 / 0.55), rgb(255 255 255 / 0.03));
+  --shadow-lift:
+    0 10px 28px -14px light-dark(rgb(27 26 30 / 0.28), transparent),
+    0 12px 30px -14px light-dark(transparent, rgb(0 0 0 / 0.7));
+  /* Under the sliding indicator of tabs and segmented controls. */
+  --shadow-thumb: 0 1px 3px 0 rgb(0 0 0 / 0.12);
+
+  /* Motion. */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.34, 1.3, 0.64, 1);
+  --transition-duration-fast: 150ms; /* press, scale */
+  --transition-duration-base: 200ms; /* colour, hover, lift */
+  --transition-duration-glide: 280ms; /* sliding indicator */
+  --transition-duration-enter: 500ms; /* page entrance */
+
+  /* The dot of the "now" marker. */
+  --animate-ping-slow: ping-slow 1.6s cubic-bezier(0, 0, 0.2, 1) infinite;
 }
 
-.dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
-  --sidebar: oklch(0.205 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.556 0 0);
+/*
+ * Type sizes: `text-xs` (12) for meta, `text-sm` (14) for body and controls,
+ * `text-base` (16) for a card title, and the two below. They are not
+ * `text-*` utilities, because the class merger would take those for colours.
+ */
+@utility type-title {
+  /* 26: page title */
+  font-size: 1.625rem;
+  line-height: 1.2;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+@utility type-figure {
+  /* 44: big number */
+  font-size: 2.75rem;
+  line-height: 1;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    translate: 0 12px;
+  }
+}
+
+@keyframes pop {
+  from {
+    opacity: 0;
+    scale: 0.4;
+  }
+}
+
+@keyframes draw {
+  from {
+    scale: 1 0;
+  }
+}
+
+@keyframes ping-slow {
+  75%,
+  100% {
+    opacity: 0;
+    scale: 2.4;
+  }
+}
+
+/*
+ * Page entrance. These animate only inside an <Entrance> that is still
+ * running, so they play once when a page opens and never when its data
+ * refreshes. Stagger with `enterStyle(index)`, which sets `--enter-index`;
+ * `--enter-step` and `--enter-delay` change the rhythm.
+ */
+@utility enter-rise {
+  :where([data-entering]) & {
+    animation: rise var(--transition-duration-enter) var(--ease-out) both;
+    animation-delay: calc(
+      var(--enter-delay, 0ms) + var(--enter-index, 0) * var(--enter-step, 55ms)
+    );
+  }
+}
+
+@utility enter-pop {
+  :where([data-entering]) & {
+    animation: pop 400ms var(--ease-spring) both;
+    animation-delay: calc(
+      var(--enter-delay, 300ms) + var(--enter-index, 0) *
+        var(--enter-step, 40ms)
+    );
+  }
+}
+
+@utility enter-draw {
+  transform-origin: top;
+  :where([data-entering]) & {
+    animation: draw 600ms var(--ease-out) both;
+    animation-delay: var(--enter-delay, 350ms);
+  }
 }
 
 @layer base {
   * {
-    @apply border-border outline-ring/50;
+    @apply border-border;
   }
   /* Relative, so a dialog's backdrop covers the page on iOS Safari. */
   body {
     @apply relative bg-background text-foreground;
+  }
+  /* Icons are drawn with a slightly lighter line than Lucide's own. */
+  .lucide {
+    stroke-width: 1.7;
+  }
+  /* Focus looks the same on every interactive element. */
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
   }
   /* Motion is feedback, never required: none for people who ask for less. */
   @media (prefers-reduced-motion: reduce) {
     *,
     ::before,
     ::after {
-      animation-duration: 0.01ms !important;
-      animation-iteration-count: 1 !important;
-      transition-duration: 0.01ms !important;
+      animation: none !important;
+      transition: none !important;
       scroll-behavior: auto !important;
     }
   }

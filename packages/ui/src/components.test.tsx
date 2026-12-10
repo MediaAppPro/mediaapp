@@ -1,26 +1,39 @@
 // The shared components in English and Arabic (#41). No browser is needed: React
 // renders to a string. What only a browser shows (where a menu opens, which
-// arrow key moves forward) is checked by hand on the web app's preview page.
+// arrow key moves forward, where the sliding indicator sits) is checked by
+// hand on the web app's preview page.
 import { LOCALES, type Locale } from "@mediaapp/shared";
 import i18next from "i18next";
 import type { ReactNode } from "react";
 import { renderToString } from "react-dom/server";
 import { I18nextProvider, initReactI18next } from "react-i18next";
 import {
+  Badge,
   Button,
   Calendar,
+  Card,
   DatePicker,
   Dialog,
   DialogFooter,
   DirectionProvider,
   DropdownMenuShortcut,
+  Entrance,
+  IconChip,
+  Item,
+  SegmentedControl,
+  SegmentedControlItem,
   Table,
   TableBody,
   TableCell,
   TableHead,
   TableHeader,
   TableRow,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
   UI_NAMESPACE,
+  enterStyle,
   formatDay,
   uiMessages,
 } from "./index.ts";
@@ -65,7 +78,7 @@ describe("shared components", () => {
   });
 
   it("renders a button", async () => {
-    const html = await render("en", <Button variant="outline">Save</Button>);
+    const html = await render("en", <Button variant="secondary">Save</Button>);
     expect(html).toContain("<button");
     expect(html).toContain('data-slot="button"');
     expect(html).toContain(">Save</button>");
@@ -139,6 +152,101 @@ describe("shared components", () => {
     const empty = await render("en", picker(undefined));
     expect(empty).toContain('data-empty="true"');
     expect(empty).toContain("…");
+  });
+
+  it("keeps a button a 44px target, round or pill", async () => {
+    const pill = await render("en", <Button>Save</Button>);
+    expect(pill).toContain("min-block-11");
+    expect(pill).toContain("rounded-full");
+    const round = await render(
+      "en",
+      <Button size="icon" aria-label="Search" />,
+    );
+    expect(round).toContain("block-11 inline-11");
+    expect(round).toContain("hover:scale-110");
+  });
+
+  it("renders tabs with one sliding indicator in the list", async () => {
+    const html = await render(
+      "ar",
+      <Tabs defaultValue="a">
+        <TabsList>
+          <TabsTrigger value="a">نظرة عامة</TabsTrigger>
+          <TabsTrigger value="b">التقارير</TabsTrigger>
+        </TabsList>
+        <TabsContent value="a">أ</TabsContent>
+        <TabsContent value="b">ب</TabsContent>
+      </Tabs>,
+    );
+    expect(html).toContain('role="tablist"');
+    expect(html.match(/role="tab"/g)).toHaveLength(2);
+    // The indicator finds the active tab by this state.
+    expect(html.match(/aria-selected="true"/g)).toHaveLength(1);
+    expect(html.match(/data-slot="sliding-indicator"/g)).toHaveLength(1);
+    // Decoration: hidden from screen readers, and hidden until measured.
+    expect(html).toMatch(
+      /<span[^>]*aria-hidden="true"[^>]*data-slot="sliding-indicator"/,
+    );
+  });
+
+  it("renders a segmented control as a radio group", async () => {
+    const html = await render(
+      "en",
+      <SegmentedControl aria-label="Range" defaultValue="day">
+        <SegmentedControlItem value="day">Day</SegmentedControlItem>
+        <SegmentedControlItem value="week">Week</SegmentedControlItem>
+      </SegmentedControl>,
+    );
+    expect(html).toContain('role="radiogroup"');
+    expect(html).toContain('aria-label="Range"');
+    expect(html.match(/role="radio"/g)).toHaveLength(2);
+    expect(html.match(/aria-checked="true"/g)).toHaveLength(1);
+    expect(html.match(/data-slot="sliding-indicator"/g)).toHaveLength(1);
+  });
+
+  it("marks the one highlighted card, and what sits on it follows", async () => {
+    const plain = await render("en", <Card>3</Card>);
+    expect(plain).toContain('data-slot="card"');
+    expect(plain).not.toContain("data-highlight=");
+    const highlighted = await render(
+      "en",
+      <Card highlight>
+        <IconChip />
+      </Card>,
+    );
+    expect(highlighted).toContain('data-highlight=""');
+    expect(highlighted).toContain("in-data-highlight:bg-white/22");
+  });
+
+  it("turns a list row into a link when asked", async () => {
+    const html = await render(
+      "en",
+      <Item render={<a href="/review" />}>
+        Review <Badge>Waiting</Badge>
+      </Item>,
+    );
+    expect(html).toMatch(/^<a [^>]*href="\/review"/);
+    expect(html).toContain('data-slot="item"');
+    expect(html).toContain('data-slot="badge"');
+    // The tag darkens with its row.
+    expect(html).toContain("group/item");
+    expect(html).toContain("group-hover/item:bg-block");
+  });
+
+  it("marks a page as entering, and staggers what is inside", async () => {
+    const html = await render(
+      "en",
+      <Entrance>
+        <p className="enter-rise" style={enterStyle(2)} />
+      </Entrance>,
+    );
+    expect(html).toContain('data-entering=""');
+    expect(html).toContain("--enter-index:2");
+    expect(enterStyle(1, { step: 60, delay: 200 })).toEqual({
+      "--enter-index": 1,
+      "--enter-step": "60ms",
+      "--enter-delay": "200ms",
+    });
   });
 
   it("renders a table with real table elements", async () => {

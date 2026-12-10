@@ -79,8 +79,9 @@ The API also applies core migrations when it starts.
 After adding a component, make it fit the repository: import its neighbours
 by relative path, run `bunx eslint --fix packages/ui` and `bun run format`,
 move every string it shows into `packages/ui/src/messages` in both languages,
-check it in Arabic on `/preview.html?lng=ar` (`bun run dev`), and export it
-from `packages/ui/src/index.ts`.
+restyle it to the visual direction (see Frontend rules), check it in Arabic
+and in the dark scheme on `/preview.html?lng=ar&theme=dark` (`bun run dev`),
+and export it from `packages/ui/src/index.ts`.
 
 `bun run check` is the gate: it refreshes the Nx project graph before linting,
 so it catches every module-boundary violation. Run `bun run check`, `bun test`
@@ -238,6 +239,13 @@ refreshes the graph, but it does not typecheck or check formatting.
 
 ## Frontend rules
 
+- Look and motion follow `packages/ui/ui-direction-f.md`. Its tokens are the
+  theme in `packages/ui/src/styles/globals.css`, which maps them onto the
+  shadcn/ui variables. Pages and modules use the theme's utilities and define
+  no colours, radii, shadows, durations or easings of their own.
+- `accent` is the brand colour and appears in very few places per screen. A
+  registry component that hovers with `bg-accent` is changed to `bg-tint` or
+  `bg-block`.
 - Motion is for feedback, not decoration. Respect `prefers-reduced-motion`.
 - Sound is limited to soft, short clicks and is off by default.
 - The app is cached long-term. When the server version differs from the

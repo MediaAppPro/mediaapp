@@ -1,8 +1,17 @@
 // Shared React components and the web module manifest, for the web app and
 // module web packages. The components are shadcn/ui on Base UI, added with
 // the shadcn CLI (see components.json) and then owned here.
+export { Badge, badgeVariants } from "./components/badge.tsx";
 export { Button, buttonVariants } from "./components/button.tsx";
 export { Calendar, CalendarDayButton } from "./components/calendar.tsx";
+export {
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from "./components/card.tsx";
 export { DatePicker } from "./components/date-picker.tsx";
 export {
   Dialog,
@@ -34,6 +43,15 @@ export {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "./components/dropdown-menu.tsx";
+export { Entrance } from "./components/entrance.tsx";
+export { IconChip } from "./components/icon-chip.tsx";
+export {
+  Item,
+  ItemContent,
+  ItemDescription,
+  ItemGroup,
+  ItemTitle,
+} from "./components/item.tsx";
 export {
   Popover,
   PopoverContent,
@@ -42,6 +60,11 @@ export {
   PopoverTitle,
   PopoverTrigger,
 } from "./components/popover.tsx";
+export {
+  SegmentedControl,
+  SegmentedControlItem,
+} from "./components/segmented-control.tsx";
+export { SlidingIndicator } from "./components/sliding-indicator.tsx";
 export {
   Table,
   TableBody,
@@ -52,7 +75,14 @@ export {
   TableHeader,
   TableRow,
 } from "./components/table.tsx";
+export {
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+} from "./components/tabs.tsx";
 export { formatDay, useLocale } from "./lib/locale.ts";
+export { enterStyle } from "./lib/motion.ts";
 export { UI_NAMESPACE, uiMessages } from "./messages.ts";
 export {
   WebModuleDefinitionError,
