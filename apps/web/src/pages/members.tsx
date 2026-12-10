@@ -262,12 +262,16 @@ function InvitationForm(props: {
           )}
         </form.Field>
       </FieldGroup>
-      <DialogFooter>
-        <DialogClose render={<Button type="button" variant="secondary" />}>
-          {t("app.members.cancel")}
-        </DialogClose>
-        <form.Subscribe selector={(state) => state.isSubmitting}>
-          {(submitting) => (
+      <form.Subscribe selector={(state) => state.isSubmitting}>
+        {(submitting) => (
+          <DialogFooter>
+            {/* Not while it is being sent: the answer has to be shown. */}
+            <DialogClose
+              disabled={submitting}
+              render={<Button type="button" variant="secondary" />}
+            >
+              {t("app.members.cancel")}
+            </DialogClose>
             <Button type="submit" disabled={submitting} aria-busy={submitting}>
               {t(
                 submitting
@@ -275,9 +279,9 @@ function InvitationForm(props: {
                   : "app.members.invite.send",
               )}
             </Button>
-          )}
-        </form.Subscribe>
-      </DialogFooter>
+          </DialogFooter>
+        )}
+      </form.Subscribe>
     </form>
   );
 }
@@ -411,6 +415,17 @@ export function MemberList(props: {
   // Counts the times the form was opened: each time it starts empty.
   const [inviting, setInviting] = useState({ open: false, turn: 0 });
   const [made, setMade] = useState<MadeInvitation | null>(null);
+  // While an invitation is being sent its dialog stays open: closed, the
+  // answer would have nowhere to appear, and a link is given only once.
+  const [sending, setSending] = useState(false);
+  const invite = async (input: InvitationInput) => {
+    setSending(true);
+    try {
+      return await props.onInvite(input);
+    } finally {
+      setSending(false);
+    }
+  };
   const invitable = rolesToInvite(viewer.role);
   // The button a dialog was opened from: focus returns there when it closes.
   const opener = useRef<HTMLElement | null>(null);
@@ -530,10 +545,11 @@ export function MemberList(props: {
       <Dialog
         open={inviting.open}
         onOpenChange={(open) => {
-          if (!open) setInviting(({ turn }) => ({ open: false, turn }));
+          if (open || sending) return;
+          setInviting(({ turn }) => ({ open: false, turn }));
         }}
       >
-        <DialogContent finalFocus={opener}>
+        <DialogContent finalFocus={opener} showCloseButton={!sending}>
           {made ? (
             <InvitationMade
               invitation={made}
@@ -544,7 +560,7 @@ export function MemberList(props: {
             <InvitationForm
               key={inviting.turn}
               roles={invitable}
-              onInvite={props.onInvite}
+              onInvite={invite}
               onMade={setMade}
             />
           )}
