@@ -427,6 +427,10 @@ export default defineWebModule({
   response schemas in `shared`.
 - Every string exists in English and Arabic. Layout uses logical CSS
   properties.
+- A module names itself in its messages: `<id>.name`, and optionally
+  `<id>.description`, one line on what it is for. The app shows them where
+  it lists the installed modules, also while the module is disabled. A
+  module without a name is shown by its id.
 - A module's web package shows another capability's data only by calling the
   API; it never imports another module's components.
 

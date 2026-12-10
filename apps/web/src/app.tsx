@@ -24,11 +24,13 @@ import {
   afterRefusal,
   chooseOrganization,
   loadInvitation,
+  loadSession,
   setUp,
   signIn,
   signInToAccept,
   signOut,
 } from "./session.ts";
+import { SessionRefresh } from "./refresh.ts";
 
 /**
  * Direction follows the language being shown, on the page (`lang`, `dir`)
@@ -139,6 +141,12 @@ export async function open(
       await signOut(api);
       leave();
     },
+    api,
+    loadModuleNames: () =>
+      loadModuleMessages(
+        i18n,
+        modules.map((module) => module.id),
+      ),
     ...(history ? { history } : {}),
   });
   await router.load();
@@ -220,7 +228,11 @@ export function Session(props: SessionOptions & { initial: Opened }) {
       />
     );
   } else {
-    page = router ? <RouterProvider router={router} /> : null;
+    page = router ? (
+      <SessionRefresh.Provider value={() => settle(loadSession(api))}>
+        <RouterProvider router={router} />
+      </SessionRefresh.Provider>
+    ) : null;
   }
   return <Providers i18n={props.i18n}>{page}</Providers>;
 }

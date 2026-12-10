@@ -6,10 +6,18 @@ import {
   createRootRouteWithContext,
   createRoute,
   createRouter,
+  notFound,
   useRouteContext,
 } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
+import type { Api } from "./api.ts";
+import { isAdmin, listModules } from "./module-admin.ts";
 import { type NavigationItem, navigationFor } from "./navigation.ts";
+import {
+  ModulesFailed,
+  ModulesLoading,
+  ModulesPage,
+} from "./pages/modules.tsx";
 import { Shell } from "./shell/shell.tsx";
 
 interface AppContext {
@@ -19,6 +27,13 @@ interface AppContext {
   user?: SessionUser;
   /** Ends the session and leaves the app. Absent where there is no session. */
   signOut?: () => Promise<void>;
+  /** The way to the API. Absent where there is no session. */
+  api?: Api;
+  /**
+   * Loads the messages of every installed module, on or off, for a page
+   * that names them all.
+   */
+  loadModuleNames?: () => Promise<void>;
 }
 
 function Root() {
@@ -63,7 +78,28 @@ function createRouteTree(moduleRoutes: (root: AnyRoute) => AnyRoute[]) {
     path: "/",
     component: Home,
   });
-  return root.addChildren([home, ...(moduleRoutes(root) as [])]);
+  // The organization's settings are for its owners and admins. For anyone
+  // else the address is not found, like a disabled module's.
+  const modules = createRoute({
+    getParentRoute: () => root,
+    path: "settings/modules",
+    beforeLoad: ({ context }) => {
+      if (!isAdmin(context.role)) throw notFound();
+    },
+    loader: async ({ context }) => {
+      const { api } = context;
+      if (!api) throw notFound();
+      const [states] = await Promise.all([
+        listModules(api),
+        context.loadModuleNames?.(),
+      ]);
+      return states;
+    },
+    component: ModulesPage,
+    pendingComponent: ModulesLoading,
+    errorComponent: ModulesFailed,
+  });
+  return root.addChildren([home, modules, ...(moduleRoutes(root) as [])]);
 }
 
 /**
@@ -76,9 +112,12 @@ export function createAppRouter(options: {
   bootstrap: Pick<Bootstrap, "modules" | "permissions" | "role">;
   user?: SessionUser;
   signOut?: () => Promise<void>;
+  api?: Api;
+  loadModuleNames?: () => Promise<void>;
   history?: RouterHistory;
 }) {
   const { modules, bootstrap, user, signOut, history } = options;
+  const { api, loadModuleNames } = options;
   const enabled = new Set(bootstrap.modules);
   const routeTree = createRouteTree((root) =>
     modules
@@ -99,6 +138,8 @@ export function createAppRouter(options: {
       role: bootstrap.role,
       ...(user ? { user } : {}),
       ...(signOut ? { signOut } : {}),
+      ...(api ? { api } : {}),
+      ...(loadModuleNames ? { loadModuleNames } : {}),
     },
     ...(history ? { history } : {}),
   });

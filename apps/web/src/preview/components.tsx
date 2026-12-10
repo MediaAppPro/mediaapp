@@ -43,6 +43,7 @@ import {
   ItemTitle,
   PasswordInput,
   SegmentedControl,
+  Switch,
   SegmentedControlItem,
   Table,
   TableBody,
@@ -465,6 +466,39 @@ function Fields({ index }: { index: number }) {
   );
 }
 
+function Switches({ index }: { index: number }) {
+  const { t } = useTranslation();
+  const [on, setOn] = useState(true);
+  return (
+    <Section index={index} title={t("preview.switch.title")}>
+      <div className="flex max-inline-sm flex-col gap-4">
+        <div className="flex items-center justify-between gap-4">
+          <span id="preview-switch-on" className="text-sm">
+            {t("preview.switch.on")}
+          </span>
+          <Switch
+            aria-labelledby="preview-switch-on"
+            checked={on}
+            onCheckedChange={setOn}
+          />
+        </div>
+        <div className="flex items-center justify-between gap-4">
+          <span id="preview-switch-off" className="text-sm">
+            {t("preview.switch.off")}
+          </span>
+          <Switch aria-labelledby="preview-switch-off" />
+        </div>
+        <div className="flex items-center justify-between gap-4">
+          <span id="preview-switch-disabled" className="text-sm">
+            {t("preview.switch.disabled")}
+          </span>
+          <Switch aria-labelledby="preview-switch-disabled" disabled />
+        </div>
+      </div>
+    </Section>
+  );
+}
+
 function Members({ index }: { index: number }) {
   const { t } = useTranslation();
   const locale = useLocale();
@@ -524,6 +558,7 @@ export function Components() {
     RemoveDialog,
     Dates,
     Fields,
+    Switches,
     Members,
   ];
   return (

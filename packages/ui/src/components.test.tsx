@@ -28,6 +28,7 @@ import {
   Logo,
   PageHeader,
   PasswordInput,
+  Switch,
   SegmentedControl,
   SegmentedControlItem,
   Table,
@@ -329,6 +330,27 @@ describe("shared components", () => {
       expect(button).toContain("block-11 inline-11");
       expect(button).toContain('type="button"');
     }
+  });
+
+  it("draws a switch that says its state and takes its name from outside", async () => {
+    const html = await render(
+      "en",
+      <>
+        <span id="notes-name">Notes</span>
+        <Switch aria-labelledby="notes-name" defaultChecked />
+        <Switch aria-label="Archive" disabled />
+      </>,
+    );
+    const [on = "", off = ""] =
+      html.match(/<[a-z]+[^>]*role="switch"[^>]*>/g) ?? [];
+    expect(on).toContain('aria-checked="true"');
+    expect(on).toContain('aria-labelledby="notes-name"');
+    expect(on).toContain("data-checked");
+    expect(off).toContain('aria-checked="false"');
+    expect(off).toContain('aria-label="Archive"');
+    expect(off).toContain("data-disabled");
+    // The press area is 44px high around a 24px track.
+    expect(on).toContain("after:-inset-y-2.5");
   });
 
   it("keeps a tooltip's trigger named: the tooltip is only a visual label", async () => {

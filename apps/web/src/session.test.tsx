@@ -30,6 +30,14 @@ import {
   issueMessage,
 } from "./explain.ts";
 import notes from "./fixtures/notes/index.ts";
+import {
+  type ModuleState,
+  decideHeldJobs,
+  describeModule,
+  isAdmin,
+  listModules,
+  setModuleEnabled,
+} from "./module-admin.ts";
 import { suggestSlug } from "./pages/setup.tsx";
 import { createI18n } from "./i18n.ts";
 import {
@@ -561,11 +569,12 @@ async function renderSession(
   initial: SessionState | "failed",
   locale: Locale = "en",
   path = "/",
+  table: Parameters<typeof server>[0] = {},
 ) {
   const options = {
     i18n: await createI18n(locale, [notes]),
     modules: [notes],
-    api: server({}).api,
+    api: server(table).api,
     history: createMemoryHistory({ initialEntries: [path] }),
   };
   return renderToString(
@@ -787,6 +796,148 @@ describe("the pages before the app", () => {
 
 /** Arabic-Indic and Persian digits: never shown, in any language. */
 const OTHER_DIGITS = /[٠-٩۰-۹]/;
+
+const MODULES = "GET /api/organizations/current/modules";
+const idle = { expire: 0, resume: 0, hold: 0 };
+const states: ModuleState[] = [
+  { id: "notes", enabled: true, parked: { expire: 0, resume: 0, hold: 3 } },
+  // Installed on the server only: no web package, so no messages.
+  { id: "archive", enabled: false, parked: { expire: 2, resume: 1, hold: 0 } },
+];
+const ready = (role: Bootstrap["role"]): SessionState => ({
+  status: "ready",
+  user,
+  bootstrap: { ...bootstrap, role },
+});
+
+describe("the modules page", () => {
+  it("is for owners and admins", () => {
+    expect(isAdmin("owner")).toBe(true);
+    expect(isAdmin("admin")).toBe(true);
+    expect(isAdmin("member")).toBe(false);
+  });
+
+  it("lists, switches and decides through the declared routes", async () => {
+    const { api, calls } = server({
+      [MODULES]: [200, { modules: states }],
+      [`PUT ${MODULES.slice(4)}/notes`]: [
+        200,
+        { id: "notes", enabled: false, parked: idle },
+      ],
+      [`POST ${MODULES.slice(4)}/notes/held-jobs`]: [200, { count: 3 }],
+    });
+    expect(await listModules(api)).toEqual(states);
+    expect(await setModuleEnabled(api, "notes", false)).toMatchObject({
+      enabled: false,
+    });
+    expect(calls[1]?.body).toEqual({ enabled: false });
+    // All held jobs of the module: no list of ids is sent.
+    expect(await decideHeldJobs(api, "notes", "release")).toBe(3);
+    expect(calls[2]?.body).toEqual({ action: "release" });
+  });
+
+  it("keeps the server's answer when a change is refused", async () => {
+    const { api } = server({
+      [`PUT ${MODULES.slice(4)}/notes`]: [
+        403,
+        refused("error.permission.denied"),
+      ],
+    });
+    await expect(setModuleEnabled(api, "notes", true)).rejects.toMatchObject({
+      code: "error.permission.denied",
+    });
+  });
+
+  it("names a module from its own messages, or by its id", async () => {
+    const i18n = await createI18n("ar", [notes]);
+    await i18n.loadNamespaces(["notes"]);
+    expect(describeModule(i18n.t, "notes")).toEqual({
+      name: "الملاحظات",
+      description: "ملاحظات قصيرة للفريق.",
+    });
+    expect(describeModule(i18n.t, "archive")).toEqual({ name: "archive" });
+  });
+
+  it("shows each installed module with its state and the work kept", async () => {
+    const html = await renderSession(
+      ready("admin"),
+      "en",
+      "/settings/modules",
+      {
+        [MODULES]: [200, { modules: states }],
+      },
+    );
+    expect(html).toMatch(/<h1[^>]*>Modules<\/h1>/);
+    expect(html.match(/role="listitem"/g)).toHaveLength(2);
+    // On, named by its own messages, with held jobs waiting for a decision.
+    const [on = "", off = ""] = html.split('role="listitem"').slice(1);
+    expect(on).toContain("Short notes for the team.");
+    expect(on).toMatch(/role="switch"[^>]*aria-checked="true"/);
+    expect(on).toContain("held 3");
+    expect(on).toMatch(/<button[^>]*>Run held jobs<\/button>/);
+    expect(on).toMatch(/<button[^>]*>Discard<\/button>/);
+    // The switch is named by the module's name.
+    const [, title] = /<div[^>]*id="([^"]+)"[^>]*>Notes<\/div>/.exec(on) ?? [];
+    expect(title).toBeTruthy();
+    expect(on).toContain(`aria-labelledby="${title}"`);
+    // Off, shown by its id, with what was kept; nothing to decide while off.
+    expect(off).toContain(">archive<");
+    expect(off).toMatch(/role="switch"[^>]*aria-checked="false"/);
+    expect(off).toContain("to resume 1 · to expire 2");
+    expect(off).not.toContain("Run held jobs");
+    // The rail leads here.
+    expect(html).toMatch(/href="\/settings\/modules"/);
+  });
+
+  it("says so when no module is installed, in Arabic too", async () => {
+    const table = { [MODULES]: [200, { modules: [] }] as const };
+    const html = await renderSession(
+      ready("owner"),
+      "en",
+      "/settings/modules",
+      table,
+    );
+    expect(html).toContain("No modules are installed.");
+    expect(html).not.toContain('role="list"');
+    const arabic = await renderSession(
+      ready("owner"),
+      "ar",
+      "/settings/modules",
+      table,
+    );
+    expect(arabic).toMatch(/<h1[^>]*>الوحدات<\/h1>/);
+    expect(arabic).toContain("لا توجد وحدات مثبّتة.");
+  });
+
+  it("says why when the list could not be read, and offers to try again", async () => {
+    const html = await renderSession(
+      ready("admin"),
+      "en",
+      "/settings/modules",
+      {
+        [MODULES]: [503, refused("error.service.unavailable")],
+      },
+    );
+    expect(html).toMatch(/<h1[^>]*>Modules<\/h1>/);
+    expect(html).toMatch(/role="alert"[^>]*>The service is not available/);
+    expect(html).toMatch(/<button[^>]*>Try again<\/button>/);
+  });
+
+  it("is not there for a member: no entry in the rail, and no page", async () => {
+    const html = await renderSession(
+      ready("member"),
+      "en",
+      "/settings/modules",
+      {
+        [MODULES]: [200, { modules: states }],
+      },
+    );
+    expect(html).toMatch(/<h1[^>]*>Page not found<\/h1>/);
+    expect(html).not.toContain('href="/settings/modules"');
+    const home = await renderSession(ready("member"));
+    expect(home).not.toContain("/settings/modules");
+  });
+});
 
 describe("codes become sentences", () => {
   it("has a sentence for each explained error, in both languages", async () => {

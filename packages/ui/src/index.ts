@@ -56,6 +56,7 @@ export { Input } from "./components/input.tsx";
 export { Logo } from "./components/logo.tsx";
 export { PageHeader } from "./components/page-header.tsx";
 export { PasswordInput } from "./components/password-input.tsx";
+export { Switch } from "./components/switch.tsx";
 export {
   Item,
   ItemContent,
