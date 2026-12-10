@@ -1,4 +1,6 @@
 {
+  "notes.name": "Notes",
+  "notes.description": "Short notes for the team.",
   "notes.nav.list": "Notes",
   "notes.nav.admin": "Note settings",
   "notes.page.title": "All notes",

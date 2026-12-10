@@ -1,4 +1,6 @@
 {
+  "notes.name": "الملاحظات",
+  "notes.description": "ملاحظات قصيرة للفريق.",
   "notes.nav.list": "الملاحظات",
   "notes.nav.admin": "إعدادات الملاحظات",
   "notes.page.title": "كل الملاحظات",

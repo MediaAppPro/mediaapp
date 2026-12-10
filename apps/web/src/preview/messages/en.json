@@ -129,5 +129,9 @@
   "preview.field.email": "Email",
   "preview.field.email.error": "Enter a valid email address.",
   "preview.field.password": "Password",
-  "preview.field.disabled": "Short name"
+  "preview.field.disabled": "Short name",
+  "preview.switch.title": "Switch",
+  "preview.switch.on": "Notes",
+  "preview.switch.off": "Archive",
+  "preview.switch.disabled": "Orders (not available)"
 }

@@ -129,5 +129,9 @@
   "preview.field.email": "البريد الإلكتروني",
   "preview.field.email.error": "أدخل بريدًا إلكترونيًا صحيحًا.",
   "preview.field.password": "كلمة المرور",
-  "preview.field.disabled": "الاسم المختصر"
+  "preview.field.disabled": "الاسم المختصر",
+  "preview.switch.title": "مفتاح التبديل",
+  "preview.switch.on": "الملاحظات",
+  "preview.switch.off": "الأرشيف",
+  "preview.switch.disabled": "الطلبات (غير متاحة)"
 }

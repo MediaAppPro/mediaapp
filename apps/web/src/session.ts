@@ -191,6 +191,17 @@ export async function afterSessionOpened(
 }
 
 /**
+ * Where the person stands, read again for an app that is already open,
+ * after a change that went through (a module turned on or off). The change
+ * is not undone by a failure here, so this never rejects: when the session
+ * cannot be read, what is on screen may no longer be so, and `failed` is
+ * the page that offers the fresh load that settles it.
+ */
+export function rereadSession(api: Api): Promise<SessionState | "failed"> {
+  return loadSession(api).catch((): "failed" => "failed");
+}
+
+/**
  * Signs in and answers with where the person stands now. It rejects only
  * with the server's refusal of the sign-in itself.
  */
