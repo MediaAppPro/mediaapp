@@ -88,9 +88,9 @@ export async function createI18n(
 }
 
 /**
- * Refuses to go on without the messages of a namespace. i18next reports a
- * file that did not arrive and carries on, and the page would then show
- * keys where sentences belong; the app says it could not load instead.
+ * Refuses to go on without the app's own messages. i18next reports a file
+ * that did not arrive and carries on, and every page would then show keys
+ * where sentences belong; the app says it could not load instead.
  */
 function requireMessages(instance: i18n, namespaces: readonly string[]): void {
   const missing = namespaces.find(
@@ -106,7 +106,8 @@ export async function loadModuleMessages(
   instance: i18n,
   moduleIds: readonly string[],
 ): Promise<void> {
-  if (moduleIds.length === 0) return;
-  await instance.loadNamespaces([...moduleIds]);
-  requireMessages(instance, moduleIds);
+  // A module whose messages do not arrive is shown by its keys, and the app
+  // still opens: refusing here would close the app, the modules page with
+  // it, to everyone in an organization that has the module turned on.
+  if (moduleIds.length > 0) await instance.loadNamespaces([...moduleIds]);
 }

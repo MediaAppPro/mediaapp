@@ -41,27 +41,31 @@
         font-family: system-ui, sans-serif;
         text-align: center;
       }
-      /* Not for a second: an app that starts quickly flashes nothing. */
+      /* Not at once: an app that starts quickly flashes nothing. The script
+         below marks the page after a second. */
       #boot svg {
         inline-size: 3rem;
         block-size: 3rem;
         visibility: hidden;
-        animation: boot-show 0s linear 1s forwards;
+      }
+      #boot.waited svg {
+        visibility: visible;
       }
       #boot [role="alert"] p {
         margin-block: 0 0.5rem;
         margin-inline: 0;
       }
+      /* Its own edge and fill, in the system's colours: the app's styles,
+         where they did arrive, take the browser's away from every button. */
       #boot button {
         min-block-size: 2.75rem;
         padding-inline: 1.25rem;
+        border: 1px solid ButtonBorder;
         border-radius: 9999px;
+        background: ButtonFace;
+        color: ButtonText;
         font: inherit;
-      }
-      @keyframes boot-show {
-        to {
-          visibility: visible;
-        }
+        cursor: pointer;
       }
     </style>
     <script>
@@ -71,14 +75,25 @@
       // is the app's to say. In the head, so it listens before the app's
       // code is asked for.
       (function () {
+        function showLogo() {
+          var boot = document.getElementById("boot");
+          if (boot) boot.className = "waited";
+        }
         function failed() {
           var notice = document.getElementById("boot-failed");
-          if (notice) notice.hidden = false;
+          if (notice) {
+            notice.hidden = false;
+            showLogo();
+          }
           // Sooner than the page itself: once the notice is there.
           else if (document.readyState === "loading") {
             document.addEventListener("DOMContentLoaded", failed);
           }
         }
+        // The logo, after a second. A timer and not an animation's delay:
+        // the app's styles switch animations off for people who ask for
+        // less motion, and the logo would never appear.
+        setTimeout(showLogo, 1000);
         // A file that did not load reports on its own element: listen on
         // the way down.
         window.addEventListener("error", failed, true);

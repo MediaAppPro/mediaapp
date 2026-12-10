@@ -149,16 +149,21 @@ describe("the states of the core pages", () => {
     expect(router.options.defaultPendingComponent).toBe(Loading);
   });
 
-  it("does not open with keys in place of sentences", async () => {
-    // A module's messages that did not arrive: the app cannot load, and
-    // says so, where i18next alone would show `faulty.name`.
+  it("still opens when one module's messages do not arrive", async () => {
+    // Only the app's own messages are required to open (checked by hand:
+    // they cannot be taken away here). A module without its messages is
+    // shown by its keys; the app, and the page that turns the module off,
+    // stay open to everyone.
     const offline = faulty({
       messages: () => Promise.reject(new Error("offline")),
     });
+    const on = { ...nothingOn, modules: ["faulty"] };
     const i18n = await createI18n("en", [offline]);
-    await expect(loadModuleMessages(i18n, ["faulty"])).rejects.toThrow(
-      "no messages for faulty in en",
-    );
+    await loadModuleMessages(i18n, ["faulty"]);
+    expect(i18n.t("faulty.name", { ns: "faulty" })).toBe("faulty.name");
+    const { html } = await renderAt("/", on, [offline]);
+    expect(html).toMatch(/<h1[^>]*>Home<\/h1>/);
+    expect(html).toContain('href="/settings"');
     const arrived = await createI18n("en", [faulty({})]);
     await loadModuleMessages(arrived, ["faulty"]);
     expect(arrived.t("faulty.name", { ns: "faulty" })).toBe("Faulty");
@@ -183,6 +188,13 @@ describe("the states of the core pages", () => {
     expect(boot).toMatch(/<div id="boot-failed" role="alert" hidden>/);
     expect(boot).toMatch(/<p lang="en" dir="ltr">\s*MediaApp could not load/);
     expect(boot).toMatch(/<p lang="ar" dir="rtl">\s*تعذّر تحميل MediaApp/);
+    // The logo's wait is a timer: the app's styles switch every animation
+    // off for people who ask for less motion, and it would never appear.
+    expect(page).not.toMatch(/animation\s*:|@keyframes/);
+    expect(page).toContain("setTimeout(showLogo, 1000)");
+    // The button keeps an edge and a fill of its own under the app's styles.
+    expect(page).toMatch(/#boot button \{[^}]*border: 1px solid ButtonBorder/);
+    expect(page).toMatch(/#boot button \{[^}]*background: ButtonFace/);
     // What shows it is in the page itself, and listens before the app's
     // code is asked for: the build moves that code's tag into the head.
     const listens = page.indexOf('addEventListener("error"');
