@@ -40,13 +40,17 @@ import {
   TooltipTrigger,
   UI_NAMESPACE,
   enterStyle,
+  dateTimeFormat,
   formatDay,
+  numberFormat,
   uiMessages,
 } from "./index.ts";
-import { numeralsOf } from "./lib/locale.ts";
 import type { Messages } from "./web-module.ts";
 
 const day = new Date(2026, 11, 10);
+
+/** Arabic-Indic and Persian digits: never shown, in any language. */
+const OTHER_DIGITS = /[\u0660-\u0669\u06F0-\u06F9]/;
 
 async function messagesOf(locale: Locale): Promise<Messages> {
   const loaded = await uiMessages[locale]();
@@ -126,19 +130,49 @@ describe("shared components", () => {
     expect(arabic).toContain('aria-label="اذهب إلى الشهر التالي"');
   });
 
-  it("uses the same digits in the calendar as in a written date", async () => {
+  it("writes Latin digits in the calendar and in a date, in both languages", async () => {
     for (const locale of LOCALES) {
-      const digits = new Intl.NumberFormat(locale, { useGrouping: false });
       const html = await render(
         locale,
         <Calendar mode="single" defaultMonth={day} today={day} />,
       );
-      expect(html).toContain(`>${digits.format(17)}</button>`);
-      expect(formatDay(locale, day)).toContain(digits.format(2026));
-      expect(html).toContain(digits.format(2026));
-      expect(
-        new Intl.NumberFormat(locale).resolvedOptions().numberingSystem,
-      ).toBe(numeralsOf(locale));
+      expect(html).toContain(">17</button>");
+      expect(html).toContain("2026");
+      expect(html).not.toMatch(OTHER_DIGITS);
+      expect(formatDay(locale, day)).toContain("2026");
+    }
+  });
+
+  it("keeps digits Latin whatever Arabic locale a formatter is given", () => {
+    const moment = new Date(2026, 11, 10, 18, 45, 30);
+    // Locales whose own digits are Arabic-Indic or Persian, and a tag that
+    // asks for them outright.
+    for (const locale of [
+      "ar",
+      "ar-SA",
+      "ar-IQ",
+      "ar-EG",
+      "ar-u-nu-arab",
+      "fa-IR",
+    ]) {
+      const written = [
+        numberFormat(locale).format(1234567.89),
+        numberFormat(locale, { style: "percent" }).format(0.42),
+        // An option that asks for other digits loses too.
+        numberFormat(locale, { numberingSystem: "arab" }).format(2026),
+        dateTimeFormat(locale, { dateStyle: "full" }).format(moment),
+        dateTimeFormat(locale, {
+          dateStyle: "short",
+          timeStyle: "medium",
+        }).format(moment),
+        dateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" }).format(
+          moment,
+        ),
+      ];
+      for (const text of written) {
+        expect(text).toMatch(/[0-9]/);
+        expect(text).not.toMatch(OTHER_DIGITS);
+      }
     }
   });
 

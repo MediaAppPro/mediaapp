@@ -10,7 +10,8 @@ import {
 
 import {
   calendarLocaleOf,
-  numeralsOf,
+  DIGITS,
+  dateTimeFormat,
   useLocale,
   weekdayNameOf,
 } from "../lib/locale.ts";
@@ -36,7 +37,7 @@ function Calendar({
 }) {
   const defaultClassNames = getDefaultClassNames();
   // Without props, the calendar follows the language being shown: its
-  // names and week start, its digits and its direction.
+  // names, week start and direction. Its digits are Latin in every language.
   const appLocale = useLocale();
   const direction = useDirection();
   const locale = localeProp ?? calendarLocaleOf(appLocale);
@@ -45,7 +46,7 @@ function Calendar({
   return (
     <DayPicker
       dir={direction}
-      numerals={numeralsOf(appLocale)}
+      numerals={DIGITS}
       showOutsideDays={showOutsideDays}
       className={cn(
         "group/calendar p-3 [--cell-radius:calc(infinity*1px)] [--cell-size:--spacing(11)]",
@@ -57,7 +58,7 @@ function Calendar({
       locale={locale}
       formatters={{
         formatMonthDropdown: (date) =>
-          date.toLocaleString(locale.code, { month: "short" }),
+          dateTimeFormat(locale.code, { month: "short" }).format(date),
         ...(weekdayName ? { formatWeekdayName: weekdayName } : {}),
         ...formatters,
       }}
@@ -231,7 +232,7 @@ function CalendarDayButton({
       ref={ref}
       variant="ghost"
       size="icon"
-      data-day={day.date.toLocaleDateString(locale?.code)}
+      data-day={dateTimeFormat(locale?.code ?? "en").format(day.date)}
       data-selected-single={
         modifiers.selected &&
         !modifiers.range_start &&

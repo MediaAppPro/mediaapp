@@ -89,7 +89,12 @@ export {
   TooltipProvider,
   TooltipTrigger,
 } from "./components/tooltip.tsx";
-export { formatDay, useLocale } from "./lib/locale.ts";
+export {
+  dateTimeFormat,
+  formatDay,
+  numberFormat,
+  useLocale,
+} from "./lib/locale.ts";
 export { enterStyle } from "./lib/motion.ts";
 export { UI_NAMESPACE, uiMessages } from "./messages.ts";
 export {

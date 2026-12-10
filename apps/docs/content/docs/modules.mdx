@@ -270,6 +270,12 @@ Add the manifest to the web app's installed list in `apps/web/src/modules.ts`.
   Arabic, and a calendar or a written date uses the user's language. Their own
   strings, such as a dialog's "Close", are already translated.
 
+- **Numbers, dates and times** are formatted with `numberFormat`,
+  `dateTimeFormat` and `formatDay` from the same package. Digits are Latin
+  (0-9) in both languages, and these helpers keep them so; ESLint refuses
+  `Intl.NumberFormat`, `Intl.DateTimeFormat` and `toLocaleString` used
+  directly.
+
 - **Look and motion** come from the same package. Its theme defines the
   colours, the radii, the rim and lift shadows, the durations and the easings
   as Tailwind utilities (`bg-card`, `bg-well`, `rounded-2xl`,

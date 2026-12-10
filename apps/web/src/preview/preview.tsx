@@ -4,6 +4,7 @@ import {
   TabsContent,
   TabsList,
   TabsTrigger,
+  dateTimeFormat,
   enterStyle,
   useLocale,
 } from "@mediaapp/ui";
@@ -24,7 +25,7 @@ export function Preview() {
   const [view, setView] = useState(
     asked === "components" ? "components" : "overview",
   );
-  const day = new Intl.DateTimeFormat(locale, {
+  const day = dateTimeFormat(locale, {
     weekday: "short",
     month: "short",
     day: "numeric",

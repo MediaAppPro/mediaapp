@@ -49,8 +49,10 @@ import {
   TabsContent,
   TabsList,
   TabsTrigger,
+  dateTimeFormat,
   enterStyle,
   formatDay,
+  numberFormat,
   useLocale,
 } from "@mediaapp/ui";
 import {
@@ -228,7 +230,7 @@ function Cards({ index }: { index: number }) {
   const { t } = useTranslation();
   const locale = useLocale();
   const time = (hour: number) =>
-    new Intl.DateTimeFormat(locale, {
+    dateTimeFormat(locale, {
       hour: "2-digit",
       minute: "2-digit",
       hourCycle: "h23",
@@ -426,7 +428,7 @@ function Dates({ index }: { index: number }) {
 function Members({ index }: { index: number }) {
   const { t } = useTranslation();
   const locale = useLocale();
-  const count = new Intl.NumberFormat(locale);
+  const count = numberFormat(locale);
   return (
     <Section index={index} title={t("preview.table.title")}>
       <Table>
