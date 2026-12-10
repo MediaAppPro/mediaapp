@@ -375,6 +375,25 @@ describe("where a person stands", () => {
     await signOut(api);
     expect(calls.at(-1)?.route).toBe(SIGN_OUT);
   });
+
+  it("does not ask for a choice again once it is saved", async () => {
+    // Shown as a refusal on the list, choosing again would send it twice.
+    const { api, calls } = server({
+      [SELECT]: [204],
+      [GET_BOOTSTRAP]: [503, refused("error.service.unavailable")],
+    });
+    expect(await chooseOrganization(api, user, south.orgId)).toBe("failed");
+    expect(calls.filter((call) => call.route === SELECT)).toHaveLength(1);
+
+    // A choice the server refuses is still the list's to show.
+    const gone = server({
+      [SELECT]: [403, refused("error.organization.not_member")],
+    });
+    await expect(
+      chooseOrganization(gone.api, user, south.orgId),
+    ).rejects.toMatchObject({ code: "error.organization.not_member" });
+    expect(gone.calls).toHaveLength(1);
+  });
 });
 
 /** The opening tag of the first element that carries `attribute`. */

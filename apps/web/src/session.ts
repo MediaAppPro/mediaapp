@@ -63,11 +63,8 @@ async function openOrganization(
   }
 }
 
-/**
- * Selects an organization for the session and opens it. Each session has its
- * own selection, so a new session starts without one.
- */
-export async function chooseOrganization(
+/** Selects an organization for the session and opens it. */
+async function openChosen(
   api: Api,
   user: SessionUser,
   orgId: string,
@@ -75,6 +72,27 @@ export async function chooseOrganization(
   await api(accountRoutes.selectOrganization, { body: { orgId } });
   const bootstrap = await api(bootstrapRoutes.getBootstrap);
   return { status: "ready", user, bootstrap };
+}
+
+/**
+ * Selects the organization a person chose and opens it. Each session has
+ * its own selection, so a new session starts without one. It rejects only
+ * with the server's refusal of the choice itself: once the choice is saved,
+ * an organization that does not open is the app failing to load (`failed`),
+ * and loading again opens the saved choice without sending it twice.
+ */
+export async function chooseOrganization(
+  api: Api,
+  user: SessionUser,
+  orgId: string,
+): Promise<SessionState | "failed"> {
+  await api(accountRoutes.selectOrganization, { body: { orgId } });
+  try {
+    const bootstrap = await api(bootstrapRoutes.getBootstrap);
+    return { status: "ready", user, bootstrap };
+  } catch {
+    return "failed";
+  }
 }
 
 /**
@@ -92,7 +110,7 @@ export async function loadSession(api: Api): Promise<SessionState> {
   const organizations = await api(accountRoutes.listOrganizations);
   const [only] = organizations;
   if (only && organizations.length === 1) {
-    return chooseOrganization(api, user, only.orgId);
+    return openChosen(api, user, only.orgId);
   }
   return { status: "organizations", user, organizations };
 }
