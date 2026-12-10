@@ -112,7 +112,12 @@ export async function loadSession(api: Api): Promise<SessionState> {
     openOrganization(api),
   ]);
   if (!current || opened === "signed-out") {
-    const setup = await api(accountRoutes.setupStatus);
+    // Whether setup is open decides between two pages. When that cannot be
+    // read, the sign-in page is shown: it works on every installation but
+    // a new one, and there a fresh load shows setup.
+    const setup = await api(accountRoutes.setupStatus).catch(() => ({
+      open: false,
+    }));
     return { status: setup.open ? "setup" : "signed-out" };
   }
   const { user } = current;

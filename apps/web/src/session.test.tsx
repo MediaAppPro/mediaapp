@@ -242,6 +242,21 @@ describe("where a person stands", () => {
     expect(await loadSession(api)).toEqual({ status: "setup" });
   });
 
+  it("keeps the sign-in page when it cannot tell whether setup is open", async () => {
+    // Signing in may well work; the load-failed page would hide the form.
+    for (const answer of [
+      [503, refused("error.service.unavailable")],
+      [502, "<html>Bad gateway</html>"],
+    ] as const) {
+      const { api } = server({
+        [GET_SESSION]: [200, null],
+        [GET_BOOTSTRAP]: [401, refused("error.auth.unauthenticated")],
+        [SETUP]: answer,
+      });
+      expect(await loadSession(api)).toEqual({ status: "signed-out" });
+    }
+  });
+
   it("sets up, and is in the app as the owner", async () => {
     const { api, calls } = server({
       [`POST ${accountRoutes.setup.url}`]: [
