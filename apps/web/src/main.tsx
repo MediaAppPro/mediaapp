@@ -2,7 +2,7 @@ import "./app.css";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { createApi } from "./api.ts";
-import { Session, open } from "./app.tsx";
+import { Session, open, reloadWhenRestored } from "./app.tsx";
 import { createI18n } from "./i18n.ts";
 import { directionOf, resolveLocale } from "./locale.ts";
 import { installed } from "./modules.ts";
@@ -17,6 +17,8 @@ const locale = resolveLocale([
 ]);
 document.documentElement.lang = locale;
 document.documentElement.dir = directionOf(locale);
+
+reloadWhenRestored();
 
 const i18n = await createI18n(locale, installed);
 const root = document.getElementById("root");

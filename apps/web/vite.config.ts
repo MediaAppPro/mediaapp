@@ -17,6 +17,9 @@ export default defineConfig(({ mode }) => {
         // works, as behind a reverse proxy in production.
         "/api": {
           target: api,
+          // The API is asked under its own host name, as Vite does for a
+          // target given as a string.
+          changeOrigin: true,
           configure(proxy) {
             // The API refuses a request that changes something unless its
             // Origin is the one it trusts. A page served by this server is

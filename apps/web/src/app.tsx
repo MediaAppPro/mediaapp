@@ -25,6 +25,7 @@ import {
   chooseOrganization,
   loadInvitation,
   loadSession,
+  refusalToShow,
   setUp,
   signIn,
   signInToAccept,
@@ -105,12 +106,36 @@ export interface Opened {
 
 /** A fresh page load of the app's first page. */
 function leaveToStart() {
+  // A browser may keep the page it leaves and show it again on Back. What
+  // it keeps of this one is blank.
+  document.body.hidden = true;
   window.location.assign("/");
 }
 
 /** The app's first page as the address, in place of an invitation link. */
 function arriveAtStart() {
   window.history.replaceState(null, "", "/");
+}
+
+/** The part of `window` that `reloadWhenRestored` uses. */
+export interface RestorablePage {
+  addEventListener(
+    type: "pageshow",
+    listener: (event: { persisted: boolean }) => void,
+  ): void;
+  location: { reload(): void };
+}
+
+/**
+ * Loads the page again when the browser brings it back as it was left
+ * (Back or Forward), which it does without asking the server anything. The
+ * session may have ended since: after signing out, Back would otherwise
+ * show the last person's screen.
+ */
+export function reloadWhenRestored(page: RestorablePage = window): void {
+  page.addEventListener("pageshow", (event) => {
+    if (event.persisted) page.location.reload();
+  });
 }
 
 /**
@@ -163,8 +188,12 @@ export function Session(props: SessionOptions & { initial: Opened }) {
   const { api } = props;
   const [{ state, router }, setOpened] = useState(props.initial);
 
-  const settle = async (next: Promise<SessionState>) => {
-    setOpened(await open(props, await next));
+  // A step that is refused rejects, and its page says why. Once the step
+  // has gone through, what fails is the app's own loading: that is the
+  // load-failed page, not a reason to send the step again.
+  const settle = async (next: Promise<SessionState | "failed">) => {
+    const state = await next;
+    setOpened(await open(props, state).catch(() => open(props, "failed")));
   };
   const leave = async () => {
     await signOut(api);
@@ -189,19 +218,23 @@ export function Session(props: SessionOptions & { initial: Opened }) {
     );
   } else if (state.status === "invitation") {
     const { link } = state;
-    // Accepted, the invitation's address is left for the app's first page.
     // Refused, the page shows where the person stands now: the link may be
-    // dead, or they may have signed in before the refusal.
-    const join = async (next: Promise<SessionState>) => {
+    // dead, they may have signed in before the refusal, or the session the
+    // page showed may have ended.
+    const join = async (next: Promise<SessionState | "failed">) => {
+      let joined: SessionState | "failed";
       try {
-        const joined = await next;
-        (props.arrive ?? arriveAtStart)();
-        setOpened(await open(props, joined));
+        joined = await next;
       } catch (error) {
         const now = await afterRefusal(api, link, error).catch(() => null);
         if (now) setOpened({ state: now, router: null });
-        throw error;
+        throw refusalToShow(error, state.user, now);
       }
+      // Accepted: the link is used up, so its address is left for the app's
+      // first page whatever happens next. What fails from here is the app's
+      // own loading, not a reason to send the invitation again.
+      (props.arrive ?? arriveAtStart)();
+      setOpened(await open(props, joined).catch(() => open(props, "failed")));
     };
     page = (
       <InvitationPage
@@ -212,7 +245,12 @@ export function Session(props: SessionOptions & { initial: Opened }) {
         onAccept={() => join(acceptInvitation(api, link))}
         onSignOut={async () => {
           await signOut(api);
-          setOpened({ state: await loadInvitation(api, link), router: null });
+          // Signed out, whatever the next look says: the page does not go
+          // on showing the person.
+          const now = await loadInvitation(api, link).catch(
+            (): SessionState => ({ ...state, user: null }),
+          );
+          setOpened({ state: now, router: null });
         }}
         onLeave={props.leave ?? leaveToStart}
       />
