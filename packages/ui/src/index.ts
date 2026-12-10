@@ -46,6 +46,7 @@ export {
 export { Entrance } from "./components/entrance.tsx";
 export { IconChip } from "./components/icon-chip.tsx";
 export { Logo } from "./components/logo.tsx";
+export { PageHeader } from "./components/page-header.tsx";
 export {
   Item,
   ItemContent,
@@ -82,6 +83,12 @@ export {
   TabsList,
   TabsTrigger,
 } from "./components/tabs.tsx";
+export {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "./components/tooltip.tsx";
 export { formatDay, useLocale } from "./lib/locale.ts";
 export { enterStyle } from "./lib/motion.ts";
 export { UI_NAMESPACE, uiMessages } from "./messages.ts";
@@ -94,5 +101,6 @@ export type {
   Messages,
   MessagesLoader,
   NavigationEntry,
+  NavigationIcon,
   WebModule,
 } from "./web-module.ts";

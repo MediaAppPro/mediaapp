@@ -3,6 +3,7 @@
 // routes in memory and React renders to a string.
 import type { Bootstrap, Locale } from "@mediaapp/shared";
 import { createMemoryHistory } from "@tanstack/react-router";
+import { StickyNoteIcon } from "lucide-react";
 import { renderToString } from "react-dom/server";
 import { App } from "./app.tsx";
 import { fetchBootstrap } from "./bootstrap.ts";
@@ -32,9 +33,7 @@ async function renderAt(path: string, locale: Locale = "en") {
     history: createMemoryHistory({ initialEntries: [path] }),
   });
   await router.load();
-  const html = renderToString(
-    <App locale={locale} i18n={i18n} router={router} />,
-  );
+  const html = renderToString(<App i18n={i18n} router={router} />);
   return { router, html };
 }
 
@@ -45,11 +44,16 @@ describe("web modules", () => {
 
   it("gives a disabled module no navigation entry", async () => {
     expect(navigationFor(installed, bootstrap)).toEqual([
-      { moduleId: "notes", key: "notes.nav.list", path: "/notes/list" },
+      {
+        moduleId: "notes",
+        key: "notes.nav.list",
+        path: "/notes/list",
+        icon: StickyNoteIcon,
+      },
     ]);
     const { html } = await renderAt("/");
     expect(html).toContain('href="/notes/list"');
-    expect(html).toContain(">Notes<");
+    expect(html).toContain('aria-label="Notes"');
     expect(html).not.toContain("/billing");
     expect(html).not.toContain("Invoices");
   });
@@ -115,7 +119,7 @@ describe("web modules", () => {
   it("renders in Arabic", async () => {
     const { html } = await renderAt("/notes/list", "ar");
     expect(html).toContain("كل الملاحظات");
-    expect(html).toContain(">الملاحظات<");
+    expect(html).toContain('aria-label="الملاحظات"');
   });
 });
 

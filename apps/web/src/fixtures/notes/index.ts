@@ -1,6 +1,7 @@
 // A module's web manifest, for tests.
 import { defineWebModule } from "@mediaapp/ui";
 import { createRoute, lazyRouteComponent } from "@tanstack/react-router";
+import { StickyNoteIcon } from "lucide-react";
 import { loads } from "../loads.ts";
 
 export default defineWebModule({
@@ -16,7 +17,7 @@ export default defineWebModule({
     }),
   ],
   navigation: [
-    { key: "notes.nav.list", path: "/notes/list" },
+    { key: "notes.nav.list", path: "/notes/list", icon: StickyNoteIcon },
     { key: "notes.nav.admin", path: "/notes/list", permission: "notes.admin" },
   ],
   messages: {

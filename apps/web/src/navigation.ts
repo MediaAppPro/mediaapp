@@ -1,10 +1,11 @@
 import type { Bootstrap } from "@mediaapp/shared";
-import type { WebModule } from "@mediaapp/ui";
+import type { NavigationIcon, WebModule } from "@mediaapp/ui";
 
 export interface NavigationItem {
   moduleId: string;
   key: string;
   path: string;
+  icon?: NavigationIcon;
 }
 
 /**
@@ -29,6 +30,7 @@ export function navigationFor(
           moduleId: module.id,
           key: entry.key,
           path: entry.path,
+          ...(entry.icon ? { icon: entry.icon } : {}),
         })),
     );
 }

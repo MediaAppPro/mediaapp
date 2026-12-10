@@ -21,6 +21,7 @@ import {
   IconChip,
   Item,
   Logo,
+  PageHeader,
   SegmentedControl,
   SegmentedControlItem,
   Table,
@@ -33,6 +34,10 @@ import {
   TabsContent,
   TabsList,
   TabsTrigger,
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
   UI_NAMESPACE,
   enterStyle,
   formatDay,
@@ -228,6 +233,40 @@ describe("shared components", () => {
       expect(item).toContain("after:-inset-y-0.75");
     }
     expect(html.match(/ p-0\.75 /g)).toHaveLength(2);
+  });
+
+  it("starts a page with its title, a line under it and its actions", async () => {
+    const html = await render(
+      "ar",
+      <PageHeader title="الأعضاء" description="من يعمل في هذه المؤسسة">
+        <Button>دعوة</Button>
+      </PageHeader>,
+    );
+    expect(html).toMatch(/^<header data-slot="page-header"/);
+    expect(html).toMatch(/<h1 class="type-title">الأعضاء<\/h1>/);
+    expect(html).toContain("من يعمل في هذه المؤسسة");
+    expect(html).toMatch(/data-slot="page-header-actions"[^>]*><button/);
+    const bare = await render("en", <PageHeader title="Home" />);
+    expect(bare).not.toContain("<p");
+    expect(bare).not.toContain("page-header-actions");
+  });
+
+  it("keeps a tooltip's trigger named: the tooltip is only a visual label", async () => {
+    const html = await render(
+      "en",
+      <TooltipProvider>
+        <Tooltip>
+          <TooltipTrigger render={<Button size="icon" aria-label="Search" />} />
+          <TooltipContent>Search</TooltipContent>
+        </Tooltip>
+      </TooltipProvider>,
+    );
+    // One button, with its own name; the tooltip is not in the page until
+    // it opens.
+    expect(html.match(/<button/g)).toHaveLength(1);
+    expect(html).toContain('aria-label="Search"');
+    expect(html).toContain('data-slot="tooltip-trigger"');
+    expect(html).not.toContain("tooltip-content");
   });
 
   it("draws the logo in the text colour and never mirrors it", async () => {
