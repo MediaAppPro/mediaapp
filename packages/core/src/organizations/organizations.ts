@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { and, eq, inArray, or, sql } from "drizzle-orm";
 import { hashSecret } from "../auth/secret.ts";
-import { type Cache, type CacheErrorReporter, forgetCached } from "../cache.ts";
+import type { Cache, CacheErrorReporter } from "../cache.ts";
 import {
   type Database,
   type Transaction,
@@ -153,7 +153,10 @@ export function listOrganizations(
   );
 }
 
-/** How long a membership check is cached. Removal deletes it at once. */
+/**
+ * How long a membership check is cached. A role change and a removal do not
+ * wait for it: they hold the entry empty for this long (see `holdRole`).
+ */
 const MEMBERSHIP_TTL_SECONDS = 60;
 
 const membershipKey = (orgId: string, userId: string) =>
@@ -192,8 +195,8 @@ export async function findRole(
   if (!row) return undefined;
 
   try {
-    // Only where the cache is empty: never over what a role change wrote
-    // since this request read the role (see `holdRole`).
+    // Only where the cache is empty: never over what a role change or a
+    // removal wrote since this request read the role (see `holdRole`).
     await cache.set(key, row.role, "EX", MEMBERSHIP_TTL_SECONDS, "NX");
   } catch (error) {
     onCacheError?.("set", error);
@@ -204,9 +207,9 @@ export async function findRole(
 /**
  * Keeps a member's cached role empty for one cache lifetime, so that every
  * request reads the role from PostgreSQL meanwhile. Deleting the entry is
- * not enough when a role changes: a request that read the old role just
- * before the commit would write it back just after, and the old role would
- * be served until it expired. `findRole` fills the cache only where it is
+ * not enough when a role changes or ends: a request that read the old role
+ * just before the commit would write it back just after, and the old role
+ * would be served until it expired. `findRole` fills the cache only where it is
  * empty, and takes an empty value as a miss.
  *
  * It fails with `error.service.unavailable` when Valkey cannot be reached.
@@ -357,10 +360,13 @@ export function mayRemoveMember(
 /**
  * Removes `userId` from the organization on behalf of `actorId`. Both roles
  * are read and locked in the transaction that deletes, so a role change in
- * between cannot slip past the check. The cached membership is deleted inside
- * the transaction, so if Valkey is down the removal fails instead of leaving
- * a stale entry, and again after commit in case a request cached it in
- * between.
+ * between cannot slip past the check.
+ *
+ * The member's cached role is held empty before the transaction and again
+ * after the commit, and Valkey is not touched in between, exactly as in
+ * `changeMemberRole`. A request of the removed member that was under way
+ * cannot cache the role it read, and if Valkey is down the removal fails
+ * with nothing removed.
  */
 export async function removeMember(
   services: MembershipServices,
@@ -369,6 +375,7 @@ export async function removeMember(
   userId: string,
 ): Promise<void> {
   const key = membershipKey(orgId, userId);
+  await holdRole(services, key);
   try {
     await withOrgContext(services.db, orgId, async (tx) => {
       const rows = await tx
@@ -392,12 +399,9 @@ export async function removeMember(
       await tx
         .delete(membership)
         .where(and(eq(membership.orgId, orgId), eq(membership.userId, userId)));
-      await forgetCached(services.cache, key, services.onCacheError);
     });
   } catch (error) {
     throw organizationError(error);
   }
-  await forgetCached(services.cache, key, services.onCacheError).catch(
-    () => undefined,
-  );
+  await holdRole(services, key).catch(() => undefined);
 }

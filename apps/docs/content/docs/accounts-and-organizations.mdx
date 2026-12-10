@@ -121,7 +121,12 @@ Owners and admins can list the organization's members: each one's name, email
 address, role and the day they joined.
 
 When you belong to several organizations, you choose the one you work in. A
-member who is removed loses access on their very next request.
+member who is removed loses access on their very next request, also when a
+request of theirs was under way at that moment.
+
+While Valkey is unreachable, changing a role and removing a member are
+refused with `error.service.unavailable`, and nothing is changed. This makes
+sure an old role cannot stay in the cache. Try again once Valkey is back.
 
 ## Invitations
 
