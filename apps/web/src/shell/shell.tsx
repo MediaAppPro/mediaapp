@@ -1,4 +1,4 @@
-import type { Role } from "@mediaapp/shared";
+import type { Role, SessionUser } from "@mediaapp/shared";
 import {
   Button,
   Entrance,
@@ -81,6 +81,8 @@ function RailButton(props: {
 function Rail(props: {
   navigation: readonly NavigationItem[];
   role: Role;
+  user?: SessionUser;
+  onSignOut?: () => Promise<void>;
   onReport: (kind: ReportKind) => void;
 }) {
   const { t } = useTranslation();
@@ -136,7 +138,12 @@ function Rail(props: {
         >
           <MessageSquareIcon />
         </RailButton>
-        <AccountMenu role={props.role} onReport={props.onReport} />
+        <AccountMenu
+          role={props.role}
+          onReport={props.onReport}
+          {...(props.user ? { user: props.user } : {})}
+          {...(props.onSignOut ? { onSignOut: props.onSignOut } : {})}
+        />
       </div>
     </aside>
   );
@@ -149,6 +156,8 @@ function Rail(props: {
 export function Shell(props: {
   navigation: readonly NavigationItem[];
   role: Role;
+  user?: SessionUser;
+  onSignOut?: () => Promise<void>;
 }) {
   const [report, setReport] = useState<ReportKind | null>(null);
   return (
@@ -157,6 +166,8 @@ export function Shell(props: {
         navigation={props.navigation}
         role={props.role}
         onReport={setReport}
+        {...(props.user ? { user: props.user } : {})}
+        {...(props.onSignOut ? { onSignOut: props.onSignOut } : {})}
       />
       <main
         className="flex min-inline-0 flex-1 enter-rise flex-col gap-4 rounded-3xl bg-card px-6 pbs-5 pbe-6 inset-shadow-rim"

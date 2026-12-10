@@ -1,0 +1,520 @@
+// Signing in, choosing an organization and signing out (#52). The server is
+// a table of answers given to the app in place of `fetch`; React renders to
+// a string. What only a browser shows (typing, submitting, focus, the menu)
+// is checked by hand in Chrome against the real API.
+import {
+  LOCALES,
+  type Bootstrap,
+  type Locale,
+  type SessionUser,
+  accountRoutes,
+  sessionRoutes,
+} from "@mediaapp/shared";
+import { createMemoryHistory } from "@tanstack/react-router";
+import { renderToString } from "react-dom/server";
+import {
+  ApiError,
+  INVALID,
+  UNAVAILABLE,
+  UNEXPECTED,
+  UNREACHABLE,
+  createApi,
+} from "./api.ts";
+import { Session, open } from "./app.tsx";
+import {
+  EXPLAINED_ERRORS,
+  GENERAL_ERROR,
+  checkForm,
+  errorMessage,
+  issueMessage,
+} from "./explain.ts";
+import notes from "./fixtures/notes/index.ts";
+import { createI18n } from "./i18n.ts";
+import {
+  type Organization,
+  type SessionState,
+  chooseOrganization,
+  loadSession,
+  signIn,
+  signOut,
+} from "./session.ts";
+
+const user: SessionUser = {
+  id: "0198f2c4-7b8e-7a51-9b3c-2f4d6e8a0c01",
+  name: "Zainab M.",
+  email: "zainab@example.com",
+};
+
+const north: Organization = {
+  orgId: "0198f2c4-7b8e-7a51-9b3c-2f4d6e8a0c12",
+  slug: "north-studio",
+  name: "North Studio",
+  role: "admin",
+};
+const south: Organization = {
+  orgId: "0198f2c4-7b8e-7a51-9b3c-2f4d6e8a0c13",
+  slug: "south-desk",
+  name: "South Desk",
+  role: "member",
+};
+
+const bootstrap: Bootstrap = {
+  orgId: north.orgId,
+  role: "admin",
+  modules: ["notes"],
+  permissions: [],
+};
+
+const refused = (code: string, params: Record<string, unknown> = {}) => ({
+  code,
+  params,
+});
+
+type Answer = readonly [status: number, body?: unknown];
+
+interface Call {
+  route: string;
+  body: unknown;
+  headers: Record<string, string>;
+  credentials: RequestCredentials | undefined;
+}
+
+/**
+ * A server that answers each route from a table. A route may have several
+ * answers: they are given in turn, and the last one repeats.
+ */
+function server(table: Record<string, Answer | Answer[]>) {
+  const calls: Call[] = [];
+  const turns = new Map<string, number>();
+  const fetcher = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const route = `${init?.method ?? "GET"} ${String(input)}`;
+    calls.push({
+      route,
+      body: typeof init?.body === "string" ? JSON.parse(init.body) : undefined,
+      headers: { ...(init?.headers as Record<string, string>) },
+      credentials: init?.credentials,
+    });
+    const entry = table[route];
+    if (!entry) throw new Error(`no answer for ${route}`);
+    const answers = (Array.isArray(entry[0]) ? entry : [entry]) as Answer[];
+    const turn = turns.get(route) ?? 0;
+    turns.set(route, turn + 1);
+    const [status, body] = answers[Math.min(turn, answers.length - 1)] ?? [500];
+    return new Response(status === 204 ? null : JSON.stringify(body ?? null), {
+      status,
+    });
+  }) as typeof fetch;
+  return { api: createApi(fetcher), calls };
+}
+
+const GET_SESSION = "GET /api/auth/get-session";
+const GET_BOOTSTRAP = "GET /api/organizations/current/bootstrap";
+const GET_ORGANIZATIONS = "GET /api/organizations";
+const SELECT = "POST /api/session/organization";
+const SIGN_IN = "POST /api/auth/sign-in/email";
+const SIGN_OUT = "POST /api/auth/sign-out";
+
+const notSelected: Answer = [409, refused("error.organization.not_selected")];
+
+describe("the API helper", () => {
+  it("sends a declared route to the page's origin, as JSON", async () => {
+    const { api, calls } = server({ [SIGN_IN]: [200, { user }] });
+    const answer = await api(sessionRoutes.signIn, {
+      body: { email: "  Zainab@Example.com ", password: "correct horse" },
+    });
+    // Only what the route declares comes back.
+    expect(answer).toEqual({ user });
+    expect(calls).toHaveLength(1);
+    const [call] = calls;
+    expect(call?.credentials).toBe("same-origin");
+    expect(call?.headers["content-type"]).toBe("application/json");
+    // The body goes out as the schema leaves it.
+    expect(call?.body).toEqual({
+      email: "zainab@example.com",
+      password: "correct horse",
+    });
+  });
+
+  it("sends no content type without a body, and fills in the address", async () => {
+    const { api, calls } = server({
+      [SIGN_OUT]: [200, { success: true }],
+      [`DELETE /api/organizations/current/members/${user.id}`]: [204],
+      [`GET /api/invitations/preview?org=${north.orgId}&token=a+b%26c`]: [
+        200,
+        { email: user.email, role: "member", organizationName: north.name },
+      ],
+    });
+    await api(sessionRoutes.signOut);
+    expect(calls[0]?.headers["content-type"]).toBeUndefined();
+    expect(
+      await api(accountRoutes.removeMember, { params: { userId: user.id } }),
+    ).toBeUndefined();
+    const preview = await api(accountRoutes.previewInvitation, {
+      query: { org: north.orgId, token: "a b&c" },
+    });
+    expect(preview.organizationName).toBe("North Studio");
+  });
+
+  it("turns a refusal into the server's code and parameters", async () => {
+    const { api } = server({
+      [SIGN_IN]: [429, refused("error.auth.rate_limited", { retryAfter: 37 })],
+    });
+    const error = await api(sessionRoutes.signIn, {
+      body: { email: user.email, password: "x" },
+    }).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error).toMatchObject({
+      status: 429,
+      code: "error.auth.rate_limited",
+      params: { retryAfter: 37 },
+    });
+  });
+
+  it("names the failures that carry no code", async () => {
+    const down = createApi((() =>
+      Promise.reject(new TypeError("fetch failed"))) as typeof fetch);
+    await expect(down(sessionRoutes.currentSession)).rejects.toMatchObject({
+      status: 0,
+      code: UNREACHABLE,
+    });
+    const proxy = createApi(
+      (async () =>
+        new Response("<html>Bad gateway</html>", {
+          status: 502,
+        })) as typeof fetch,
+    );
+    await expect(proxy(sessionRoutes.currentSession)).rejects.toMatchObject({
+      code: UNAVAILABLE,
+    });
+    // An answer the route does not declare, and one of the wrong shape.
+    const { api } = server({
+      [GET_SESSION]: [200, { user: { id: "not-an-id" } }],
+      [SIGN_OUT]: [201, {}],
+    });
+    await expect(api(sessionRoutes.currentSession)).rejects.toMatchObject({
+      code: UNEXPECTED,
+    });
+    await expect(api(sessionRoutes.signOut)).rejects.toMatchObject({
+      code: UNEXPECTED,
+    });
+  });
+
+  it("does not send a body the server would refuse", async () => {
+    const { api, calls } = server({});
+    const error = await api(sessionRoutes.signIn, {
+      body: { email: "not an email", password: "" },
+    }).catch((caught: unknown) => caught);
+    expect(error).toMatchObject({ code: INVALID });
+    expect((error as ApiError).params["issues"]).toEqual([
+      { in: "body", field: "email", code: "invalid_format", format: "email" },
+      { in: "body", field: "password", code: "too_short", minimum: 1 },
+    ]);
+    expect(calls).toHaveLength(0);
+  });
+});
+
+describe("where a person stands", () => {
+  it("is signed out without a session", async () => {
+    const { api } = server({
+      [GET_SESSION]: [200, null],
+      [GET_BOOTSTRAP]: [401, refused("error.auth.unauthenticated")],
+    });
+    expect(await loadSession(api)).toEqual({ status: "signed-out" });
+  });
+
+  it("is ready with a session and a selected organization", async () => {
+    const { api, calls } = server({
+      [GET_SESSION]: [200, { user, session: { id: "s" } }],
+      [GET_BOOTSTRAP]: [200, bootstrap],
+    });
+    expect(await loadSession(api)).toEqual({
+      status: "ready",
+      user,
+      bootstrap,
+    });
+    expect(calls).toHaveLength(2);
+  });
+
+  it("selects the only organization of a new session", async () => {
+    const { api, calls } = server({
+      [GET_SESSION]: [200, { user }],
+      [GET_BOOTSTRAP]: [notSelected, [200, bootstrap]],
+      [GET_ORGANIZATIONS]: [200, [north]],
+      [SELECT]: [204],
+    });
+    expect(await loadSession(api)).toEqual({
+      status: "ready",
+      user,
+      bootstrap,
+    });
+    const select = calls.find((call) => call.route === SELECT);
+    expect(select?.body).toEqual({ orgId: north.orgId });
+  });
+
+  it("leaves several organizations to choose from, and none to see", async () => {
+    for (const organizations of [[north, south], []]) {
+      const { api, calls } = server({
+        [GET_SESSION]: [200, { user }],
+        [GET_BOOTSTRAP]: notSelected,
+        [GET_ORGANIZATIONS]: [200, organizations],
+      });
+      expect(await loadSession(api)).toEqual({
+        status: "organizations",
+        user,
+        organizations,
+      });
+      expect(calls.some((call) => call.route === SELECT)).toBe(false);
+    }
+  });
+
+  it("asks again after a membership has ended", async () => {
+    const { api } = server({
+      [GET_SESSION]: [200, { user }],
+      [GET_BOOTSTRAP]: [403, refused("error.organization.not_member")],
+      [GET_ORGANIZATIONS]: [200, [north, south]],
+    });
+    const state = await loadSession(api);
+    expect(state.status).toBe("organizations");
+  });
+
+  it("fails on anything else, so the app can say it could not load", async () => {
+    const { api } = server({
+      [GET_SESSION]: [200, { user }],
+      [GET_BOOTSTRAP]: [503, refused("error.service.unavailable")],
+    });
+    await expect(loadSession(api)).rejects.toMatchObject({
+      code: UNAVAILABLE,
+    });
+  });
+
+  it("signs in, then opens the organization", async () => {
+    const { api, calls } = server({
+      [SIGN_IN]: [200, { user, redirect: false }],
+      [GET_SESSION]: [200, { user }],
+      [GET_BOOTSTRAP]: [notSelected, [200, bootstrap]],
+      [GET_ORGANIZATIONS]: [200, [north]],
+      [SELECT]: [204],
+    });
+    const state = await signIn(api, {
+      email: user.email,
+      password: "correct horse",
+    });
+    expect(state.status).toBe("ready");
+    expect(calls[0]?.route).toBe(SIGN_IN);
+  });
+
+  it("keeps the server's answer when sign-in is refused", async () => {
+    const { api, calls } = server({
+      [SIGN_IN]: [401, refused("error.auth.invalid_credentials")],
+    });
+    await expect(
+      signIn(api, { email: user.email, password: "wrong" }),
+    ).rejects.toMatchObject({ code: "error.auth.invalid_credentials" });
+    expect(calls).toHaveLength(1);
+  });
+
+  it("opens the chosen organization, and signs out", async () => {
+    const { api, calls } = server({
+      [SELECT]: [204],
+      [GET_BOOTSTRAP]: [200, { ...bootstrap, orgId: south.orgId }],
+      [SIGN_OUT]: [200, { success: true }],
+    });
+    const state = await chooseOrganization(api, user, south.orgId);
+    expect(state).toMatchObject({ status: "ready", user });
+    expect(calls[0]?.body).toEqual({ orgId: south.orgId });
+    await signOut(api);
+    expect(calls.at(-1)?.route).toBe(SIGN_OUT);
+  });
+});
+
+/** The opening tag of the first element that carries `attribute`. */
+function tagWith(html: string, attribute: string): string {
+  const [tag = ""] =
+    new RegExp(`<[a-z]+ (?:[^>]* )?${attribute}[^>]*>`).exec(html) ?? [];
+  return tag;
+}
+
+async function renderSession(
+  initial: SessionState | "failed",
+  locale: Locale = "en",
+  path = "/",
+) {
+  const options = {
+    i18n: await createI18n(locale, [notes]),
+    modules: [notes],
+    api: server({}).api,
+    history: createMemoryHistory({ initialEntries: [path] }),
+  };
+  return renderToString(
+    <Session {...options} initial={await open(options, initial)} />,
+  );
+}
+
+describe("the pages before the app", () => {
+  it("asks for an email and a password without a session", async () => {
+    const html = await renderSession({ status: "signed-out" });
+    expect(html).toMatch(/<h1[^>]*>Sign in<\/h1>/);
+    expect(html).toContain("<form");
+    // Each control is named by its label, and a password manager can tell
+    // which is which.
+    const email = tagWith(html, 'type="email"');
+    expect(email).toContain('autoComplete="username"');
+    expect(email).toContain('name="email"');
+    const password = tagWith(html, 'type="password"');
+    expect(password).toContain('autoComplete="current-password"');
+    for (const [control, label] of [
+      [email, "Email"],
+      [password, "Password"],
+    ] as const) {
+      const [, id] = /id="([^"]+)"/.exec(control) ?? [];
+      expect(id).toBeTruthy();
+      expect(html).toMatch(new RegExp(`for="${id}"[^>]*>${label}</label>`));
+    }
+    expect(html).toMatch(/<button[^>]*type="submit"[^>]*>Sign in<\/button>/);
+    expect(html).toContain('aria-label="Show password"');
+    // Not the app: no rail.
+    expect(html).not.toContain("<aside");
+  });
+
+  it("is in Arabic too, with the other language one press away", async () => {
+    const arabic = await renderSession({ status: "signed-out" }, "ar");
+    expect(arabic).toMatch(/<h1[^>]*>تسجيل الدخول<\/h1>/);
+    expect(arabic).toContain(">كلمة المرور</label>");
+    // An address and a password are written left to right in Arabic too.
+    expect(tagWith(arabic, 'type="email"')).toContain('dir="ltr"');
+    expect(tagWith(arabic, 'type="password"')).toContain('dir="ltr"');
+    expect(arabic).toMatch(/<button[^>]*lang="en"[^>]*>English<\/button>/);
+    const english = await renderSession({ status: "signed-out" });
+    expect(english).toMatch(/<button[^>]*lang="ar"[^>]*>العربية<\/button>/);
+  });
+
+  it("lists the organizations to choose from, with the role in each", async () => {
+    const html = await renderSession({
+      status: "organizations",
+      user,
+      organizations: [north, south],
+    });
+    expect(html).toMatch(/<h1[^>]*>Choose an organization<\/h1>/);
+    expect(html).toContain("zainab@example.com");
+    expect(html).toMatch(/North Studio<\/div><p[^>]*>Admin<\/p>/);
+    expect(html).toMatch(/South Desk<\/div><p[^>]*>Member<\/p>/);
+    expect(html.match(/role="listitem"/g)).toHaveLength(2);
+    expect(html).toMatch(/<button[^>]*>Sign out<\/button>/);
+  });
+
+  it("says so when the account belongs to no organization", async () => {
+    const html = await renderSession({
+      status: "organizations",
+      user,
+      organizations: [],
+    });
+    expect(html).toMatch(/<h1[^>]*>No organization<\/h1>/);
+    expect(html).toContain("not a member of any organization");
+    expect(html).not.toContain('role="listitem"');
+    expect(html).toMatch(/<button[^>]*>Sign out<\/button>/);
+  });
+
+  it("offers to try again when it could not load", async () => {
+    const html = await renderSession("failed");
+    expect(html).toContain("MediaApp could not load.");
+    expect(html).toMatch(/<button[^>]*>Try again<\/button>/);
+  });
+
+  it("opens the app at the address that was asked for", async () => {
+    const html = await renderSession(
+      { status: "ready", user, bootstrap },
+      "en",
+      "/notes/list",
+    );
+    expect(html).toContain("<aside");
+    expect(tagWith(html, 'aria-current="page"')).toContain(
+      'aria-label="Notes"',
+    );
+    expect(html).not.toContain("<form");
+  });
+});
+
+/** Arabic-Indic and Persian digits: never shown, in any language. */
+const OTHER_DIGITS = /[٠-٩۰-۹]/;
+
+describe("codes become sentences", () => {
+  it("has a sentence for each explained error, in both languages", async () => {
+    for (const locale of LOCALES) {
+      const { t } = await createI18n(locale, []);
+      const general = t(GENERAL_ERROR);
+      expect(general).not.toBe(GENERAL_ERROR);
+      for (const code of EXPLAINED_ERRORS) {
+        const sentence = errorMessage(t, new ApiError(400, code));
+        expect(sentence).not.toBe(`app.${code}`);
+        expect(sentence).not.toBe(general);
+      }
+      // Anything else, coded or not, gets the general sentence.
+      expect(errorMessage(t, new ApiError(500, "error.other"))).toBe(general);
+      expect(errorMessage(t, new Error("boom"))).toBe(general);
+    }
+  });
+
+  it("says how long to wait, in the language's plural and in Latin digits", async () => {
+    const limited = (retryAfter: number) =>
+      new ApiError(429, "error.auth.rate_limited", { retryAfter });
+    const english = await createI18n("en", []);
+    expect(errorMessage(english.t, limited(1))).toContain("in 1 second.");
+    expect(errorMessage(english.t, limited(37))).toContain("in 37 seconds.");
+    const arabic = await createI18n("ar", []);
+    expect(errorMessage(arabic.t, limited(2))).toContain("ثانيتين");
+    expect(errorMessage(arabic.t, limited(5))).toContain("5 ثوانٍ");
+    const many = errorMessage(arabic.t, limited(37));
+    expect(many).toContain("37 ثانية");
+    expect(many).not.toMatch(OTHER_DIGITS);
+  });
+
+  it("checks a form against the request's schema", async () => {
+    const schema = sessionRoutes.signIn.schema.body;
+    expect(
+      checkForm(schema, { email: "ana@example.com", password: "x" }),
+    ).toBeUndefined();
+    // A field left empty is missing, whatever rule it broke first.
+    expect(checkForm(schema, { email: "", password: "" })).toEqual({
+      fields: {
+        email: { in: "body", field: "email", code: "missing", format: "email" },
+        password: {
+          in: "body",
+          field: "password",
+          code: "missing",
+          minimum: 1,
+        },
+      },
+    });
+    const { fields } = checkForm(schema, {
+      email: "ana@",
+      password: "x".repeat(129),
+    }) ?? { fields: {} };
+    const { t } = await createI18n("en", []);
+    expect(fields["email"] && issueMessage(t, fields["email"])).toBe(
+      "Enter a valid email address.",
+    );
+    expect(fields["password"] && issueMessage(t, fields["password"])).toBe(
+      "Use at most 128 characters.",
+    );
+    expect(issueMessage(t, { in: "body", field: "x", code: "missing" })).toBe(
+      "This field is required.",
+    );
+  });
+
+  it("has every message in both languages", async () => {
+    // Plural forms differ per language; the message before the suffix is
+    // what both must have.
+    const plural = /_(zero|one|two|few|many|other)$/;
+    const names = async (locale: Locale) => {
+      const loaded = (await import(`./messages/${locale}.json`)) as {
+        default: Record<string, string>;
+      };
+      return [
+        ...new Set(
+          Object.keys(loaded.default).map((key) => key.replace(plural, "")),
+        ),
+      ].sort();
+    };
+    expect(await names("ar")).toEqual(await names("en"));
+  });
+});

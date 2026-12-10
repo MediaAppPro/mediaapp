@@ -18,10 +18,16 @@ import {
   DirectionProvider,
   DropdownMenuShortcut,
   Entrance,
+  Field,
+  FieldDescription,
+  FieldError,
+  FieldLabel,
   IconChip,
+  Input,
   Item,
   Logo,
   PageHeader,
+  PasswordInput,
   SegmentedControl,
   SegmentedControlItem,
   Table,
@@ -283,6 +289,46 @@ describe("shared components", () => {
     const bare = await render("en", <PageHeader title="Home" />);
     expect(bare).not.toContain("<p");
     expect(bare).not.toContain("page-header-actions");
+  });
+
+  it("ties a field's label, description and error to its control", async () => {
+    const html = await render(
+      "en",
+      <Field invalid>
+        <FieldLabel>Email</FieldLabel>
+        <Input type="email" defaultValue="hassan@" />
+        <FieldDescription>Used to sign in.</FieldDescription>
+        <FieldError>Enter a valid email address.</FieldError>
+      </Field>,
+    );
+    const [input = ""] = /<input[^>]*>/.exec(html) ?? [];
+    const [, id] = /id="([^"]+)"/.exec(input) ?? [];
+    expect(id).toBeTruthy();
+    expect(html).toMatch(
+      new RegExp(`<label[^>]*for="${id}"[^>]*>Email</label>`),
+    );
+    // 44px high, like every control.
+    expect(input).toContain("block-11");
+    expect(html).toContain('data-slot="field-description"');
+    expect(html).toMatch(/data-slot="field-error"[^>]*>Enter a valid email/);
+  });
+
+  it("hides a password until asked, left to right in both languages", async () => {
+    for (const [locale, label] of [
+      ["en", "Show password"],
+      ["ar", "إظهار كلمة المرور"],
+    ] as const) {
+      const html = await render(locale, <PasswordInput name="password" />);
+      const [input = ""] = /<input[^>]*>/.exec(html) ?? [];
+      expect(input).toContain('type="password"');
+      expect(input).toContain('dir="ltr"');
+      const [button = ""] = /<button[^>]*>/.exec(html) ?? [];
+      expect(button).toContain(`aria-label="${label}"`);
+      expect(button).toContain('aria-pressed="false"');
+      // A full 44px target inside the field, and never a submit button.
+      expect(button).toContain("block-11 inline-11");
+      expect(button).toContain('type="button"');
+    }
   });
 
   it("keeps a tooltip's trigger named: the tooltip is only a visual label", async () => {

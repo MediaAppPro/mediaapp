@@ -1,0 +1,106 @@
+// Who is signed in and which organization they work in. The steps between
+// opening the app and seeing it: no session (sign in), a session without an
+// organization (choose one), and both (the app).
+import {
+  type Bootstrap,
+  type Role,
+  type SessionUser,
+  accountRoutes,
+  bootstrapRoutes,
+  sessionRoutes,
+} from "@mediaapp/shared";
+import { type Api, ApiError } from "./api.ts";
+
+export interface Organization {
+  orgId: string;
+  slug: string;
+  name: string;
+  role: Role;
+}
+
+export type SessionState =
+  | { status: "signed-out" }
+  /** Signed in, with no organization selected: several to choose from, or none. */
+  | {
+      status: "organizations";
+      user: SessionUser;
+      organizations: Organization[];
+    }
+  | { status: "ready"; user: SessionUser; bootstrap: Bootstrap };
+
+export interface Credentials {
+  email: string;
+  password: string;
+}
+
+/** The codes that mean "signed in, but no organization is selected". */
+const NO_ORGANIZATION: ReadonlySet<string> = new Set([
+  "error.organization.not_selected",
+  // The membership ended; the server has cleared the selection.
+  "error.organization.not_member",
+]);
+
+const UNAUTHENTICATED = "error.auth.unauthenticated";
+
+/** The selected organization's bootstrap, or why there is none. */
+async function openOrganization(
+  api: Api,
+): Promise<Bootstrap | "signed-out" | "none"> {
+  try {
+    return await api(bootstrapRoutes.getBootstrap);
+  } catch (error) {
+    if (error instanceof ApiError) {
+      if (error.code === UNAUTHENTICATED) return "signed-out";
+      if (NO_ORGANIZATION.has(error.code)) return "none";
+    }
+    throw error;
+  }
+}
+
+/**
+ * Selects an organization for the session and opens it. Each session has its
+ * own selection, so a new session starts without one.
+ */
+export async function chooseOrganization(
+  api: Api,
+  user: SessionUser,
+  orgId: string,
+): Promise<SessionState> {
+  await api(accountRoutes.selectOrganization, { body: { orgId } });
+  const bootstrap = await api(bootstrapRoutes.getBootstrap);
+  return { status: "ready", user, bootstrap };
+}
+
+/**
+ * Where the person stands. With a session and no organization selected, the
+ * only organization is selected for them; several are left to choose from.
+ */
+export async function loadSession(api: Api): Promise<SessionState> {
+  const [current, opened] = await Promise.all([
+    api(sessionRoutes.currentSession),
+    openOrganization(api),
+  ]);
+  if (!current || opened === "signed-out") return { status: "signed-out" };
+  const { user } = current;
+  if (opened !== "none") return { status: "ready", user, bootstrap: opened };
+  const organizations = await api(accountRoutes.listOrganizations);
+  const [only] = organizations;
+  if (only && organizations.length === 1) {
+    return chooseOrganization(api, user, only.orgId);
+  }
+  return { status: "organizations", user, organizations };
+}
+
+/** Signs in and answers with where the person stands now. */
+export async function signIn(
+  api: Api,
+  credentials: Credentials,
+): Promise<SessionState> {
+  await api(sessionRoutes.signIn, { body: credentials });
+  return loadSession(api);
+}
+
+/** Ends the session on the server. */
+export async function signOut(api: Api): Promise<void> {
+  await api(sessionRoutes.signOut);
+}

@@ -1,15 +1,27 @@
 import {
+  Button,
   DirectionProvider,
-  Logo,
   TooltipProvider,
+  type WebModule,
   useLocale,
 } from "@mediaapp/ui";
-import { RouterProvider } from "@tanstack/react-router";
+import { type RouterHistory, RouterProvider } from "@tanstack/react-router";
 import type { i18n } from "i18next";
-import { type ReactNode, useEffect } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { I18nextProvider, useTranslation } from "react-i18next";
+import type { Api } from "./api.ts";
+import { loadModuleMessages } from "./i18n.ts";
 import { directionOf } from "./locale.ts";
-import type { AppRouter } from "./router.tsx";
+import { EntryPage } from "./pages/entry.tsx";
+import { Organizations } from "./pages/organizations.tsx";
+import { SignIn } from "./pages/sign-in.tsx";
+import { type AppRouter, createAppRouter } from "./router.tsx";
+import {
+  type SessionState,
+  chooseOrganization,
+  signIn,
+  signOut,
+} from "./session.ts";
 
 /**
  * Direction follows the language being shown, on the page (`lang`, `dir`)
@@ -28,43 +40,131 @@ function Direction({ children }: { children: ReactNode }) {
   );
 }
 
-/** The app's providers: messages, direction, tooltips, and routes. */
+/** What every page needs around it: messages, direction and tooltips. */
+function Providers(props: { i18n: i18n; children: ReactNode }) {
+  return (
+    <I18nextProvider i18n={props.i18n}>
+      <Direction>
+        <TooltipProvider>{props.children}</TooltipProvider>
+      </Direction>
+    </I18nextProvider>
+  );
+}
+
+/** The app for one user and organization: the providers and the routes. */
 export function App(props: { i18n: i18n; router: AppRouter }) {
   return (
-    <I18nextProvider i18n={props.i18n}>
-      <Direction>
-        <TooltipProvider>
-          <RouterProvider router={props.router} />
-        </TooltipProvider>
-      </Direction>
-    </I18nextProvider>
+    <Providers i18n={props.i18n}>
+      <RouterProvider router={props.router} />
+    </Providers>
   );
 }
 
-/** Shown instead of the app: no session, or the bootstrap failed. */
-export function Notice(props: {
-  i18n: i18n;
-  message: "app.signed_out" | "app.load_failed";
-}) {
-  return (
-    <I18nextProvider i18n={props.i18n}>
-      <Direction>
-        <NoticeText message={props.message} />
-      </Direction>
-    </I18nextProvider>
-  );
-}
-
-function NoticeText({ message }: { message: string }) {
+/** Shown when the app could not find out who is signed in. */
+function LoadFailed(props: { onRetry: () => void }) {
   const { t } = useTranslation();
   return (
-    <main className="flex min-block-screen items-center justify-center p-3">
-      <div className="flex max-inline-sm flex-col items-center gap-5 rounded-3xl bg-card p-8 text-center inset-shadow-rim">
-        <span className="flex block-12 inline-12 items-center justify-center rounded-xl bg-primary text-primary-foreground">
-          <Logo className="block-9 inline-9" />
-        </span>
-        <p>{t(message)}</p>
-      </div>
-    </main>
+    <EntryPage title={t("app.name")} description={t("app.load_failed")}>
+      <Button variant="secondary" onClick={props.onRetry}>
+        {t("app.retry")}
+      </Button>
+    </EntryPage>
   );
+}
+
+/** What the app is given to run with. */
+export interface SessionOptions {
+  i18n: i18n;
+  modules: readonly WebModule[];
+  api: Api;
+  /** Leaves the app after signing out. A full page load by default. */
+  leave?: () => void;
+  history?: RouterHistory;
+}
+
+/** A step of the session, with the app's router once the session is ready. */
+export interface Opened {
+  /** Where the person stands, from `loadSession`; `failed` when unknown. */
+  state: SessionState | "failed";
+  router: AppRouter | null;
+}
+
+/** A fresh page load of the app's first page. */
+function leaveToStart() {
+  window.location.assign("/");
+}
+
+/**
+ * Gets a step ready to show. For a ready session that is the app itself:
+ * the enabled modules' messages, the router for this user and organization,
+ * and the page that was asked for, loaded before anything is drawn.
+ */
+export async function open(
+  options: SessionOptions,
+  state: SessionState | "failed",
+): Promise<Opened> {
+  if (state === "failed" || state.status !== "ready") {
+    return { state, router: null };
+  }
+  const { i18n, modules, api, history } = options;
+  const leave = options.leave ?? leaveToStart;
+  const installed = new Set(modules.map((module) => module.id));
+  await loadModuleMessages(
+    i18n,
+    state.bootstrap.modules.filter((id) => installed.has(id)),
+  );
+  const router = createAppRouter({
+    modules,
+    bootstrap: state.bootstrap,
+    user: state.user,
+    // Nothing of the session stays in memory: the app is loaded again.
+    signOut: async () => {
+      await signOut(api);
+      leave();
+    },
+    ...(history ? { history } : {}),
+  });
+  await router.load();
+  return { state, router };
+}
+
+/**
+ * The whole web app. It shows the step the session is at: the sign-in page,
+ * the organization choice, or the app itself. The sign-in page appears at
+ * whatever address was opened, so after signing in the person is on the
+ * page they asked for.
+ */
+export function Session(props: SessionOptions & { initial: Opened }) {
+  const { api } = props;
+  const [{ state, router }, setOpened] = useState(props.initial);
+
+  const settle = async (next: Promise<SessionState>) => {
+    setOpened(await open(props, await next));
+  };
+  const leave = async () => {
+    await signOut(api);
+    (props.leave ?? leaveToStart)();
+  };
+
+  let page: ReactNode;
+  if (state === "failed") {
+    page = <LoadFailed onRetry={() => window.location.reload()} />;
+  } else if (state.status === "signed-out") {
+    page = (
+      <SignIn onSignIn={(credentials) => settle(signIn(api, credentials))} />
+    );
+  } else if (state.status === "organizations") {
+    const { user } = state;
+    page = (
+      <Organizations
+        user={user}
+        organizations={state.organizations}
+        onChoose={(orgId) => settle(chooseOrganization(api, user, orgId))}
+        onSignOut={leave}
+      />
+    );
+  } else {
+    page = router ? <RouterProvider router={router} /> : null;
+  }
+  return <Providers i18n={props.i18n}>{page}</Providers>;
 }

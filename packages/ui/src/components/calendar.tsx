@@ -58,7 +58,9 @@ function Calendar({
       locale={locale}
       formatters={{
         formatMonthDropdown: (date) =>
-          dateTimeFormat(locale.code, { month: "short" }).format(date),
+          dateTimeFormat(locale.code ?? appLocale, { month: "short" }).format(
+            date,
+          ),
         ...(weekdayName ? { formatWeekdayName: weekdayName } : {}),
         ...formatters,
       }}
