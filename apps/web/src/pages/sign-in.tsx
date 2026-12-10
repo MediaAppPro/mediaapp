@@ -18,9 +18,13 @@ const INVALID_CREDENTIALS = "error.auth.invalid_credentials";
  */
 export function SignIn(props: {
   onSignIn: (credentials: Credentials) => Promise<void>;
+  /** An error code to open with, when a step before led here. */
+  reason?: string | undefined;
 }) {
   const { t } = useTranslation();
-  const [failure, setFailure] = useState<unknown>(null);
+  const [failure, setFailure] = useState<unknown>(() =>
+    props.reason ? new ApiError(0, props.reason) : null,
+  );
   const element = useRef<HTMLFormElement>(null);
   const form = useForm({
     defaultValues: { email: "", password: "" },
