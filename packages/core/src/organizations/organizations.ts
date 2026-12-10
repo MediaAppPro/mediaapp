@@ -153,7 +153,10 @@ export function listOrganizations(
   );
 }
 
-/** How long a membership check is cached. Removal deletes it at once. */
+/**
+ * How long a membership check is cached. A role change and a removal do not
+ * wait for it: they hold the entry empty for this long (see `holdRole`).
+ */
 const MEMBERSHIP_TTL_SECONDS = 60;
 
 const membershipKey = (orgId: string, userId: string) =>
@@ -192,8 +195,8 @@ export async function findRole(
   if (!row) return undefined;
 
   try {
-    // Only where the cache is empty: never over what a role change wrote
-    // since this request read the role (see `holdRole`).
+    // Only where the cache is empty: never over what a role change or a
+    // removal wrote since this request read the role (see `holdRole`).
     await cache.set(key, row.role, "EX", MEMBERSHIP_TTL_SECONDS, "NX");
   } catch (error) {
     onCacheError?.("set", error);
