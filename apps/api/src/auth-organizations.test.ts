@@ -6,6 +6,7 @@ import {
   findRole,
   mayChangeRole,
   openSetup,
+  removeMember,
   syncMultiTenant,
   withOrgContext,
 } from "@mediaapp/core";
@@ -424,6 +425,29 @@ describe("organizations and invitations", () => {
     });
   });
 
+  /** The same cache, with every write and delete held back until `release`. */
+  const slowCache = () => {
+    let reached = (): void => undefined;
+    const atWrite = new Promise<void>((resolve) => (reached = resolve));
+    let release = (): void => undefined;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    type Method = (...values: unknown[]) => unknown;
+    const slow = new Proxy(cache, {
+      get(target, property) {
+        const value: unknown = Reflect.get(target, property);
+        if (typeof value !== "function") return value;
+        const method = (value as Method).bind(target);
+        if (property !== "set" && property !== "del") return method;
+        return async (...values: unknown[]) => {
+          reached();
+          await held;
+          return method(...values);
+        };
+      },
+    });
+    return { cache: slow, atWrite, release };
+  };
+
   describe("removing members", () => {
     let orgC: string;
     let otherOwner: string;
@@ -525,6 +549,91 @@ describe("organizations and invitations", () => {
       const response = await remove(otherOwner, "member1@gamma.example");
       expect(response.statusCode).toBe(404);
       expect(response.json().code).toBe("error.organization.member_not_found");
+    });
+
+    it("does not let a request of a removed member put their role back in the cache", async () => {
+      // A request of the member reads the role from the database just
+      // before the removal commits, and writes it to the cache just after.
+      // Left alone, the removed member would keep access until it expired.
+      const leaver = await join(
+        await invite(otherOwner, "leaver1@gamma.example"),
+      );
+      const leaverId = await userId("leaver1@gamma.example");
+      const services = { db: database.client.db, cache };
+      const slow = slowCache();
+
+      const reading = findRole(
+        { ...services, cache: slow.cache },
+        orgC,
+        leaverId,
+      );
+      await slow.atWrite;
+      await removeMember(
+        services,
+        orgC,
+        await userId("owner2@gamma.example"),
+        leaverId,
+      );
+      slow.release();
+      // The request that was under way keeps what it read.
+      expect(await reading).toBe("member");
+      // Every request after the removal finds no membership.
+      expect(await findRole(services, orgC, leaverId)).toBeUndefined();
+      expect(await findRole(services, orgC, leaverId)).toBeUndefined();
+      const response = await currentOrg(leaver);
+      expect(response.statusCode).toBe(403);
+      expect(response.json().code).toBe("error.organization.not_member");
+    });
+
+    it("holds no row locked while a removal waits for the cache", async () => {
+      // A slow Valkey must not keep the remover's row locked: another
+      // removal by the same owner goes through meanwhile. Only the second
+      // owner is left in this organization by now.
+      await join(await invite(otherOwner, "leaver2@gamma.example"));
+      await join(await invite(otherOwner, "leaver3@gamma.example"));
+      const ownerId = await userId("owner2@gamma.example");
+      const services = { db: database.client.db, cache };
+      const slow = slowCache();
+
+      const waiting = removeMember(
+        { ...services, cache: slow.cache },
+        orgC,
+        ownerId,
+        await userId("leaver2@gamma.example"),
+      );
+      await slow.atWrite;
+      const meanwhile = removeMember(
+        services,
+        orgC,
+        ownerId,
+        await userId("leaver3@gamma.example"),
+      ).then(() => "done");
+      const late = new Promise<string>((resolve) =>
+        setTimeout(() => resolve("still waiting"), 3000),
+      );
+      expect(await Promise.race([meanwhile, late])).toBe("done");
+      // Nothing of the waiting removal has happened yet.
+      expect(await membershipCount(orgC, "leaver2@gamma.example")).toBe(1);
+
+      slow.release();
+      await waiting;
+      expect(await membershipCount(orgC, "leaver2@gamma.example")).toBe(0);
+    });
+
+    it("removes no one while the cache cannot be told", async () => {
+      // The role would stay cached, so the removal fails as a whole.
+      await join(await invite(otherOwner, "leaver4@gamma.example"));
+      const down = unreachableCache();
+      await expect(
+        removeMember(
+          { db: database.client.db, cache: down },
+          orgC,
+          await userId("owner2@gamma.example"),
+          await userId("leaver4@gamma.example"),
+        ),
+      ).rejects.toMatchObject({ code: "error.service.unavailable" });
+      down.disconnect();
+      expect(await membershipCount(orgC, "leaver4@gamma.example")).toBe(1);
     });
   });
 
@@ -743,29 +852,6 @@ describe("organizations and invitations", () => {
       expect((await currentOrg(member)).json().role).toBe("member");
       expect((await request("GET", MEMBERS, member)).statusCode).toBe(403);
     });
-
-    /** The same cache, with every write held back until `release`. */
-    const slowCache = () => {
-      let reached = (): void => undefined;
-      const atWrite = new Promise<void>((resolve) => (reached = resolve));
-      let release = (): void => undefined;
-      const held = new Promise<void>((resolve) => (release = resolve));
-      type Method = (...values: unknown[]) => unknown;
-      const slow = new Proxy(cache, {
-        get(target, property) {
-          const value: unknown = Reflect.get(target, property);
-          if (typeof value !== "function") return value;
-          const method = (value as Method).bind(target);
-          if (property !== "set") return method;
-          return async (...values: unknown[]) => {
-            reached();
-            await held;
-            return method(...values);
-          };
-        },
-      });
-      return { cache: slow, atWrite, release };
-    };
 
     it("does not let a request that read the old role put it back in the cache", async () => {
       // A request reads the role from the database just before the change
