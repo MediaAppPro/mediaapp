@@ -65,6 +65,36 @@ function Parked({ parked }: { parked: ModuleState["parked"] }) {
   );
 }
 
+/**
+ * How much work is kept for a module right now, said before it is turned
+ * off (module contract, section 7). It informs; it does not block.
+ */
+export function PendingWork({ parked }: { parked: ModuleState["parked"] }) {
+  const { t } = useTranslation();
+  const kept = (["hold", "resume", "expire"] as const).filter(
+    (policy) => parked[policy] > 0,
+  );
+  if (kept.length === 0) {
+    return (
+      <p className="text-sm text-muted-foreground">
+        {t("app.modules.pending.none")}
+      </p>
+    );
+  }
+  return (
+    <div className="flex flex-col gap-1 text-sm">
+      <p>{t("app.modules.pending")}</p>
+      <ul className="list-disc ps-5">
+        {kept.map((policy) => (
+          <li key={policy}>
+            {t(`app.modules.pending.${policy}`, { count: parked[policy] })}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 function ModuleRow(props: {
   module: ModuleState;
   busy: boolean;
@@ -200,6 +230,9 @@ export function ModuleList(props: {
               {t(`app.modules.${asked?.kind ?? "off"}.description`)}
             </DialogDescription>
           </DialogHeader>
+          {asked?.kind === "off" ? (
+            <PendingWork parked={asked.module.parked} />
+          ) : null}
           <DialogFooter>
             <DialogClose render={<Button variant="secondary" />}>
               {t("app.modules.cancel")}

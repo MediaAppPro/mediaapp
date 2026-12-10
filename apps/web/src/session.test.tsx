@@ -13,6 +13,7 @@ import {
 } from "@mediaapp/shared";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { renderToString } from "react-dom/server";
+import { I18nextProvider } from "react-i18next";
 import {
   ApiError,
   INVALID,
@@ -65,6 +66,7 @@ import {
   signInToAccept,
   signOut,
 } from "./session.ts";
+import { PendingWork } from "./pages/modules.tsx";
 
 const user: SessionUser = {
   id: "0198f2c4-7b8e-7a51-9b3c-2f4d6e8a0c01",
@@ -1123,6 +1125,36 @@ describe("the modules page", () => {
     expect(off).not.toContain("Run held jobs");
     // The rail leads here.
     expect(html).toMatch(/href="\/settings\/modules"/);
+  });
+
+  it("says how much work is kept before a module is turned off", async () => {
+    const said = async (
+      locale: Locale,
+      parked: { expire: number; resume: number; hold: number },
+    ) =>
+      renderToString(
+        <I18nextProvider i18n={await createI18n(locale, [notes])}>
+          <PendingWork parked={parked} />
+        </I18nextProvider>,
+      );
+    const none = await said("en", { expire: 0, resume: 0, hold: 0 });
+    expect(none).toContain("No work is kept for this module now.");
+    expect(none).not.toContain("<li");
+
+    // One line for each kind that has work, counted in words that fit.
+    const some = await said("en", { expire: 0, resume: 1, hold: 3 });
+    expect(some).toContain("Kept for this module now:");
+    expect(some.match(/<li/g)).toHaveLength(2);
+    expect(some).toContain("3 jobs held for your decision");
+    expect(some).toContain("1 job that continues when the module is on again");
+    expect(some).not.toContain("expire");
+
+    // Arabic has its own word forms for one, two, a few and many.
+    const arabic = await said("ar", { expire: 11, resume: 2, hold: 3 });
+    expect(arabic).toContain("3 مهام معلّقة تنتظر قرارك");
+    expect(arabic).toContain("مهمتان تُستأنفان عند تشغيل الوحدة من جديد");
+    expect(arabic).toContain("11 مهمة تنتهي صلاحيتها إذا بقيت الوحدة موقوفة");
+    expect(arabic).not.toMatch(OTHER_DIGITS);
   });
 
   it("says so when no module is installed, in Arabic too", async () => {
