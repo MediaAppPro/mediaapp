@@ -12,6 +12,7 @@
   "dependencies": {
     "@mediaapp/shared": "workspace:*",
     "@mediaapp/ui": "workspace:*",
+    "@tanstack/react-form": "catalog:",
     "@tanstack/react-router": "catalog:",
     "i18next": "catalog:",
     "lucide-react": "catalog:",

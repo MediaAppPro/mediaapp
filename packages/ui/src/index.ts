@@ -44,9 +44,18 @@ export {
   DropdownMenuTrigger,
 } from "./components/dropdown-menu.tsx";
 export { Entrance } from "./components/entrance.tsx";
+export {
+  Field,
+  FieldDescription,
+  FieldError,
+  FieldGroup,
+  FieldLabel,
+} from "./components/field.tsx";
 export { IconChip } from "./components/icon-chip.tsx";
+export { Input } from "./components/input.tsx";
 export { Logo } from "./components/logo.tsx";
 export { PageHeader } from "./components/page-header.tsx";
+export { PasswordInput } from "./components/password-input.tsx";
 export {
   Item,
   ItemContent,
@@ -89,7 +98,12 @@ export {
   TooltipProvider,
   TooltipTrigger,
 } from "./components/tooltip.tsx";
-export { formatDay, useLocale } from "./lib/locale.ts";
+export {
+  dateTimeFormat,
+  formatDay,
+  numberFormat,
+  useLocale,
+} from "./lib/locale.ts";
 export { enterStyle } from "./lib/motion.ts";
 export { UI_NAMESPACE, uiMessages } from "./messages.ts";
 export {

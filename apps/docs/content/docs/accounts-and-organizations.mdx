@@ -4,8 +4,10 @@ description: First-run setup, signing in, organizations, members and invitations
 ---
 
 <Callout>
-  The web pages for these steps are not built yet. Until they are, each step is
-  available through the API routes listed at the end of this page.
+  Signing in, choosing an organization and signing out have their web pages. The
+  pages for first-run setup, invitations and members are not built yet; until
+  they are, those steps are available through the API routes listed at the end
+  of this page.
 </Callout>
 
 ## First-run setup
@@ -29,8 +31,26 @@ you in.
 
 ## Signing in
 
-You sign in with your email and password. Your session is stored in
-PostgreSQL, with Valkey as a fast cache in front of it:
+Open MediaApp at its address. Without a session it shows the sign-in page,
+whatever page you asked for, and takes you to that page once you are in. You
+sign in with your email and password.
+
+- A wrong email or a wrong password gets the same answer; the page does not
+  say which one was wrong.
+- The page is in the language of your browser. The other language is one
+  press away under the form, and your choice is remembered on that device.
+- A forgotten password cannot be reset from the page yet. Ask an
+  administrator of your organization.
+
+If you belong to one organization, it opens. If you belong to several, you
+choose the one to work in each time you sign in. If you belong to none, the
+page says so; ask an administrator for an invitation.
+
+**Sign out** is in the account menu, at the end of the rail. It ends the
+session on the server and loads the sign-in page afresh.
+
+Your session is stored in PostgreSQL, with Valkey as a fast cache in front of
+it:
 
 - If Valkey stops or loses its data, everyone stays signed in.
 - While Valkey is unreachable, signing out and ending other sessions are
@@ -97,6 +117,7 @@ An invitation:
 | ----------------------------------------------- | ---------------------------------------------------------- |
 | `GET /api/setup`                                | Whether first-run setup is open                            |
 | `POST /api/setup`                               | Create the owner and the organization with the setup token |
+| `GET /api/auth/get-session`                     | Who is signed in, or `null`                                |
 | `POST /api/auth/sign-in/email`                  | Sign in                                                    |
 | `POST /api/auth/sign-out`                       | Sign out                                                   |
 | `GET /api/organizations`                        | Your organizations and your role in each                   |

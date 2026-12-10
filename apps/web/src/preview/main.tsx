@@ -21,7 +21,7 @@ import { I18nextProvider, useTranslation } from "react-i18next";
 import { App } from "../app.tsx";
 import { createI18n, loadModuleMessages } from "../i18n.ts";
 import { directionOf, resolveLocale } from "../locale.ts";
-import { deviceStore, readLocale } from "../preferences.ts";
+import { applyTheme, deviceStore, readLocale } from "../preferences.ts";
 import { createAppRouter } from "../router.tsx";
 import { Preview } from "./preview.tsx";
 
@@ -34,11 +34,11 @@ const locale =
 document.documentElement.lang = locale;
 document.documentElement.dir = directionOf(locale);
 
-// Without a choice the colour scheme follows the system; the theme does that
-// on its own. A `light` or `dark` class on <html> overrides it.
+// preview.html has already applied the colour scheme saved on this device.
+// `?theme=` overrides it for this visit, without saving.
 const theme = new URLSearchParams(location.search).get("theme");
 if (theme === "light" || theme === "dark") {
-  document.documentElement.classList.add(theme);
+  applyTheme(document.documentElement, theme);
 }
 
 // The destinations of the direction's reference board. Each shows the same

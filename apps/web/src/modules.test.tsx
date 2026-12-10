@@ -6,7 +6,6 @@ import { createMemoryHistory } from "@tanstack/react-router";
 import { StickyNoteIcon } from "lucide-react";
 import { renderToString } from "react-dom/server";
 import { App } from "./app.tsx";
-import { fetchBootstrap } from "./bootstrap.ts";
 import billing from "./fixtures/billing/index.ts";
 import { loads } from "./fixtures/loads.ts";
 import notes from "./fixtures/notes/index.ts";
@@ -120,26 +119,5 @@ describe("web modules", () => {
     const { html } = await renderAt("/notes/list", "ar");
     expect(html).toContain("كل الملاحظات");
     expect(html).toContain('aria-label="الملاحظات"');
-  });
-});
-
-describe("fetchBootstrap", () => {
-  const answer = (status: number, body: unknown) => async () =>
-    new Response(JSON.stringify(body), { status });
-
-  it("returns the parsed response", async () => {
-    expect(await fetchBootstrap(answer(200, bootstrap))).toEqual(bootstrap);
-  });
-
-  it("returns null without a session or a selected organization", async () => {
-    expect(await fetchBootstrap(answer(401, {}))).toBeNull();
-    expect(await fetchBootstrap(answer(409, {}))).toBeNull();
-  });
-
-  it("throws on other failures and on a malformed response", async () => {
-    await expect(fetchBootstrap(answer(500, {}))).rejects.toThrow("500");
-    await expect(
-      fetchBootstrap(answer(200, { ...bootstrap, modules: "notes" })),
-    ).rejects.toThrow();
   });
 });

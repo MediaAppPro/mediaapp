@@ -1,4 +1,4 @@
-import type { Bootstrap, Role } from "@mediaapp/shared";
+import type { Bootstrap, Role, SessionUser } from "@mediaapp/shared";
 import { PageHeader, type WebModule } from "@mediaapp/ui";
 import {
   type AnyRoute,
@@ -15,13 +15,22 @@ import { Shell } from "./shell/shell.tsx";
 interface AppContext {
   navigation: NavigationItem[];
   role: Role;
+  /** Who is signed in. Absent where there is no session, as on the preview. */
+  user?: SessionUser;
+  /** Ends the session and leaves the app. Absent where there is no session. */
+  signOut?: () => Promise<void>;
 }
 
 function Root() {
-  const { navigation, role }: AppContext = useRouteContext({
-    from: "__root__",
-  });
-  return <Shell navigation={navigation} role={role} />;
+  const context: AppContext = useRouteContext({ from: "__root__" });
+  return (
+    <Shell
+      navigation={context.navigation}
+      role={context.role}
+      {...(context.user ? { user: context.user } : {})}
+      {...(context.signOut ? { onSignOut: context.signOut } : {})}
+    />
+  );
 }
 
 function Home() {
@@ -65,9 +74,11 @@ function createRouteTree(moduleRoutes: (root: AnyRoute) => AnyRoute[]) {
 export function createAppRouter(options: {
   modules: readonly WebModule[];
   bootstrap: Pick<Bootstrap, "modules" | "permissions" | "role">;
+  user?: SessionUser;
+  signOut?: () => Promise<void>;
   history?: RouterHistory;
 }) {
-  const { modules, bootstrap, history } = options;
+  const { modules, bootstrap, user, signOut, history } = options;
   const enabled = new Set(bootstrap.modules);
   const routeTree = createRouteTree((root) =>
     modules
@@ -86,6 +97,8 @@ export function createAppRouter(options: {
     context: {
       navigation: navigationFor(modules, bootstrap),
       role: bootstrap.role,
+      ...(user ? { user } : {}),
+      ...(signOut ? { signOut } : {}),
     },
     ...(history ? { history } : {}),
   });

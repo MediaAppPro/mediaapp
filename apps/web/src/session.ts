@@ -1,0 +1,155 @@
+// Who is signed in and which organization they work in. The steps between
+// opening the app and seeing it: no session (sign in), a session without an
+// organization (choose one), and both (the app).
+import {
+  type Bootstrap,
+  type Role,
+  type SessionUser,
+  accountRoutes,
+  bootstrapRoutes,
+  sessionRoutes,
+} from "@mediaapp/shared";
+import { type Api, ApiError } from "./api.ts";
+
+export interface Organization {
+  orgId: string;
+  slug: string;
+  name: string;
+  role: Role;
+}
+
+export type SessionState =
+  | { status: "signed-out" }
+  /** Signed in, with no organization selected: several to choose from, or none. */
+  | {
+      status: "organizations";
+      user: SessionUser;
+      organizations: Organization[];
+    }
+  | { status: "ready"; user: SessionUser; bootstrap: Bootstrap };
+
+export interface Credentials {
+  email: string;
+  password: string;
+}
+
+/** The codes that mean "signed in, but no organization is selected". */
+const NO_ORGANIZATION: ReadonlySet<string> = new Set([
+  "error.organization.not_selected",
+  // The membership ended; the server has cleared the selection.
+  "error.organization.not_member",
+]);
+
+const UNAUTHENTICATED = "error.auth.unauthenticated";
+
+/**
+ * The server opened a session and the browser did not keep it: the next
+ * request arrived without one. Usually cookies are blocked for the site.
+ */
+export const SESSION_NOT_KEPT = "error.session.not_kept";
+
+/** The selected organization's bootstrap, or why there is none. */
+async function openOrganization(
+  api: Api,
+): Promise<Bootstrap | "signed-out" | "none"> {
+  try {
+    return await api(bootstrapRoutes.getBootstrap);
+  } catch (error) {
+    if (error instanceof ApiError) {
+      if (error.code === UNAUTHENTICATED) return "signed-out";
+      if (NO_ORGANIZATION.has(error.code)) return "none";
+    }
+    throw error;
+  }
+}
+
+/** Selects an organization for the session and opens it. */
+async function openChosen(
+  api: Api,
+  user: SessionUser,
+  orgId: string,
+): Promise<SessionState> {
+  await api(accountRoutes.selectOrganization, { body: { orgId } });
+  const bootstrap = await api(bootstrapRoutes.getBootstrap);
+  return { status: "ready", user, bootstrap };
+}
+
+/**
+ * Selects the organization a person chose and opens it. Each session has
+ * its own selection, so a new session starts without one. It rejects only
+ * with the server's refusal of the choice itself: once the choice is saved,
+ * an organization that does not open is the app failing to load (`failed`),
+ * and loading again opens the saved choice without sending it twice.
+ */
+export async function chooseOrganization(
+  api: Api,
+  user: SessionUser,
+  orgId: string,
+): Promise<SessionState | "failed"> {
+  await api(accountRoutes.selectOrganization, { body: { orgId } });
+  try {
+    const bootstrap = await api(bootstrapRoutes.getBootstrap);
+    return { status: "ready", user, bootstrap };
+  } catch {
+    return "failed";
+  }
+}
+
+/**
+ * Where the person stands. With a session and no organization selected, the
+ * only organization is selected for them; several are left to choose from.
+ */
+export async function loadSession(api: Api): Promise<SessionState> {
+  const [current, opened] = await Promise.all([
+    api(sessionRoutes.currentSession),
+    openOrganization(api),
+  ]);
+  if (!current || opened === "signed-out") return { status: "signed-out" };
+  const { user } = current;
+  if (opened !== "none") return { status: "ready", user, bootstrap: opened };
+  const organizations = await api(accountRoutes.listOrganizations);
+  const [only] = organizations;
+  if (only && organizations.length === 1) {
+    return openChosen(api, user, only.orgId);
+  }
+  return { status: "organizations", user, organizations };
+}
+
+/**
+ * Where the person stands after a step that opened a session on the server
+ * (signing in). The step itself has succeeded and must not be repeated, so
+ * what goes wrong from here is not the step's refusal:
+ *
+ * - the app could not load: `failed`, shown with its own way to try again;
+ * - the browser did not keep the session: said in words, since the same
+ *   form shown again with no message would look like nothing happened.
+ */
+export async function afterSessionOpened(
+  api: Api,
+): Promise<SessionState | "failed"> {
+  let state: SessionState;
+  try {
+    state = await loadSession(api);
+  } catch {
+    return "failed";
+  }
+  if (state.status === "signed-out") throw new ApiError(0, SESSION_NOT_KEPT);
+  return state;
+}
+
+/**
+ * Signs in and answers with where the person stands now. It rejects only
+ * with the server's refusal of the sign-in itself.
+ */
+export async function signIn(
+  api: Api,
+  credentials: Credentials,
+): Promise<SessionState | "failed"> {
+  await api(sessionRoutes.signIn, { body: credentials });
+  return afterSessionOpened(api);
+}
+
+/** Ends the session on the server. */
+export async function signOut(api: Api): Promise<void> {
+  await api(sessionRoutes.signOut);
+}

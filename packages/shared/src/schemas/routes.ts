@@ -17,6 +17,32 @@ export interface RouteDefinition {
   schema: RouteSchema;
 }
 
+/** What a client sends as a route's body, before the schema trims it. */
+export type RouteBody<R extends RouteDefinition> = R["schema"] extends {
+  body: z.ZodType;
+}
+  ? z.input<R["schema"]["body"]>
+  : undefined;
+
+/** What a client sends as a route's query string. */
+export type RouteQuery<R extends RouteDefinition> = R["schema"] extends {
+  querystring: z.ZodType;
+}
+  ? z.input<R["schema"]["querystring"]>
+  : undefined;
+
+/** The values for the `:name` parts of a route's address. */
+export type RouteParams<R extends RouteDefinition> = R["schema"] extends {
+  params: z.ZodType;
+}
+  ? z.input<R["schema"]["params"]>
+  : undefined;
+
+/** What a route answers with when it succeeds. */
+export type RouteResponse<R extends RouteDefinition> = z.output<
+  R["schema"]["response"][keyof R["schema"]["response"]]
+>;
+
 const allRoutes: RouteDefinition[] = [];
 
 /**

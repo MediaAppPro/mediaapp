@@ -121,5 +121,13 @@
   "preview.stage.shoot": "التصوير",
   "preview.stage.edit": "المونتاج",
   "preview.stage.review": "المراجعة",
-  "preview.stage.publish": "النشر"
+  "preview.stage.publish": "النشر",
+  "preview.field.title": "حقول النماذج",
+  "preview.field.name": "الاسم",
+  "preview.field.name.placeholder": "اسمك الكامل",
+  "preview.field.name.help": "يظهر لمن تعمل معهم.",
+  "preview.field.email": "البريد الإلكتروني",
+  "preview.field.email.error": "أدخل بريدًا إلكترونيًا صحيحًا.",
+  "preview.field.password": "كلمة المرور",
+  "preview.field.disabled": "الاسم المختصر"
 }

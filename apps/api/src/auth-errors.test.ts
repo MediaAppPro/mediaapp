@@ -1,5 +1,6 @@
 // Better Auth's responses carry our codes, never its English text (#21).
 import { openSetup } from "@mediaapp/core";
+import { sessionRoutes } from "@mediaapp/shared";
 import type { FastifyInstance } from "fastify";
 import {
   AUTH_ERROR_CODES,
@@ -296,5 +297,46 @@ describe("/api/auth responses", () => {
     for (const listed of sessions.json()) {
       expect(listed).not.toHaveProperty("token");
     }
+  });
+
+  it("answers the session routes the way the web app reads them", async () => {
+    // The schemas in `packages/shared` are what the web app checks these
+    // answers against; this keeps them in step with Better Auth.
+    const { currentSession, signIn, signOut } = sessionRoutes;
+    const none = await send(currentSession.method, currentSession.url, {
+      headers: {},
+    });
+    expect(none.statusCode).toBe(200);
+    expect(currentSession.schema.response[200].parse(none.json())).toBeNull();
+
+    const signedIn = await send(signIn.method, signIn.url, {
+      payload: signIn.schema.body.parse({
+        email: " Owner@Example.com ",
+        password: PASSWORD,
+      }),
+    });
+    expect(signedIn.statusCode).toBe(200);
+    const { user } = signIn.schema.response[200].parse(signedIn.json());
+    expect(user.email).toBe("owner@example.com");
+    const fresh = cookiesFrom(signedIn.headers["set-cookie"]);
+
+    const current = await send(currentSession.method, currentSession.url, {
+      headers: { cookie: fresh },
+    });
+    expect(currentSession.schema.response[200].parse(current.json())).toEqual({
+      user,
+    });
+
+    const out = await send(signOut.method, signOut.url, {
+      headers: { cookie: fresh, ...ORIGIN },
+    });
+    expect(out.statusCode).toBe(200);
+    expect(signOut.schema.response[200].parse(out.json())).toEqual({
+      success: true,
+    });
+    const after = await send(currentSession.method, currentSession.url, {
+      headers: { cookie: fresh },
+    });
+    expect(after.json()).toBeNull();
   });
 });

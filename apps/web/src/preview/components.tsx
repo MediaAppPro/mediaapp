@@ -29,12 +29,19 @@ import {
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
+  Field,
+  FieldDescription,
+  FieldError,
+  FieldGroup,
+  FieldLabel,
   IconChip,
+  Input,
   Item,
   ItemContent,
   ItemDescription,
   ItemGroup,
   ItemTitle,
+  PasswordInput,
   SegmentedControl,
   SegmentedControlItem,
   Table,
@@ -49,8 +56,10 @@ import {
   TabsContent,
   TabsList,
   TabsTrigger,
+  dateTimeFormat,
   enterStyle,
   formatDay,
+  numberFormat,
   useLocale,
 } from "@mediaapp/ui";
 import {
@@ -228,7 +237,7 @@ function Cards({ index }: { index: number }) {
   const { t } = useTranslation();
   const locale = useLocale();
   const time = (hour: number) =>
-    new Intl.DateTimeFormat(locale, {
+    dateTimeFormat(locale, {
       hour: "2-digit",
       minute: "2-digit",
       hourCycle: "h23",
@@ -423,10 +432,43 @@ function Dates({ index }: { index: number }) {
   );
 }
 
+function Fields({ index }: { index: number }) {
+  const { t } = useTranslation();
+  const [name, setName] = useState("");
+  return (
+    <Section index={index} title={t("preview.field.title")}>
+      <FieldGroup className="max-inline-sm">
+        <Field>
+          <FieldLabel>{t("preview.field.name")}</FieldLabel>
+          <Input
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            placeholder={t("preview.field.name.placeholder")}
+          />
+          <FieldDescription>{t("preview.field.name.help")}</FieldDescription>
+        </Field>
+        <Field invalid>
+          <FieldLabel>{t("preview.field.email")}</FieldLabel>
+          <Input type="email" dir="ltr" defaultValue="hassan@" />
+          <FieldError>{t("preview.field.email.error")}</FieldError>
+        </Field>
+        <Field>
+          <FieldLabel>{t("preview.field.password")}</FieldLabel>
+          <PasswordInput defaultValue="correct horse" />
+        </Field>
+        <Field disabled>
+          <FieldLabel>{t("preview.field.disabled")}</FieldLabel>
+          <Input defaultValue="north-studio" dir="ltr" />
+        </Field>
+      </FieldGroup>
+    </Section>
+  );
+}
+
 function Members({ index }: { index: number }) {
   const { t } = useTranslation();
   const locale = useLocale();
-  const count = new Intl.NumberFormat(locale);
+  const count = numberFormat(locale);
   return (
     <Section index={index} title={t("preview.table.title")}>
       <Table>
@@ -481,6 +523,7 @@ export function Components() {
     Menu,
     RemoveDialog,
     Dates,
+    Fields,
     Members,
   ];
   return (

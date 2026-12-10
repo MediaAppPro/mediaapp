@@ -69,16 +69,18 @@ describe("the colour scheme", () => {
     expect([...set]).toEqual(["isolate"]);
   });
 
-  it("is applied by index.html from the same key, before the app loads", () => {
-    const html = readFileSync(
-      new URL("../index.html", import.meta.url),
-      "utf8",
-    );
-    const script = html.indexOf(`localStorage.getItem("${THEME_KEY}")`);
-    expect(script).toBeGreaterThan(-1);
-    // In the head, ahead of the app's own script.
-    expect(script).toBeLessThan(html.indexOf("</head>"));
-    expect(script).toBeLessThan(html.indexOf('type="module"'));
+  it("is applied by each page from the same key, before the app loads", () => {
+    const scripts = ["../index.html", "../preview.html"].map((page) => {
+      const html = readFileSync(new URL(page, import.meta.url), "utf8");
+      const at = html.indexOf(`localStorage.getItem("${THEME_KEY}")`);
+      expect(at).toBeGreaterThan(-1);
+      // In the head, ahead of the page's own script.
+      expect(at).toBeLessThan(html.indexOf("</head>"));
+      expect(at).toBeLessThan(html.indexOf('type="module"'));
+      return html.slice(html.indexOf("<script>"), html.indexOf("</script>"));
+    });
+    // The app and the preview page carry the same script.
+    expect(scripts[1]).toBe(scripts[0]);
   });
 });
 

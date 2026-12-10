@@ -260,6 +260,11 @@ export default defineWebModule({
   والتاريخ بلغة المستخدم. أما نصوصها الخاصة، مثل «إغلاق» في مربع الحوار، فهي
   مترجمة مسبقًا.
 
+- **الأرقام والتواريخ والأوقات** تُنسَّق بالدوال `numberFormat`
+  و`dateTimeFormat` و`formatDay` من الحزمة نفسها. الأرقام لاتينية (0-9) في
+  اللغتين، وهذه الدوال تُبقيها كذلك؛ ويرفض ESLint استخدام `Intl.NumberFormat`
+  و`Intl.DateTimeFormat` و`toLocaleString` مباشرة.
+
 - **المظهر والحركة** يأتيان من الحزمة نفسها. سِمتها تعرّف الألوان وأنصاف
   الأقطار وظلَّي الحافة والرفع والمُدد ومنحنيات الحركة على هيئة أدوات Tailwind
   (`bg-card` و`bg-well` و`rounded-2xl` و`inset-shadow-rim` و`duration-base`

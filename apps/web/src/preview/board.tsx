@@ -17,7 +17,9 @@ import {
   ItemTitle,
   SegmentedControl,
   SegmentedControlItem,
+  dateTimeFormat,
   enterStyle,
+  numberFormat,
   useLocale,
 } from "@mediaapp/ui";
 import {
@@ -38,10 +40,10 @@ const TOTAL = 6;
 const HOURS = [9, 10, 11, 12, 13, 14, 15, 16, 17] as const;
 const NOW = 13;
 
-/** "09:00", in the digits of the language shown. */
+/** "09:00". */
 function useClock(): (hour: number) => string {
   const locale = useLocale();
-  const format = new Intl.DateTimeFormat(locale, {
+  const format = dateTimeFormat(locale, {
     hour: "2-digit",
     minute: "2-digit",
     hourCycle: "h23",
@@ -71,7 +73,7 @@ const stats: readonly {
 
 function Stats() {
   const { t } = useTranslation();
-  const count = new Intl.NumberFormat(useLocale());
+  const count = numberFormat(useLocale());
   return (
     <div className="flex flex-wrap items-stretch gap-3">
       {stats.map((stat, index) => (
@@ -273,7 +275,7 @@ const ROWS = 5;
 function DayChart() {
   const { t } = useTranslation();
   const clock = useClock();
-  const count = new Intl.NumberFormat(useLocale());
+  const count = numberFormat(useLocale());
   const [range, setRange] = useState("day");
   return (
     <Card
