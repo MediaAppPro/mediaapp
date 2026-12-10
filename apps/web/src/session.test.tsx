@@ -260,6 +260,21 @@ describe("where a person stands", () => {
     expect(await loadSession(api)).toEqual({ status: "setup" });
   });
 
+  it("keeps the sign-in page when it cannot tell whether setup is open", async () => {
+    // Signing in may well work; the load-failed page would hide the form.
+    for (const answer of [
+      [503, refused("error.service.unavailable")],
+      [502, "<html>Bad gateway</html>"],
+    ] as const) {
+      const { api } = server({
+        [GET_SESSION]: [200, null],
+        [GET_BOOTSTRAP]: [401, refused("error.auth.unauthenticated")],
+        [SETUP]: answer,
+      });
+      expect(await loadSession(api)).toEqual({ status: "signed-out" });
+    }
+  });
+
   it("sets up, and is in the app as the owner", async () => {
     const { api, calls } = server({
       [`POST ${accountRoutes.setup.url}`]: [
@@ -504,6 +519,25 @@ describe("where a person stands", () => {
     expect(calls[0]?.body).toEqual({ orgId: south.orgId });
     await signOut(api);
     expect(calls.at(-1)?.route).toBe(SIGN_OUT);
+  });
+
+  it("does not ask for a choice again once it is saved", async () => {
+    // Shown as a refusal on the list, choosing again would send it twice.
+    const { api, calls } = server({
+      [SELECT]: [204],
+      [GET_BOOTSTRAP]: [503, refused("error.service.unavailable")],
+    });
+    expect(await chooseOrganization(api, user, south.orgId)).toBe("failed");
+    expect(calls.filter((call) => call.route === SELECT)).toHaveLength(1);
+
+    // A choice the server refuses is still the list's to show.
+    const gone = server({
+      [SELECT]: [403, refused("error.organization.not_member")],
+    });
+    await expect(
+      chooseOrganization(gone.api, user, south.orgId),
+    ).rejects.toMatchObject({ code: "error.organization.not_member" });
+    expect(gone.calls).toHaveLength(1);
   });
 });
 
