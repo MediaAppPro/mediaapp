@@ -44,8 +44,14 @@ function DatePicker({
         <CalendarIcon />
         {value ? formatDay(locale, value) : placeholder}
       </PopoverTrigger>
-      <PopoverContent align="start" className="inline-auto p-0">
+      {/* The calendar takes focus itself: the selected day, or today. */}
+      <PopoverContent
+        align="start"
+        initialFocus={false}
+        className="inline-auto p-0"
+      >
         <Calendar
+          autoFocus
           mode="single"
           selected={value}
           {...(value ? { defaultMonth: value } : {})}

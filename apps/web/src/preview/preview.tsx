@@ -1,6 +1,7 @@
 import {
   Button,
   Entrance,
+  Logo,
   SlidingIndicator,
   Tabs,
   TabsContent,
@@ -56,11 +57,8 @@ function Rail() {
   return (
     <aside className="sticky inset-bs-3 flex block-[calc(100dvb-1.5rem)] inline-18 shrink-0 enter-rise flex-col items-center justify-between gap-4 self-start py-2">
       <div className="flex flex-col items-center gap-4">
-        <span
-          aria-hidden="true"
-          className="flex block-12 inline-12 items-center justify-center rounded-xl bg-primary text-base font-semibold text-primary-foreground"
-        >
-          M
+        <span className="flex block-12 inline-12 items-center justify-center rounded-xl bg-primary text-primary-foreground">
+          <Logo className="block-9 inline-9" />
         </span>
         <Button
           variant="secondary"
