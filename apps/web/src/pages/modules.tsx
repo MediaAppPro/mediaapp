@@ -34,16 +34,20 @@ import {
 } from "../module-admin.ts";
 import { SessionRefresh } from "../refresh.ts";
 import { Failure } from "./entry.tsx";
+import { SettingsNav } from "./settings-nav.tsx";
 
 const route = getRouteApi("/settings/modules");
 
 function Header() {
   const { t } = useTranslation();
   return (
-    <PageHeader
-      title={t("app.modules.title")}
-      description={t("app.modules.description")}
-    />
+    <>
+      <SettingsNav />
+      <PageHeader
+        title={t("app.modules.title")}
+        description={t("app.modules.description")}
+      />
+    </>
   );
 }
 

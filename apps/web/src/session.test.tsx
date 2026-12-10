@@ -11,6 +11,7 @@ import {
   accountRoutes,
   sessionRoutes,
 } from "@mediaapp/shared";
+import { Dialog } from "@mediaapp/ui";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { renderToString } from "react-dom/server";
 import { I18nextProvider } from "react-i18next";
@@ -36,6 +37,17 @@ import {
   issueMessage,
 } from "./explain.ts";
 import notes from "./fixtures/notes/index.ts";
+import {
+  type Member,
+  changeMemberRole,
+  fullLink,
+  inviteMember,
+  listMembers,
+  mayRemove,
+  removeMember,
+  rolesToGive,
+  rolesToInvite,
+} from "./member-admin.ts";
 import {
   type ModuleState,
   decideHeldJobs,
@@ -66,6 +78,7 @@ import {
   signInToAccept,
   signOut,
 } from "./session.ts";
+import { InvitationMade } from "./pages/members.tsx";
 import { PendingWork } from "./pages/modules.tsx";
 
 const user: SessionUser = {
@@ -1123,8 +1136,14 @@ describe("the modules page", () => {
     expect(off).toMatch(/role="switch"[^>]*aria-checked="false"/);
     expect(off).toContain("to resume 1 · to expire 2");
     expect(off).not.toContain("Run held jobs");
-    // The rail leads here.
-    expect(html).toMatch(/href="\/settings\/modules"/);
+    // The rail leads to the settings, and the settings lead here.
+    expect(tagWith(html, 'href="/settings"')).toContain('aria-current="page"');
+    expect(tagWith(html, 'href="/settings/modules"')).toContain(
+      'aria-current="page"',
+    );
+    expect(tagWith(html, 'href="/settings/members"')).not.toContain(
+      "aria-current",
+    );
   });
 
   it("says how much work is kept before a module is turned off", async () => {
@@ -1203,7 +1222,290 @@ describe("the modules page", () => {
     expect(html).toMatch(/<h1[^>]*>Page not found<\/h1>/);
     expect(html).not.toContain('href="/settings/modules"');
     const home = await renderSession(ready("member"));
-    expect(home).not.toContain("/settings/modules");
+    expect(home).not.toContain("/settings");
+  });
+});
+
+const MEMBERS = "GET /api/organizations/current/members";
+const person = (
+  n: number,
+  name: string,
+  role: Member["role"],
+  joinedAt = "2026-11-02T09:30:00.000Z",
+): Member => ({
+  userId: `0198f2c4-7b8e-7a51-9b3c-2f4d6e8a0c${String(n).padStart(2, "0")}`,
+  name,
+  email: `${name.split(" ")[0]?.toLowerCase()}@example.com`,
+  role,
+  joinedAt,
+});
+// The signed-in person is the first of these: the ids are the same.
+const zainab = (role: Member["role"]) => person(1, "Zainab M.", role);
+const omar = person(21, "Omar K.", "owner");
+const hana = person(22, "Hana S.", "admin");
+const yusuf = person(23, "Yusuf A.", "member", "2026-12-09T18:00:00.000Z");
+const viewer = (role: Member["role"]) => ({ userId: user.id, role });
+
+describe("the members page", () => {
+  it("offers the roles the server would accept, and no others", () => {
+    const all = [zainab("owner"), omar, hana, yusuf];
+    // An owner may give anyone any role.
+    expect(rolesToGive(viewer("owner"), yusuf, all)).toEqual([
+      "admin",
+      "owner",
+    ]);
+    expect(rolesToGive(viewer("owner"), hana, all)).toEqual([
+      "member",
+      "owner",
+    ]);
+    expect(rolesToGive(viewer("owner"), omar, all)).toEqual([
+      "member",
+      "admin",
+    ]);
+    expect(rolesToGive(viewer("owner"), zainab("owner"), all)).toEqual([
+      "member",
+      "admin",
+    ]);
+
+    // An admin makes a member an admin and may step down: nothing else.
+    const asAdmin = [zainab("admin"), omar, hana, yusuf];
+    expect(rolesToGive(viewer("admin"), yusuf, asAdmin)).toEqual(["admin"]);
+    expect(rolesToGive(viewer("admin"), hana, asAdmin)).toEqual([]);
+    expect(rolesToGive(viewer("admin"), omar, asAdmin)).toEqual([]);
+    expect(rolesToGive(viewer("admin"), zainab("admin"), asAdmin)).toEqual([
+      "member",
+    ]);
+
+    // The only owner keeps the role, whoever asks.
+    const oneOwner = [zainab("owner"), hana, yusuf];
+    expect(rolesToGive(viewer("owner"), zainab("owner"), oneOwner)).toEqual([]);
+    expect(mayRemove(viewer("owner"), zainab("owner"), oneOwner)).toBe(false);
+  });
+
+  it("offers removal where the server would accept it", () => {
+    const all = [zainab("owner"), omar, hana, yusuf];
+    for (const member of all) {
+      expect(mayRemove(viewer("owner"), member, all)).toBe(true);
+    }
+    // An admin removes members only, and may leave.
+    const asAdmin = [zainab("admin"), omar, hana, yusuf];
+    expect(mayRemove(viewer("admin"), yusuf, asAdmin)).toBe(true);
+    expect(mayRemove(viewer("admin"), hana, asAdmin)).toBe(false);
+    expect(mayRemove(viewer("admin"), omar, asAdmin)).toBe(false);
+    expect(mayRemove(viewer("admin"), zainab("admin"), asAdmin)).toBe(true);
+    // The only owner cannot be removed, by an admin or by themselves.
+    expect(mayRemove(viewer("admin"), omar, [zainab("admin"), omar])).toBe(
+      false,
+    );
+  });
+
+  it("invites with no role above one's own", () => {
+    expect(rolesToInvite("owner")).toEqual(["member", "admin", "owner"]);
+    expect(rolesToInvite("admin")).toEqual(["member", "admin"]);
+    expect(rolesToInvite("member")).toEqual([]);
+  });
+
+  it("lists, changes, removes and invites through the declared routes", async () => {
+    const members = [zainab("admin"), yusuf];
+    const one = `/api/organizations/current/members/${yusuf.userId}`;
+    const { api, calls } = server({
+      [MEMBERS]: [200, { members }],
+      [`PATCH ${one}`]: [200, { userId: yusuf.userId, role: "admin" }],
+      [`DELETE ${one}`]: [204],
+      "POST /api/organizations/current/invitations": [
+        [201, { id: yusuf.userId, link: "/invite?org=a&token=b" }],
+        [201, { id: yusuf.userId }],
+      ],
+    });
+    expect(await listMembers(api)).toEqual(members);
+    await changeMemberRole(api, yusuf.userId, "admin");
+    expect(calls[1]?.body).toEqual({ role: "admin" });
+    await removeMember(api, yusuf.userId);
+    expect(calls[2]?.route).toBe(`DELETE ${one}`);
+
+    // Without an email sender the answer carries the link; with one, not.
+    const input = { email: "  new@example.com ", role: "member" as const };
+    expect(await inviteMember(api, input)).toEqual({
+      link: "/invite?org=a&token=b",
+    });
+    expect(calls[3]?.body).toEqual({
+      email: "new@example.com",
+      role: "member",
+    });
+    expect(await inviteMember(api, input)).toEqual({});
+  });
+
+  it("keeps the server's answer when a change is refused", async () => {
+    const one = `/api/organizations/current/members/${omar.userId}`;
+    const { api } = server({
+      [`PATCH ${one}`]: [409, refused("error.organization.last_owner")],
+      [`DELETE ${one}`]: [404, refused("error.organization.member_not_found")],
+    });
+    await expect(
+      changeMemberRole(api, omar.userId, "member"),
+    ).rejects.toMatchObject({ code: "error.organization.last_owner" });
+    await expect(removeMember(api, omar.userId)).rejects.toMatchObject({
+      code: "error.organization.member_not_found",
+    });
+  });
+
+  it("shows each member with what an admin may do about them", async () => {
+    const members = [hana, omar, yusuf, zainab("admin")];
+    const html = await renderSession(
+      ready("admin"),
+      "en",
+      "/settings/members",
+      {
+        [MEMBERS]: [200, { members }],
+      },
+    );
+    expect(html).toMatch(/<h1[^>]*>Members<\/h1>/);
+    const rows = html.split("<tr").slice(2);
+    expect(rows).toHaveLength(4);
+    const [other = "", owner = "", member = "", own = ""] = rows;
+
+    // Another admin and an owner: shown, with nothing to do about them.
+    expect(other).toContain("Hana S.");
+    expect(other).toContain("hana@example.com");
+    expect(other).toContain("Admin");
+    expect(other).not.toContain("<button");
+    expect(owner).toContain("Owner");
+    expect(owner).not.toContain("<button");
+
+    // A member: the role is a menu, and they can be removed.
+    expect(member).toContain(
+      'aria-label="Change the role of Yusuf A., now Member"',
+    );
+    expect(member).toContain('aria-label="Remove Yusuf A."');
+    expect(member).toContain("December 9, 2026");
+
+    // The admin's own row is marked; they may step down, and leave.
+    expect(own).toContain(">You<");
+    expect(own).toContain(
+      'aria-label="Change the role of Zainab M., now Admin"',
+    );
+    expect(own).toMatch(/<button[^>]*aria-label="Leave"[^>]*>Leave<\/button>/);
+    for (const row of [other, owner, member]) {
+      expect(row).not.toContain(">You<");
+    }
+
+    expect(html).toMatch(/<button[^>]*>.*Invite<\/button>/);
+    // The rail leads to the settings, and the settings lead here.
+    expect(tagWith(html, 'href="/settings"')).toContain('aria-current="page"');
+    expect(tagWith(html, 'href="/settings/members"')).toContain(
+      'aria-current="page"',
+    );
+    expect(tagWith(html, 'href="/settings/modules"')).not.toContain(
+      "aria-current",
+    );
+  });
+
+  it("leaves the only owner their role and their place", async () => {
+    const members = [hana, yusuf, zainab("owner")];
+    const html = await renderSession(
+      ready("owner"),
+      "en",
+      "/settings/members",
+      {
+        [MEMBERS]: [200, { members }],
+      },
+    );
+    const [admin = "", member = "", own = ""] = html.split("<tr").slice(2);
+    expect(admin).toContain("Change the role of Hana S.");
+    expect(admin).toContain('aria-label="Remove Hana S."');
+    expect(member).toContain("Change the role of Yusuf A.");
+    expect(own).toContain(">You<");
+    expect(own).not.toContain("<button");
+    expect(html).not.toContain("You are the only member.");
+  });
+
+  it("is in Arabic too, with Latin digits, and says when one is alone", async () => {
+    const html = await renderSession(
+      ready("owner"),
+      "ar",
+      "/settings/members",
+      {
+        [MEMBERS]: [200, { members: [zainab("owner")] }],
+      },
+    );
+    expect(html).toMatch(/<h1[^>]*>الأعضاء<\/h1>/);
+    expect(html).toContain(">أنت<");
+    expect(html).toContain("مالك");
+    expect(html).toContain("2026");
+    expect(html).not.toMatch(OTHER_DIGITS);
+    expect(html).toContain("أنت العضو الوحيد. ادعُ من تعمل معهم.");
+  });
+
+  it("gives the link to pass on where no email is sent", async () => {
+    const said = async (
+      locale: Locale,
+      made: { email: string; link?: string },
+    ) =>
+      renderToString(
+        <I18nextProvider i18n={await createI18n(locale, [notes])}>
+          {/* Its words are a dialog's title and description. */}
+          <Dialog open>
+            <InvitationMade
+              invitation={made}
+              origin="https://media.example"
+              copy={() => Promise.resolve()}
+            />
+          </Dialog>
+        </I18nextProvider>,
+      );
+    const email = "new@example.com";
+    const path = `/invite?org=${north.orgId}&token=one-time-secret`;
+    expect(fullLink(path, "https://media.example")).toBe(
+      `https://media.example${path}`,
+    );
+
+    // The whole address, in a field that can be copied from.
+    const linked = await said("en", { email, link: path });
+    expect(linked).toContain("Send this link to new@example.com");
+    const field = tagWith(linked, 'aria-label="Invitation link"');
+    expect(field).toContain("readOnly");
+    expect(field).toContain(
+      `value="https://media.example${path.replace("&", "&amp;")}"`,
+    );
+    expect(linked).toMatch(/<button[^>]*>.*Copy link<\/button>/);
+    expect(linked).toContain("works once, and expires after 7 days.");
+    const arabic = await said("ar", { email, link: path });
+    expect(arabic).toContain("وتنتهي صلاحيته بعد 7 أيام.");
+    expect(arabic).not.toMatch(OTHER_DIGITS);
+
+    // With an email sender there is no link to show.
+    const sent = await said("en", { email });
+    expect(sent).toContain("Invitation sent");
+    expect(sent).toContain("on its way to new@example.com.");
+    expect(sent).not.toContain("<input");
+    expect(sent).not.toContain("Copy link");
+  });
+
+  it("says why when the list could not be read, and offers to try again", async () => {
+    const html = await renderSession(
+      ready("admin"),
+      "en",
+      "/settings/members",
+      {
+        [MEMBERS]: [503, refused("error.service.unavailable")],
+      },
+    );
+    expect(html).toMatch(/<h1[^>]*>Members<\/h1>/);
+    expect(html).toMatch(/role="alert"[^>]*>The service is not available/);
+    expect(html).toMatch(/<button[^>]*>Try again<\/button>/);
+  });
+
+  it("is not there for a member", async () => {
+    const html = await renderSession(
+      ready("member"),
+      "en",
+      "/settings/members",
+      {
+        [MEMBERS]: [200, { members: [zainab("member")] }],
+      },
+    );
+    expect(html).toMatch(/<h1[^>]*>Page not found<\/h1>/);
+    expect(html).not.toContain("<table");
   });
 });
 

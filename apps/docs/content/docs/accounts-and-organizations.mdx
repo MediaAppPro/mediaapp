@@ -79,6 +79,23 @@ Every member has one role in an organization:
 | `admin`  | Invite members and admins, and remove members.         |
 | `member` | Use the organization's modules.                        |
 
+Owners and admins manage members on the **Members** page, the first page
+under **Settings** in the rail. Other members do not see the entry.
+
+- The page lists every member with their role and the day they joined. Your
+  own row is marked.
+- A role is changed from the menu on the role itself, and applies at once.
+  Only the roles you may give are offered; where there is none, the role is
+  plain text.
+- **Remove** asks first. On your own row the button is **Leave**.
+- Changing your own role asks first too: you may not be able to change it
+  back yourself. After that, or after leaving, the app shows what you may
+  still open.
+- **Invite** opens the invitation form (see [Invitations](#invitations)).
+
+The page offers only what these rules allow, and the server checks them
+again.
+
 Removing someone from an organization:
 
 - an owner can remove anyone, including another owner;
@@ -108,10 +125,11 @@ member who is removed loses access on their very next request.
 
 ## Invitations
 
-Owners and admins invite people by email address and role.
+Owners and admins invite people by email address and role, with **Invite** on
+the Members page. A role above your own is not offered.
 
 - **No email sender configured:** the invitation is created and its link is
-  shown once, to copy and send any way you like. To get a new link, invite the
+  shown once, with a button that copies it, to send any way you like. To get a new link, invite the
   same address again; the earlier link stops working.
 - **Email sender configured:** the link is emailed to the invited address.
 
