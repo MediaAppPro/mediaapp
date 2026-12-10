@@ -1,9 +1,11 @@
 // Who is signed in and which organization they work in. The steps between
-// opening the app and seeing it: no session (sign in), a session without an
-// organization (choose one), and both (the app).
+// opening the app and seeing it: an installation with no account (first-run
+// setup), no session (sign in), a session without an organization (choose
+// one), and both (the app).
 import {
   type Bootstrap,
   type Role,
+  type RouteBody,
   type SessionUser,
   accountRoutes,
   bootstrapRoutes,
@@ -19,6 +21,8 @@ export interface Organization {
 }
 
 export type SessionState =
+  /** The installation has no account yet: first-run setup is open. */
+  | { status: "setup" }
   | { status: "signed-out" }
   /** Signed in, with no organization selected: several to choose from, or none. */
   | {
@@ -32,6 +36,9 @@ export interface Credentials {
   email: string;
   password: string;
 }
+
+/** What first-run setup asks for. */
+export type SetupInput = RouteBody<typeof accountRoutes.setup>;
 
 /** The codes that mean "signed in, but no organization is selected". */
 const NO_ORGANIZATION: ReadonlySet<string> = new Set([
@@ -80,7 +87,10 @@ export async function loadSession(api: Api): Promise<SessionState> {
     api(sessionRoutes.currentSession),
     openOrganization(api),
   ]);
-  if (!current || opened === "signed-out") return { status: "signed-out" };
+  if (!current || opened === "signed-out") {
+    const setup = await api(accountRoutes.setupStatus);
+    return { status: setup.open ? "setup" : "signed-out" };
+  }
   const { user } = current;
   if (opened !== "none") return { status: "ready", user, bootstrap: opened };
   const organizations = await api(accountRoutes.listOrganizations);
@@ -97,6 +107,18 @@ export async function signIn(
   credentials: Credentials,
 ): Promise<SessionState> {
   await api(sessionRoutes.signIn, { body: credentials });
+  return loadSession(api);
+}
+
+/**
+ * Creates the owner and the first organization. The server signs the owner
+ * in and selects the organization, so the answer is a ready session.
+ */
+export async function setUp(
+  api: Api,
+  input: SetupInput,
+): Promise<SessionState> {
+  await api(accountRoutes.setup, { body: input });
   return loadSession(api);
 }
 

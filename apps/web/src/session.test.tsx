@@ -29,12 +29,14 @@ import {
   issueMessage,
 } from "./explain.ts";
 import notes from "./fixtures/notes/index.ts";
+import { suggestSlug } from "./pages/setup.tsx";
 import { createI18n } from "./i18n.ts";
 import {
   type Organization,
   type SessionState,
   chooseOrganization,
   loadSession,
+  setUp,
   signIn,
   signOut,
 } from "./session.ts";
@@ -113,6 +115,7 @@ const GET_ORGANIZATIONS = "GET /api/organizations";
 const SELECT = "POST /api/session/organization";
 const SIGN_IN = "POST /api/auth/sign-in/email";
 const SIGN_OUT = "POST /api/auth/sign-out";
+const SETUP = "GET /api/setup";
 
 const notSelected: Answer = [409, refused("error.organization.not_selected")];
 
@@ -218,8 +221,62 @@ describe("where a person stands", () => {
     const { api } = server({
       [GET_SESSION]: [200, null],
       [GET_BOOTSTRAP]: [401, refused("error.auth.unauthenticated")],
+      [SETUP]: [200, { open: false }],
     });
     expect(await loadSession(api)).toEqual({ status: "signed-out" });
+  });
+
+  it("is at first-run setup while the installation has no account", async () => {
+    const { api } = server({
+      [GET_SESSION]: [200, null],
+      [GET_BOOTSTRAP]: [401, refused("error.auth.unauthenticated")],
+      [SETUP]: [200, { open: true }],
+    });
+    expect(await loadSession(api)).toEqual({ status: "setup" });
+  });
+
+  it("sets up, and is in the app as the owner", async () => {
+    const { api, calls } = server({
+      [`POST ${accountRoutes.setup.url}`]: [
+        201,
+        { orgId: north.orgId, userId: user.id },
+      ],
+      [GET_SESSION]: [200, { user }],
+      [GET_BOOTSTRAP]: [200, { ...bootstrap, role: "owner" }],
+    });
+    const state = await setUp(api, {
+      token: "from-the-log",
+      name: " Zainab M. ",
+      email: "Zainab@Example.com",
+      password: "correct horse",
+      organization: { name: "North Studio", slug: "north-studio" },
+    });
+    expect(state).toMatchObject({ status: "ready", user });
+    // Names are trimmed and the email is in lower case, as the schema says.
+    expect(calls[0]?.body).toMatchObject({
+      name: "Zainab M.",
+      email: "zainab@example.com",
+    });
+  });
+
+  it("keeps the server's answer when setup is refused", async () => {
+    for (const [status, code] of [
+      [403, "error.setup.token_invalid"],
+      [409, "error.setup.completed"],
+    ] as const) {
+      const { api } = server({
+        [`POST ${accountRoutes.setup.url}`]: [status, refused(code)],
+      });
+      await expect(
+        setUp(api, {
+          token: "stale",
+          name: "Zainab M.",
+          email: user.email,
+          password: "correct horse",
+          organization: { name: "North Studio", slug: "north-studio" },
+        }),
+      ).rejects.toMatchObject({ status, code });
+    }
   });
 
   it("is ready with a session and a selected organization", async () => {
@@ -388,6 +445,53 @@ describe("the pages before the app", () => {
     expect(english).toMatch(/<button[^>]*lang="ar"[^>]*>العربية<\/button>/);
   });
 
+  it("asks for the setup token, the owner and the organization", async () => {
+    const html = await renderSession({ status: "setup" });
+    expect(html).toMatch(/<h1[^>]*>Set up MediaApp<\/h1>/);
+    // Where the token is found, tied to its field.
+    expect(html).toContain("Printed in the API&#x27;s log when it starts.");
+    const names = [...html.matchAll(/<input[^>]* name="([^"]+)"/g)].map(
+      ([, name]) => name,
+    );
+    expect(names).toEqual([
+      "token",
+      "name",
+      "email",
+      "password",
+      "organization.name",
+      "organization.slug",
+    ]);
+    // A new password, which a password manager offers to save.
+    const password = tagWith(html, 'type="password"');
+    expect(password).toContain('autoComplete="new-password"');
+    expect(tagWith(html, 'name="token"')).toContain('autoComplete="off"');
+    expect(html.match(/<legend/g)).toHaveLength(2);
+    expect(html).toMatch(
+      /<button[^>]*type="submit"[^>]*>Create account and organization</,
+    );
+    const arabic = await renderSession({ status: "setup" }, "ar");
+    expect(arabic).toMatch(/<h1[^>]*>إعداد MediaApp<\/h1>/);
+    expect(tagWith(arabic, 'name="organization.slug"')).toContain('dir="ltr"');
+  });
+
+  it("suggests a short name from the organization's name", () => {
+    expect(suggestSlug("North Studio")).toBe("north-studio");
+    expect(suggestSlug("  Café & Média — 24/7 ")).toBe("cafe-media-24-7");
+    // Nothing to suggest for a name with no Latin letters or digits.
+    expect(suggestSlug("استوديو الشمال")).toBe("");
+    const long = suggestSlug("a".repeat(62) + " b c");
+    expect(long).toHaveLength(62);
+    // Every suggestion is a short name the server accepts, or empty.
+    for (const name of ["North Studio", "x--y", "-a-", "A.B.C"]) {
+      expect(
+        checkForm(accountRoutes.setup.schema.body.shape.organization, {
+          name,
+          slug: suggestSlug(name),
+        }),
+      ).toBeUndefined();
+    }
+  });
+
   it("lists the organizations to choose from, with the role in each", async () => {
     const html = await renderSession({
       status: "organizations",
@@ -498,6 +602,22 @@ describe("codes become sentences", () => {
     );
     expect(issueMessage(t, { in: "body", field: "x", code: "missing" })).toBe(
       "This field is required.",
+    );
+    // A field states its own rule where it has one.
+    const setup = checkForm(accountRoutes.setup.schema.body, {
+      token: "t",
+      name: "Zainab M.",
+      email: "zainab@example.com",
+      password: "short",
+      organization: { name: "North Studio", slug: "North Studio" },
+    });
+    const slug = setup?.fields["organization.slug"];
+    expect(
+      slug && issueMessage(t, slug, { invalid_format: "app.setup.slug.rule" }),
+    ).toBe("Use lower-case letters, digits and single hyphens.");
+    const password = setup?.fields["password"];
+    expect(password && issueMessage(t, password)).toBe(
+      "Use at least 8 characters.",
     );
   });
 

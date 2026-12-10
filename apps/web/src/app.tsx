@@ -14,11 +14,13 @@ import { loadModuleMessages } from "./i18n.ts";
 import { directionOf } from "./locale.ts";
 import { EntryPage } from "./pages/entry.tsx";
 import { Organizations } from "./pages/organizations.tsx";
+import { Setup } from "./pages/setup.tsx";
 import { SignIn } from "./pages/sign-in.tsx";
 import { type AppRouter, createAppRouter } from "./router.tsx";
 import {
   type SessionState,
   chooseOrganization,
+  setUp,
   signIn,
   signOut,
 } from "./session.ts";
@@ -129,8 +131,8 @@ export async function open(
 }
 
 /**
- * The whole web app. It shows the step the session is at: the sign-in page,
- * the organization choice, or the app itself. The sign-in page appears at
+ * The whole web app. It shows the step the session is at: first-run setup,
+ * the sign-in page, the organization choice, or the app itself. The sign-in page appears at
  * whatever address was opened, so after signing in the person is on the
  * page they asked for.
  */
@@ -149,6 +151,15 @@ export function Session(props: SessionOptions & { initial: Opened }) {
   let page: ReactNode;
   if (state === "failed") {
     page = <LoadFailed onRetry={() => window.location.reload()} />;
+  } else if (state.status === "setup") {
+    page = (
+      <Setup
+        onSetUp={(input) => settle(setUp(api, input))}
+        onSignIn={() =>
+          setOpened({ state: { status: "signed-out" }, router: null })
+        }
+      />
+    );
   } else if (state.status === "signed-out") {
     page = (
       <SignIn onSignIn={(credentials) => settle(signIn(api, credentials))} />
