@@ -48,6 +48,7 @@ import {
   chooseOrganization,
   invitationLinkOf,
   loadInvitation,
+  refusalToShow,
   loadSession,
   setUp,
   setupRequest,
@@ -611,7 +612,7 @@ describe("an invitation link", () => {
       email: user.email,
       password: "correct horse",
     });
-    expect(state.status).toBe("ready");
+    expect(state).toMatchObject({ status: "ready" });
     expect(calls.slice(0, 2).map((call) => call.route)).toEqual([
       SIGN_IN,
       ACCEPT,
@@ -627,32 +628,84 @@ describe("an invitation link", () => {
     expect(wrong.calls).toHaveLength(1);
   });
 
-  it("looks again after a refusal about the invitation, and only then", async () => {
-    // Signed in, then refused: the page must know both.
+  it("does not blame a join that went through for what fails after it", async () => {
+    // The invitation is used: a second try would be told it is not valid.
     const { api, calls } = server({
+      [ACCEPT]: [201, { orgId: north.orgId, role: "member" }],
+      [GET_SESSION]: [200, { user }],
+      [GET_BOOTSTRAP]: [503, refused("error.service.unavailable")],
+    });
+    const state = await acceptInvitation(api, link, {
+      name: "Zainab M.",
+      password: "correct horse",
+    });
+    expect(state).toBe("failed");
+    expect(calls.filter((call) => call.route === ACCEPT)).toHaveLength(1);
+  });
+
+  it("looks again after the server refuses, but for a wrong password", async () => {
+    // Signed in, then refused: the page must know both.
+    const dead = server({
       [GET_SESSION]: [200, { user }],
       [PREVIEW]: [400, refused("error.invitation.invalid")],
     });
-    const now = await afterRefusal(
-      api,
-      link,
-      new ApiError(400, "error.invitation.invalid"),
-    );
-    expect(now).toEqual({
-      status: "invitation",
-      link,
-      invitation: null,
-      user,
+    expect(
+      await afterRefusal(
+        dead.api,
+        link,
+        new ApiError(400, "error.invitation.invalid"),
+      ),
+    ).toEqual({ status: "invitation", link, invitation: null, user });
+
+    // The session the page showed has ended: the server calls the bare
+    // acceptance an invalid request. So does a failure after signing in.
+    const ended = server({
+      [GET_SESSION]: [200, null],
+      [PREVIEW]: [200, invitation],
     });
-    const before = calls.length;
+    for (const error of [
+      new ApiError(400, INVALID),
+      new ApiError(401, "error.auth.unauthenticated"),
+      new ApiError(503, UNAVAILABLE),
+    ]) {
+      expect(await afterRefusal(ended.api, link, error)).toEqual({
+        status: "invitation",
+        link,
+        invitation,
+        user: null,
+      });
+    }
+
+    // Nothing changed, or the server gave no answer: nothing is asked.
+    const before = ended.calls.length;
     for (const error of [
       new ApiError(401, "error.auth.invalid_credentials"),
+      new ApiError(429, "error.auth.rate_limited", { retryAfter: 30 }),
       new ApiError(0, UNREACHABLE),
+      // Refused by the form's own check, before anything was sent.
+      new ApiError(0, INVALID),
       new Error("anything"),
     ]) {
-      expect(await afterRefusal(api, link, error)).toBeNull();
+      expect(await afterRefusal(ended.api, link, error)).toBeNull();
     }
-    expect(calls).toHaveLength(before);
+    expect(ended.calls).toHaveLength(before);
+  });
+
+  it("says the session has ended when that is what the refusal means", () => {
+    const refusal = new ApiError(400, INVALID);
+    const signedOut: SessionState = {
+      status: "invitation",
+      link,
+      invitation,
+      user: null,
+    };
+    expect(refusalToShow(refusal, user, signedOut)).toMatchObject({
+      code: "error.auth.unauthenticated",
+    });
+    // Still signed in, never signed in, or nothing new is known: as it was.
+    expect(refusalToShow(refusal, user, { ...signedOut, user })).toBe(refusal);
+    expect(refusalToShow(refusal, null, signedOut)).toBe(refusal);
+    expect(refusalToShow(refusal, user, null)).toBe(refusal);
   });
 });
 

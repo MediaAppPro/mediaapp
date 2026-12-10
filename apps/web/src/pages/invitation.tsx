@@ -213,7 +213,14 @@ export function InvitationPage(props: {
   const { t } = useTranslation();
   const { invitation, user } = props;
   const [failure, setFailure] = useState<unknown>(null);
-  const [hasAccount, setHasAccount] = useState(false);
+  // Someone signed in with the invited address has an account: once their
+  // session ends here, the password is asked for, not a new account.
+  const [hasAccount, setHasAccount] = useState(
+    () =>
+      user !== null &&
+      invitation !== null &&
+      user.email.toLowerCase() === invitation.email.toLowerCase(),
+  );
   const [busy, setBusy] = useState(false);
 
   if (!invitation) {

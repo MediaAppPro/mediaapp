@@ -139,8 +139,9 @@ export async function loadSession(api: Api): Promise<SessionState> {
 
 /**
  * Where the person stands after a step that opened a session on the server
- * (signing in, first-run setup). The step itself has succeeded and must not be repeated, so
- * what goes wrong from here is not the step's refusal:
+ * (signing in, first-run setup, accepting an invitation). The step itself has
+ * succeeded and must not be repeated, so what goes wrong from here is not
+ * the step's refusal:
  *
  * - the app could not load: `failed`, shown with its own way to try again;
  * - the browser did not keep the session: said in words, since the same
@@ -242,15 +243,17 @@ export async function loadInvitation(
 /**
  * Accepts an invitation: for the person signed in, or with `account` for
  * someone new, whose account the server creates and signs in. The server
- * selects the organization that was joined, so the answer is the app.
+ * selects the organization that was joined, so the answer is the app. An
+ * invitation is accepted once: it rejects only with the server's refusal of
+ * the acceptance itself, never with what fails after it.
  */
 export async function acceptInvitation(
   api: Api,
   link: InvitationLink,
   account?: NewAccount,
-): Promise<SessionState> {
+): Promise<SessionState | "failed"> {
   await api(accountRoutes.acceptInvitation, { body: { ...link, ...account } });
-  return loadSession(api);
+  return afterSessionOpened(api);
 }
 
 /** Signs in as the invited person, then accepts. */
@@ -258,24 +261,49 @@ export async function signInToAccept(
   api: Api,
   link: InvitationLink,
   credentials: Credentials,
-): Promise<SessionState> {
+): Promise<SessionState | "failed"> {
   await api(sessionRoutes.signIn, { body: credentials });
   return acceptInvitation(api, link);
 }
 
+/** Refusals that leave the page as it stands: nobody signed in or out. */
+const NOTHING_CHANGED: ReadonlySet<string> = new Set([
+  "error.auth.invalid_credentials",
+  "error.auth.rate_limited",
+]);
+
 /**
- * Where the person stands after a refusal at an invitation link, when the
- * refusal may have changed it: the link may be dead now, or they may have
- * signed in before the invitation was refused. Null when nothing changed.
+ * Where the person stands after a refusal at an invitation link. The page
+ * may be out of date in more ways than the refusal's code tells: the link
+ * may be dead now, they may have signed in before the invitation was
+ * refused, or the session the page showed may have ended (the server then
+ * calls a bare acceptance an invalid request). So it looks again after
+ * every answer the server gave, but for a wrong password and too many
+ * tries. Null when there is nothing to look at again.
  */
 export async function afterRefusal(
   api: Api,
   link: InvitationLink,
   error: unknown,
 ): Promise<SessionState | null> {
-  if (!(error instanceof ApiError)) return null;
-  if (!error.code.startsWith("error.invitation.")) return null;
+  // No answer, or nothing was sent.
+  if (!(error instanceof ApiError) || error.status === 0) return null;
+  if (NOTHING_CHANGED.has(error.code)) return null;
   return loadInvitation(api, link);
+}
+
+/**
+ * What to tell the person after a refusal at an invitation link. When the
+ * page showed them signed in and they no longer are, that is what
+ * happened, whatever the server called the request.
+ */
+export function refusalToShow(
+  error: unknown,
+  shown: SessionUser | null,
+  now: SessionState | null,
+): unknown {
+  const ended = shown && now?.status === "invitation" && !now.user;
+  return ended ? new ApiError(401, UNAUTHENTICATED) : error;
 }
 
 /** Ends the session on the server. */

@@ -24,6 +24,7 @@ import {
   afterRefusal,
   chooseOrganization,
   loadInvitation,
+  refusalToShow,
   setUp,
   signIn,
   signInToAccept,
@@ -209,19 +210,23 @@ export function Session(props: SessionOptions & { initial: Opened }) {
     );
   } else if (state.status === "invitation") {
     const { link } = state;
-    // Accepted, the invitation's address is left for the app's first page.
     // Refused, the page shows where the person stands now: the link may be
-    // dead, or they may have signed in before the refusal.
-    const join = async (next: Promise<SessionState>) => {
+    // dead, they may have signed in before the refusal, or the session the
+    // page showed may have ended.
+    const join = async (next: Promise<SessionState | "failed">) => {
+      let joined: SessionState | "failed";
       try {
-        const joined = await next;
-        (props.arrive ?? arriveAtStart)();
-        setOpened(await open(props, joined));
+        joined = await next;
       } catch (error) {
         const now = await afterRefusal(api, link, error).catch(() => null);
         if (now) setOpened({ state: now, router: null });
-        throw error;
+        throw refusalToShow(error, state.user, now);
       }
+      // Accepted: the link is used up, so its address is left for the app's
+      // first page whatever happens next. What fails from here is the app's
+      // own loading, not a reason to send the invitation again.
+      (props.arrive ?? arriveAtStart)();
+      setOpened(await open(props, joined).catch(() => open(props, "failed")));
     };
     page = (
       <InvitationPage
@@ -232,7 +237,12 @@ export function Session(props: SessionOptions & { initial: Opened }) {
         onAccept={() => join(acceptInvitation(api, link))}
         onSignOut={async () => {
           await signOut(api);
-          setOpened({ state: await loadInvitation(api, link), router: null });
+          // Signed out, whatever the next look says: the page does not go
+          // on showing the person.
+          const now = await loadInvitation(api, link).catch(
+            (): SessionState => ({ ...state, user: null }),
+          );
+          setOpened({ state: now, router: null });
         }}
         onLeave={props.leave ?? leaveToStart}
       />
