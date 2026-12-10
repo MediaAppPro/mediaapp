@@ -7,7 +7,7 @@ import { createI18n } from "./i18n.ts";
 import { directionOf, resolveLocale } from "./locale.ts";
 import { installed } from "./modules.ts";
 import { deviceStore, readLocale } from "./preferences.ts";
-import { loadSession } from "./session.ts";
+import { invitationLinkOf, loadInvitation, loadSession } from "./session.ts";
 
 // The language chosen on this device comes before the browser's own. The
 // colour scheme is applied by index.html, before the first paint.
@@ -25,7 +25,10 @@ if (root) {
   const options = { i18n, modules: installed, api: createApi() };
   // Who is signed in and where they stand, before the first render: the
   // page opens on the right step and never flashes another.
-  const initial = await loadSession(options.api)
+  const link = invitationLinkOf(window.location);
+  const initial = await (
+    link ? loadInvitation(options.api, link) : loadSession(options.api)
+  )
     .then((state) => open(options, state))
     .catch(() => open(options, "failed"));
   createRoot(root).render(

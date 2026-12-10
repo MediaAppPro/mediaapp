@@ -13,15 +13,20 @@ import type { Api } from "./api.ts";
 import { loadModuleMessages } from "./i18n.ts";
 import { directionOf } from "./locale.ts";
 import { EntryPage } from "./pages/entry.tsx";
+import { InvitationPage } from "./pages/invitation.tsx";
 import { Organizations } from "./pages/organizations.tsx";
 import { Setup } from "./pages/setup.tsx";
 import { SignIn } from "./pages/sign-in.tsx";
 import { type AppRouter, createAppRouter } from "./router.tsx";
 import {
   type SessionState,
+  acceptInvitation,
+  afterRefusal,
   chooseOrganization,
+  loadInvitation,
   setUp,
   signIn,
+  signInToAccept,
   signOut,
 } from "./session.ts";
 
@@ -81,6 +86,11 @@ export interface SessionOptions {
   api: Api;
   /** Leaves the app after signing out. A full page load by default. */
   leave?: () => void;
+  /**
+   * Moves the address to the app's first page without loading anything,
+   * once an invitation is accepted: the link is left behind.
+   */
+  arrive?: () => void;
   history?: RouterHistory;
 }
 
@@ -94,6 +104,11 @@ export interface Opened {
 /** A fresh page load of the app's first page. */
 function leaveToStart() {
   window.location.assign("/");
+}
+
+/** The app's first page as the address, in place of an invitation link. */
+function arriveAtStart() {
+  window.history.replaceState(null, "", "/");
 }
 
 /**
@@ -132,9 +147,9 @@ export async function open(
 
 /**
  * The whole web app. It shows the step the session is at: first-run setup,
- * the sign-in page, the organization choice, or the app itself. The sign-in page appears at
- * whatever address was opened, so after signing in the person is on the
- * page they asked for.
+ * the sign-in page, the organization choice, an invitation, or the app
+ * itself. The sign-in page appears at whatever address was opened, so after
+ * signing in the person is on the page they asked for.
  */
 export function Session(props: SessionOptions & { initial: Opened }) {
   const { api } = props;
@@ -163,6 +178,36 @@ export function Session(props: SessionOptions & { initial: Opened }) {
   } else if (state.status === "signed-out") {
     page = (
       <SignIn onSignIn={(credentials) => settle(signIn(api, credentials))} />
+    );
+  } else if (state.status === "invitation") {
+    const { link } = state;
+    // Accepted, the invitation's address is left for the app's first page.
+    // Refused, the page shows where the person stands now: the link may be
+    // dead, or they may have signed in before the refusal.
+    const join = async (next: Promise<SessionState>) => {
+      try {
+        const joined = await next;
+        (props.arrive ?? arriveAtStart)();
+        setOpened(await open(props, joined));
+      } catch (error) {
+        const now = await afterRefusal(api, link, error).catch(() => null);
+        if (now) setOpened({ state: now, router: null });
+        throw error;
+      }
+    };
+    page = (
+      <InvitationPage
+        invitation={state.invitation}
+        user={state.user}
+        onJoin={(account) => join(acceptInvitation(api, link, account))}
+        onSignIn={(credentials) => join(signInToAccept(api, link, credentials))}
+        onAccept={() => join(acceptInvitation(api, link))}
+        onSignOut={async () => {
+          await signOut(api);
+          setOpened({ state: await loadInvitation(api, link), router: null });
+        }}
+        onLeave={props.leave ?? leaveToStart}
+      />
     );
   } else if (state.status === "organizations") {
     const { user } = state;

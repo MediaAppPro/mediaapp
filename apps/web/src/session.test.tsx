@@ -1,4 +1,5 @@
-// Signing in, choosing an organization and signing out (#52). The server is
+// Signing in, choosing an organization and signing out (#52), first-run
+// setup (#54) and accepting an invitation (#56). The server is
 // a table of answers given to the app in place of `fetch`; React renders to
 // a string. What only a browser shows (typing, submitting, focus, the menu)
 // is checked by hand in Chrome against the real API.
@@ -32,12 +33,19 @@ import notes from "./fixtures/notes/index.ts";
 import { suggestSlug } from "./pages/setup.tsx";
 import { createI18n } from "./i18n.ts";
 import {
+  type Invitation,
+  type InvitationLink,
   type Organization,
   type SessionState,
+  acceptInvitation,
+  afterRefusal,
   chooseOrganization,
+  invitationLinkOf,
+  loadInvitation,
   loadSession,
   setUp,
   signIn,
+  signInToAccept,
   signOut,
 } from "./session.ts";
 
@@ -66,6 +74,15 @@ const bootstrap: Bootstrap = {
   modules: ["notes"],
   permissions: [],
 };
+
+const link: InvitationLink = { org: north.orgId, token: "one-time-secret" };
+const invitation: Invitation = {
+  email: user.email,
+  role: "member",
+  organizationName: north.name,
+};
+const PREVIEW = `GET ${accountRoutes.previewInvitation.url}?org=${link.org}&token=${link.token}`;
+const ACCEPT = `POST ${accountRoutes.acceptInvitation.url}`;
 
 const refused = (code: string, params: Record<string, unknown> = {}) => ({
   code,
@@ -385,6 +402,155 @@ describe("where a person stands", () => {
 });
 
 /** The opening tag of the first element that carries `attribute`. */
+describe("an invitation link", () => {
+  it("is read from the address the server writes", () => {
+    const search = `?org=${link.org}&token=${link.token}`;
+    expect(invitationLinkOf({ pathname: "/invite", search })).toEqual(link);
+    expect(invitationLinkOf({ pathname: "/invite/", search })).toEqual(link);
+    // Any other address is not an invitation, whatever it carries.
+    expect(invitationLinkOf({ pathname: "/", search })).toBeNull();
+    expect(invitationLinkOf({ pathname: "/invited", search })).toBeNull();
+    // A link cut short is still one; the server refuses it.
+    expect(invitationLinkOf({ pathname: "/invite", search: "" })).toEqual({
+      org: "",
+      token: "",
+    });
+  });
+
+  it("shows what is offered, and who is signed in", async () => {
+    const out = server({
+      [GET_SESSION]: [200, null],
+      [PREVIEW]: [200, invitation],
+    });
+    expect(await loadInvitation(out.api, link)).toEqual({
+      status: "invitation",
+      link,
+      invitation,
+      user: null,
+    });
+    // Nothing else is asked for: no organization is opened at a link.
+    expect(out.calls.map((call) => call.route).sort()).toEqual(
+      [GET_SESSION, PREVIEW].sort(),
+    );
+
+    const signedIn = server({
+      [GET_SESSION]: [200, { user }],
+      [PREVIEW]: [200, invitation],
+    });
+    expect(await loadInvitation(signedIn.api, link)).toMatchObject({ user });
+  });
+
+  it("is dead when the server knows no such invitation, or the link is cut short", async () => {
+    for (const code of ["error.invitation.invalid", "error.request.invalid"]) {
+      const { api } = server({
+        [GET_SESSION]: [200, { user }],
+        [PREVIEW]: [400, refused(code)],
+      });
+      expect(await loadInvitation(api, link)).toEqual({
+        status: "invitation",
+        link,
+        invitation: null,
+        user,
+      });
+    }
+  });
+
+  it("fails on anything else, so the app can say it could not load", async () => {
+    const { api } = server({
+      [GET_SESSION]: [200, null],
+      [PREVIEW]: [503, refused("error.service.unavailable")],
+    });
+    await expect(loadInvitation(api, link)).rejects.toMatchObject({
+      code: "error.service.unavailable",
+    });
+  });
+
+  it("creates the account of someone new, who is then in the organization", async () => {
+    const { api, calls } = server({
+      [ACCEPT]: [201, { orgId: north.orgId, role: "member" }],
+      [GET_SESSION]: [200, { user }],
+      [GET_BOOTSTRAP]: [200, { ...bootstrap, role: "member" }],
+    });
+    const state = await acceptInvitation(api, link, {
+      name: " Zainab M. ",
+      password: "correct horse",
+    });
+    expect(state).toMatchObject({ status: "ready", user });
+    // The email is not sent: the server takes it from the invitation.
+    expect(calls[0]).toMatchObject({
+      route: ACCEPT,
+      body: { ...link, name: "Zainab M.", password: "correct horse" },
+    });
+  });
+
+  it("accepts for the person signed in with the link alone", async () => {
+    const { api, calls } = server({
+      [ACCEPT]: [200, { orgId: north.orgId, role: "member" }],
+      [GET_SESSION]: [200, { user }],
+      [GET_BOOTSTRAP]: [200, bootstrap],
+    });
+    expect(await acceptInvitation(api, link)).toMatchObject({
+      status: "ready",
+    });
+    expect(calls[0]?.body).toEqual(link);
+  });
+
+  it("signs in first for someone who has an account", async () => {
+    const { api, calls } = server({
+      [SIGN_IN]: [200, { user }],
+      [ACCEPT]: [200, { orgId: north.orgId, role: "member" }],
+      [GET_SESSION]: [200, { user }],
+      [GET_BOOTSTRAP]: [200, bootstrap],
+    });
+    const state = await signInToAccept(api, link, {
+      email: user.email,
+      password: "correct horse",
+    });
+    expect(state.status).toBe("ready");
+    expect(calls.slice(0, 2).map((call) => call.route)).toEqual([
+      SIGN_IN,
+      ACCEPT,
+    ]);
+
+    // A wrong password stops there: nothing is accepted.
+    const wrong = server({
+      [SIGN_IN]: [401, refused("error.auth.invalid_credentials")],
+    });
+    await expect(
+      signInToAccept(wrong.api, link, { email: user.email, password: "no" }),
+    ).rejects.toMatchObject({ code: "error.auth.invalid_credentials" });
+    expect(wrong.calls).toHaveLength(1);
+  });
+
+  it("looks again after a refusal about the invitation, and only then", async () => {
+    // Signed in, then refused: the page must know both.
+    const { api, calls } = server({
+      [GET_SESSION]: [200, { user }],
+      [PREVIEW]: [400, refused("error.invitation.invalid")],
+    });
+    const now = await afterRefusal(
+      api,
+      link,
+      new ApiError(400, "error.invitation.invalid"),
+    );
+    expect(now).toEqual({
+      status: "invitation",
+      link,
+      invitation: null,
+      user,
+    });
+    const before = calls.length;
+    for (const error of [
+      new ApiError(401, "error.auth.invalid_credentials"),
+      new ApiError(0, UNREACHABLE),
+      new Error("anything"),
+    ]) {
+      expect(await afterRefusal(api, link, error)).toBeNull();
+    }
+    expect(calls).toHaveLength(before);
+  });
+});
+
 function tagWith(html: string, attribute: string): string {
   const [tag = ""] =
     new RegExp(`<[a-z]+ (?:[^>]* )?${attribute}[^>]*>`).exec(html) ?? [];
@@ -489,6 +655,87 @@ describe("the pages before the app", () => {
           slug: suggestSlug(name),
         }),
       ).toBeUndefined();
+    }
+  });
+
+  it("shows an invitation and asks someone new for a name and a password", async () => {
+    const html = await renderSession({
+      status: "invitation",
+      link,
+      invitation,
+      user: null,
+    });
+    expect(html).toMatch(/<h1[^>]*>Join North Studio<\/h1>/);
+    expect(html).toContain(
+      "You have been invited to this organization as Member.",
+    );
+    // The invited address is shown and cannot be changed; a password
+    // manager stores the new password with it.
+    const email = tagWith(html, 'name="email"');
+    expect(email).toContain(`value="${invitation.email}"`);
+    expect(email).toMatch(/readOnly=""|readonly=""/);
+    expect(email).toContain('autoComplete="username"');
+    expect(tagWith(html, 'name="name"')).toContain('autoComplete="name"');
+    expect(tagWith(html, 'type="password"')).toContain(
+      'autoComplete="new-password"',
+    );
+    expect(html).toMatch(
+      /<button[^>]*type="submit"[^>]*>Create account and join</,
+    );
+    expect(html).toMatch(/<button[^>]*>I already have an account<\/button>/);
+    // The token is nowhere on the page.
+    expect(html).not.toContain(link.token);
+
+    const arabic = await renderSession(
+      { status: "invitation", link, invitation, user: null },
+      "ar",
+    );
+    expect(arabic).toMatch(/<h1[^>]*>الانضمام إلى North Studio<\/h1>/);
+    expect(arabic).toContain("دُعيت إلى هذه المؤسسة بدور: عضو.");
+    expect(tagWith(arabic, 'name="email"')).toContain('dir="ltr"');
+  });
+
+  it("asks the invited person, signed in, for one press", async () => {
+    const html = await renderSession({
+      status: "invitation",
+      link,
+      invitation: { ...invitation, email: "Zainab@Example.com" },
+      user,
+    });
+    expect(html).toMatch(/<button[^>]*>Accept invitation<\/button>/);
+    expect(html).toMatch(/<button[^>]*>Sign out<\/button>/);
+    expect(html).not.toContain("<form");
+  });
+
+  it("names both addresses when someone else is signed in", async () => {
+    const html = await renderSession({
+      status: "invitation",
+      link,
+      invitation: { ...invitation, email: "omar@example.com" },
+      user,
+    });
+    expect(html).toMatch(
+      /This invitation is for(?:<!-- -->| )*<bdi[^>]*>omar@example.com</,
+    );
+    expect(html).toMatch(
+      /You are signed in as(?:<!-- -->| )*<bdi[^>]*>zainab@example.com</,
+    );
+    expect(html).toMatch(/<button[^>]*>Sign out<\/button>/);
+    expect(html).not.toContain("Accept invitation");
+    expect(html).not.toContain("<form");
+  });
+
+  it("says so when the link opens no invitation, without saying why", async () => {
+    for (const current of [user, null]) {
+      const html = await renderSession({
+        status: "invitation",
+        link,
+        invitation: null,
+        user: current,
+      });
+      expect(html).toMatch(/<h1[^>]*>This invitation is not valid<\/h1>/);
+      expect(html).toMatch(/<button[^>]*>Continue to MediaApp<\/button>/);
+      expect(html).not.toContain("<form");
     }
   });
 

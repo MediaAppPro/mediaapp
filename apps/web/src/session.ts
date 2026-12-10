@@ -1,7 +1,8 @@
 // Who is signed in and which organization they work in. The steps between
 // opening the app and seeing it: an installation with no account (first-run
 // setup), no session (sign in), a session without an organization (choose
-// one), and both (the app).
+// one), and both (the app). An invitation link is a step of its own, with or
+// without a session.
 import {
   type Bootstrap,
   type Role,
@@ -30,7 +31,36 @@ export type SessionState =
       user: SessionUser;
       organizations: Organization[];
     }
-  | { status: "ready"; user: SessionUser; bootstrap: Bootstrap };
+  | { status: "ready"; user: SessionUser; bootstrap: Bootstrap }
+  /**
+   * At an invitation link. `invitation` is null when the link is unknown,
+   * expired, used or replaced; `user` is who is signed in, if anyone.
+   */
+  | {
+      status: "invitation";
+      link: InvitationLink;
+      invitation: Invitation | null;
+      user: SessionUser | null;
+    };
+
+/** What an invitation link carries: the organization and a one-time token. */
+export interface InvitationLink {
+  org: string;
+  token: string;
+}
+
+/** What a pending invitation offers. */
+export interface Invitation {
+  email: string;
+  role: Role;
+  organizationName: string;
+}
+
+/** The account an invited person creates; the email is the invited one. */
+export interface NewAccount {
+  name: string;
+  password: string;
+}
 
 export interface Credentials {
   email: string;
@@ -120,6 +150,91 @@ export async function setUp(
 ): Promise<SessionState> {
   await api(accountRoutes.setup, { body: input });
   return loadSession(api);
+}
+
+/** The path of an invitation link, as the server writes it. */
+const INVITATION_PATH = "/invite";
+
+/**
+ * The invitation link in an address, or null when the address is not one.
+ * A link with a part missing is still a link: the server refuses it and the
+ * page says the invitation is not valid.
+ */
+export function invitationLinkOf(address: {
+  pathname: string;
+  search: string;
+}): InvitationLink | null {
+  if (address.pathname.replace(/\/+$/, "") !== INVITATION_PATH) return null;
+  const query = new URLSearchParams(address.search);
+  return { org: query.get("org") ?? "", token: query.get("token") ?? "" };
+}
+
+/** The answers that mean "this link opens no invitation". */
+const DEAD_LINK: ReadonlySet<string> = new Set([
+  "error.invitation.invalid",
+  // A link that was cut short or mistyped.
+  "error.request.invalid",
+]);
+
+/** Where the person stands at an invitation link. */
+export async function loadInvitation(
+  api: Api,
+  link: InvitationLink,
+): Promise<SessionState> {
+  const [current, invitation] = await Promise.all([
+    api(sessionRoutes.currentSession),
+    api(accountRoutes.previewInvitation, { query: link }).catch(
+      (error: unknown) => {
+        if (error instanceof ApiError && DEAD_LINK.has(error.code)) return null;
+        throw error;
+      },
+    ),
+  ]);
+  return {
+    status: "invitation",
+    link,
+    invitation,
+    user: current?.user ?? null,
+  };
+}
+
+/**
+ * Accepts an invitation: for the person signed in, or with `account` for
+ * someone new, whose account the server creates and signs in. The server
+ * selects the organization that was joined, so the answer is the app.
+ */
+export async function acceptInvitation(
+  api: Api,
+  link: InvitationLink,
+  account?: NewAccount,
+): Promise<SessionState> {
+  await api(accountRoutes.acceptInvitation, { body: { ...link, ...account } });
+  return loadSession(api);
+}
+
+/** Signs in as the invited person, then accepts. */
+export async function signInToAccept(
+  api: Api,
+  link: InvitationLink,
+  credentials: Credentials,
+): Promise<SessionState> {
+  await api(sessionRoutes.signIn, { body: credentials });
+  return acceptInvitation(api, link);
+}
+
+/**
+ * Where the person stands after a refusal at an invitation link, when the
+ * refusal may have changed it: the link may be dead now, or they may have
+ * signed in before the invitation was refused. Null when nothing changed.
+ */
+export async function afterRefusal(
+  api: Api,
+  link: InvitationLink,
+  error: unknown,
+): Promise<SessionState | null> {
+  if (!(error instanceof ApiError)) return null;
+  if (!error.code.startsWith("error.invitation.")) return null;
+  return loadInvitation(api, link);
 }
 
 /** Ends the session on the server. */

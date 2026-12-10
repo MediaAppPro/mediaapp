@@ -4,10 +4,10 @@ description: First-run setup, signing in, organizations, members and invitations
 ---
 
 <Callout>
-  First-run setup, signing in, choosing an organization and signing out have
-  their web pages. The pages for invitations and members are not built yet;
-  until they are, those steps are available through the API routes listed at the
-  end of this page.
+  First-run setup, signing in, choosing an organization, signing out and
+  accepting an invitation have their web pages. The pages for inviting people
+  and managing members are not built yet; until they are, those steps are
+  available through the API routes listed at the end of this page.
 </Callout>
 
 ## First-run setup
@@ -102,9 +102,21 @@ Owners and admins invite people by email address and role.
 - **Email sender configured:** the link is emailed to the invited address.
 
 The link opens a page that shows the organization, the email address and the
-role. The person sets their name and password, and their account is created
-with the invited email address. Someone who already has an account signs in
-first and then accepts.
+role. What it asks for depends on who opens it:
+
+- **Someone new** enters a name and a password of at least 8 characters. The
+  account is created with the invited address, which cannot be changed, and
+  the app opens in the organization.
+- **Someone who has an account** with that address chooses "I already have an
+  account" and enters its password. The page switches to this by itself when
+  the address already has an account.
+- **Someone already signed in** with that address presses "Accept
+  invitation".
+- **Someone signed in with another address** sees both addresses and a "Sign
+  out" button; the invitation stays valid for the right person.
+
+A link that is unknown, expired, used or replaced opens a page that says the
+invitation is not valid, without saying which.
 
 An invitation:
 
