@@ -20,6 +20,7 @@ import {
   Entrance,
   IconChip,
   Item,
+  Logo,
   SegmentedControl,
   SegmentedControlItem,
   Table,
@@ -202,6 +203,70 @@ describe("shared components", () => {
     expect(html.match(/role="radio"/g)).toHaveLength(2);
     expect(html.match(/aria-checked="true"/g)).toHaveLength(1);
     expect(html.match(/data-slot="sliding-indicator"/g)).toHaveLength(1);
+  });
+
+  it("gives tabs and segments a 44px target around the 38px pill", async () => {
+    const html = await render(
+      "en",
+      <>
+        <Tabs defaultValue="a">
+          <TabsList>
+            <TabsTrigger value="a">Overview</TabsTrigger>
+          </TabsList>
+        </Tabs>
+        <SegmentedControl aria-label="Range" defaultValue="day">
+          <SegmentedControlItem value="day">Day</SegmentedControlItem>
+        </SegmentedControl>
+      </>,
+    );
+    // 38px (9.5) drawn, stretched by the track's 3px (0.75) on both sides.
+    for (const role of ["tab", "radio"]) {
+      const [item = ""] =
+        new RegExp(`<[a-z]+ [^>]*role="${role}"[^>]*>`).exec(html) ?? [];
+      expect(item).toContain("min-block-9.5");
+      expect(item).toContain("after:absolute");
+      expect(item).toContain("after:-inset-y-0.75");
+    }
+    expect(html.match(/ p-0\.75 /g)).toHaveLength(2);
+  });
+
+  it("draws the logo in the text colour and never mirrors it", async () => {
+    const plain = await render("ar", <Logo />);
+    expect(plain).toContain('data-slot="logo"');
+    expect(plain).toContain('fill="currentColor"');
+    expect(plain).toContain('aria-hidden="true"');
+    expect(plain).not.toContain("rtl:");
+    expect(plain).not.toContain("scale-x");
+    const named = await render("ar", <Logo aria-label="MediaApp" />);
+    expect(named).toContain('role="img"');
+    expect(named).toContain('aria-label="MediaApp"');
+    expect(named).not.toContain("aria-hidden");
+  });
+
+  it("makes the selected day, or today, the calendar's focus target", async () => {
+    // That focus really moves there when the date picker opens is checked in
+    // a browser; here, that the calendar marks that one day.
+    const selected = await render(
+      "en",
+      <Calendar
+        autoFocus
+        mode="single"
+        selected={new Date(2026, 11, 10)}
+        defaultMonth={new Date(2026, 11, 10)}
+      />,
+    );
+    const [day = ""] = /<td[^>]*data-selected="true"[^>]*>.*?<\/td>/.exec(
+      selected,
+    ) ?? [""];
+    expect(day).toContain('tabindex="0"');
+    expect(
+      selected.match(/<button[^>]*tabindex="0"[^>]*data-day=/g),
+    ).toHaveLength(1);
+    const empty = await render("en", <Calendar autoFocus mode="single" />);
+    const [today = ""] = /<td[^>]*data-today="true"[^>]*>.*?<\/td>/.exec(
+      empty,
+    ) ?? [""];
+    expect(today).toContain('tabindex="0"');
   });
 
   it("marks the one highlighted card, and what sits on it follows", async () => {

@@ -45,6 +45,7 @@ export {
 } from "./components/dropdown-menu.tsx";
 export { Entrance } from "./components/entrance.tsx";
 export { IconChip } from "./components/icon-chip.tsx";
+export { Logo } from "./components/logo.tsx";
 export {
   Item,
   ItemContent,
