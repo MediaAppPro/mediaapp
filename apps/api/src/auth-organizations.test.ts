@@ -2,10 +2,14 @@
 import {
   type Cache,
   acceptInvitation,
+  changeMemberRole,
+  findRole,
+  mayChangeRole,
   openSetup,
   syncMultiTenant,
   withOrgContext,
 } from "@mediaapp/core";
+import { ROLES, accountRoutes } from "@mediaapp/shared";
 import { sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import {
@@ -15,6 +19,7 @@ import {
   cookiesFrom,
   createTestCache,
   createTestDatabase,
+  unreachableCache,
 } from "./testing.ts";
 
 const ORIGIN = { origin: TEST_ORIGIN };
@@ -29,7 +34,7 @@ describe("organizations and invitations", () => {
   let orgB: string;
 
   const request = (
-    method: "GET" | "POST" | "DELETE",
+    method: "GET" | "POST" | "PATCH" | "DELETE",
     url: string,
     cookie?: string,
     payload?: Record<string, unknown>,
@@ -523,11 +528,424 @@ describe("organizations and invitations", () => {
     });
   });
 
+  describe("members and their roles", () => {
+    const MEMBERS = "/api/organizations/current/members";
+    let orgD: string;
+    let admin: string;
+    let member: string;
+
+    const userId = async (email: string): Promise<string> => {
+      const { rows } = await database.client.pool.query(
+        "select id from auth.user where email = $1",
+        [email],
+      );
+      return rows[0].id;
+    };
+
+    const change = async (cookie: string, email: string, role: string) =>
+      request("PATCH", `${MEMBERS}/${await userId(email)}`, cookie, { role });
+
+    const roleOf = async (email: string): Promise<string | undefined> => {
+      const id = await userId(email);
+      const { rows } = await withOrgContext(database.client.db, orgD, (tx) =>
+        tx.execute(
+          sql`select role from core.membership where org_id = ${orgD} and user_id = ${id}`,
+        ),
+      );
+      return rows[0]?.["role"] as string | undefined;
+    };
+
+    const memberCount = async (orgId: string): Promise<number> => {
+      const { rows } = await withOrgContext(database.client.db, orgId, (tx) =>
+        tx.execute(sql`select 1 from core.membership where org_id = ${orgId}`),
+      );
+      return rows.length;
+    };
+
+    const ownerCount = async (): Promise<number> => {
+      const { rows } = await withOrgContext(database.client.db, orgD, (tx) =>
+        tx.execute(
+          sql`select 1 from core.membership where org_id = ${orgD} and role = 'owner'`,
+        ),
+      );
+      return rows.length;
+    };
+
+    const expectRefused = async (
+      response: Awaited<ReturnType<typeof request>>,
+      status: number,
+      code: string,
+    ) => {
+      expect(response.statusCode).toBe(status);
+      expect(response.json().code).toBe(code);
+    };
+
+    beforeAll(async () => {
+      const created = await request("POST", "/api/organizations", owner, {
+        name: "Epsilon",
+        slug: "epsilon",
+      });
+      orgD = created.json().orgId;
+      expect((await select(owner, orgD)).statusCode).toBe(204);
+      admin = await join(
+        await invite(owner, "admin1@epsilon.example", "admin"),
+        "bilal",
+      );
+      await join(
+        await invite(owner, "admin2@epsilon.example", "admin"),
+        "Dana",
+      );
+      member = await join(
+        await invite(owner, "member1@epsilon.example"),
+        "Amal",
+      );
+      await join(await invite(owner, "member2@epsilon.example"), "Camille");
+    });
+
+    afterAll(async () => {
+      await select(owner, orgA);
+    });
+
+    it("decides who may give whom which role", () => {
+      for (const target of ROLES) {
+        for (const next of ROLES) {
+          // An owner may give anyone any role.
+          expect(mayChangeRole("owner", target, next, false)).toBe(true);
+          // A member may change nothing, not even their own role.
+          expect(mayChangeRole("member", target, next, false)).toBe(false);
+          expect(mayChangeRole("member", "member", next, true)).toBe(false);
+          // No one but an owner makes an owner.
+          expect(mayChangeRole("admin", target, "owner", false)).toBe(false);
+        }
+      }
+      expect(mayChangeRole("admin", "member", "admin", false)).toBe(true);
+      expect(mayChangeRole("admin", "admin", "member", false)).toBe(false);
+      expect(mayChangeRole("admin", "owner", "member", false)).toBe(false);
+      // Stepping down is allowed, stepping up is not.
+      expect(mayChangeRole("admin", "admin", "member", true)).toBe(true);
+      expect(mayChangeRole("admin", "admin", "owner", true)).toBe(false);
+    });
+
+    it("lists the organization's members by name, for owners and admins", async () => {
+      for (const cookie of [owner, admin]) {
+        const response = await request("GET", MEMBERS, cookie);
+        expect(response.statusCode).toBe(200);
+        const { members } =
+          accountRoutes.listMembers.schema.response[200].parse(response.json());
+        // By name, whatever the case of its first letter.
+        expect(
+          members.map(({ name, email, role }) => [name, email, role]),
+        ).toEqual([
+          ["Amal", "member1@epsilon.example", "member"],
+          ["bilal", "admin1@epsilon.example", "admin"],
+          ["Camille", "member2@epsilon.example", "member"],
+          ["Dana", "admin2@epsilon.example", "admin"],
+          ["Owner", "owner@example.com", "owner"],
+        ]);
+        // Nothing of the account beyond what the page shows.
+        for (const listed of response.json().members) {
+          expect(Object.keys(listed).sort()).toEqual([
+            "email",
+            "joinedAt",
+            "name",
+            "role",
+            "userId",
+          ]);
+        }
+      }
+    });
+
+    it("lists only the current organization", async () => {
+      // Another organization of the same owner, with members of its own.
+      expect((await select(owner, orgB)).statusCode).toBe(204);
+      const response = await request("GET", MEMBERS, owner);
+      expect((await select(owner, orgD)).statusCode).toBe(204);
+      const emails: string[] = response
+        .json()
+        .members.map((listed: { email: string }) => listed.email);
+      expect(emails).toContain("owner@example.com");
+      expect(emails.some((email) => email.endsWith("@epsilon.example"))).toBe(
+        false,
+      );
+      expect(emails).toHaveLength(await memberCount(orgB));
+    });
+
+    it("does not list for a member, or without a session", async () => {
+      await expectRefused(
+        await request("GET", MEMBERS, member),
+        403,
+        "error.permission.denied",
+      );
+      await expectRefused(
+        await request("GET", MEMBERS),
+        401,
+        "error.auth.unauthenticated",
+      );
+    });
+
+    it("lets an admin make a member an admin, and nothing above", async () => {
+      const promoted = await change(admin, "member2@epsilon.example", "admin");
+      expect(promoted.statusCode).toBe(200);
+      expect(promoted.json()).toEqual({
+        userId: await userId("member2@epsilon.example"),
+        role: "admin",
+      });
+      expect(await roleOf("member2@epsilon.example")).toBe("admin");
+
+      await expectRefused(
+        await change(admin, "member1@epsilon.example", "owner"),
+        403,
+        "error.permission.denied",
+      );
+      expect(await roleOf("member1@epsilon.example")).toBe("member");
+    });
+
+    it("refuses an admin changing another admin or an owner", async () => {
+      await expectRefused(
+        await change(admin, "admin2@epsilon.example", "member"),
+        403,
+        "error.permission.denied",
+      );
+      await expectRefused(
+        await change(admin, "owner@example.com", "admin"),
+        403,
+        "error.permission.denied",
+      );
+      expect(await roleOf("admin2@epsilon.example")).toBe("admin");
+      expect(await roleOf("owner@example.com")).toBe("owner");
+    });
+
+    it("refuses a member changing any role, their own included", async () => {
+      for (const [email, role] of [
+        ["member1@epsilon.example", "admin"],
+        ["member1@epsilon.example", "member"],
+        ["admin1@epsilon.example", "member"],
+      ] as const) {
+        await expectRefused(
+          await change(member, email, role),
+          403,
+          "error.permission.denied",
+        );
+      }
+      expect(await roleOf("member1@epsilon.example")).toBe("member");
+    });
+
+    it("applies the new role on the member's very next request", async () => {
+      // The member's role is cached by this request.
+      expect((await currentOrg(member)).json().role).toBe("member");
+      const promoted = await change(owner, "member1@epsilon.example", "admin");
+      expect(promoted.statusCode).toBe(200);
+      expect((await currentOrg(member)).json().role).toBe("admin");
+      expect((await request("GET", MEMBERS, member)).statusCode).toBe(200);
+
+      const demoted = await change(owner, "member1@epsilon.example", "member");
+      expect(demoted.statusCode).toBe(200);
+      expect((await currentOrg(member)).json().role).toBe("member");
+      expect((await request("GET", MEMBERS, member)).statusCode).toBe(403);
+    });
+
+    /** The same cache, with every write held back until `release`. */
+    const slowCache = () => {
+      let reached = (): void => undefined;
+      const atWrite = new Promise<void>((resolve) => (reached = resolve));
+      let release = (): void => undefined;
+      const held = new Promise<void>((resolve) => (release = resolve));
+      type Method = (...values: unknown[]) => unknown;
+      const slow = new Proxy(cache, {
+        get(target, property) {
+          const value: unknown = Reflect.get(target, property);
+          if (typeof value !== "function") return value;
+          const method = (value as Method).bind(target);
+          if (property !== "set") return method;
+          return async (...values: unknown[]) => {
+            reached();
+            await held;
+            return method(...values);
+          };
+        },
+      });
+      return { cache: slow, atWrite, release };
+    };
+
+    it("does not let a request that read the old role put it back in the cache", async () => {
+      // A request reads the role from the database just before the change
+      // commits, and writes it to the cache just after. Left alone, the
+      // old role would then be served for the cache's whole lifetime.
+      await join(await invite(owner, "racer@epsilon.example"), "Racer");
+      const racer = await userId("racer@epsilon.example");
+      const services = { db: database.client.db, cache };
+      const slow = slowCache();
+
+      const reading = findRole({ ...services, cache: slow.cache }, orgD, racer);
+      await slow.atWrite;
+      await changeMemberRole(
+        services,
+        orgD,
+        await userId("owner@example.com"),
+        racer,
+        "admin",
+      );
+      slow.release();
+      // The request that was under way keeps what it read.
+      expect(await reading).toBe("member");
+      // Every request after the change sees the new role.
+      expect(await findRole(services, orgD, racer)).toBe("admin");
+      expect(await findRole(services, orgD, racer)).toBe("admin");
+    });
+
+    it("holds no row locked while it waits for the cache", async () => {
+      // A slow Valkey must not keep the owners' rows locked: another change
+      // in the organization goes through meanwhile.
+      const racer = await userId("racer@epsilon.example");
+      const ownerId = await userId("owner@example.com");
+      const services = { db: database.client.db, cache };
+      const slow = slowCache();
+
+      const waiting = changeMemberRole(
+        { ...services, cache: slow.cache },
+        orgD,
+        ownerId,
+        racer,
+        "member",
+      );
+      await slow.atWrite;
+      const meanwhile = changeMemberRole(
+        services,
+        orgD,
+        ownerId,
+        await userId("member2@epsilon.example"),
+        "admin",
+      ).then(() => "done");
+      const late = new Promise<string>((resolve) =>
+        setTimeout(() => resolve("still waiting"), 3000),
+      );
+      expect(await Promise.race([meanwhile, late])).toBe("done");
+      // Nothing of the waiting change has happened yet.
+      expect(await roleOf("racer@epsilon.example")).toBe("admin");
+
+      slow.release();
+      await waiting;
+      expect(await roleOf("racer@epsilon.example")).toBe("member");
+      expect(await findRole(services, orgD, racer)).toBe("member");
+      // As the next test finds it.
+      await changeMemberRole(services, orgD, ownerId, racer, "admin");
+    });
+
+    it("changes no role while the cache cannot be told", async () => {
+      // The old role would stay cached, so the change fails as a whole.
+      const racer = await userId("racer@epsilon.example");
+      const down = unreachableCache();
+      await expect(
+        changeMemberRole(
+          { db: database.client.db, cache: down },
+          orgD,
+          await userId("owner@example.com"),
+          racer,
+          "member",
+        ),
+      ).rejects.toMatchObject({ code: "error.service.unavailable" });
+      down.disconnect();
+      expect(await roleOf("racer@epsilon.example")).toBe("admin");
+    });
+
+    it("lets an admin step down, and not up again", async () => {
+      const stepped = await change(admin, "admin1@epsilon.example", "member");
+      expect(stepped.statusCode).toBe(200);
+      expect(await roleOf("admin1@epsilon.example")).toBe("member");
+      await expectRefused(
+        await change(admin, "admin1@epsilon.example", "admin"),
+        403,
+        "error.permission.denied",
+      );
+    });
+
+    it("keeps the last owner, and lets ownership be handed over", async () => {
+      await expectRefused(
+        await change(owner, "owner@example.com", "admin"),
+        409,
+        "error.organization.last_owner",
+      );
+      expect(await roleOf("owner@example.com")).toBe("owner");
+
+      const handed = await change(owner, "admin2@epsilon.example", "owner");
+      expect(handed.statusCode).toBe(200);
+      const stepped = await change(owner, "owner@example.com", "member");
+      expect(stepped.statusCode).toBe(200);
+      expect(await roleOf("admin2@epsilon.example")).toBe("owner");
+      expect(await roleOf("owner@example.com")).toBe("member");
+      // No longer an owner: nothing more to change.
+      await expectRefused(
+        await change(owner, "admin2@epsilon.example", "admin"),
+        403,
+        "error.permission.denied",
+      );
+    });
+
+    it("keeps one owner when two owners step down at the same moment", async () => {
+      // The last-owner rule is checked at commit, where each of the two
+      // would still see the other as an owner. Without the lock on the
+      // owners' rows, nearly every round leaves the organization with none.
+      const first = await userId("owner@example.com");
+      const second = await userId("admin2@epsilon.example");
+      const services = { db: database.client.db, cache };
+      for (let round = 0; round < 10; round += 1) {
+        await withOrgContext(database.client.db, orgD, (tx) =>
+          tx.execute(
+            sql`update core.membership set role = 'owner' where org_id = ${orgD} and user_id in (${first}, ${second})`,
+          ),
+        );
+        const settled = await Promise.allSettled([
+          changeMemberRole(services, orgD, first, first, "member"),
+          changeMemberRole(services, orgD, second, second, "member"),
+        ]);
+        expect(settled.map((answer) => answer.status).sort()).toEqual([
+          "fulfilled",
+          "rejected",
+        ]);
+        expect(
+          settled.find((answer) => answer.status === "rejected"),
+        ).toMatchObject({ reason: { code: "error.organization.last_owner" } });
+        expect(await ownerCount()).toBe(1);
+      }
+    });
+
+    it("answers for someone who is not a member, and for a role that does not exist", async () => {
+      const outsider = await userId("owner2@gamma.example");
+      const second = await signIn("admin2@epsilon.example");
+      expect((await select(second, orgD)).statusCode).toBe(204);
+      // Whoever is the owner now asks.
+      const asking =
+        (await roleOf("owner@example.com")) === "owner" ? owner : second;
+      await expectRefused(
+        await request("PATCH", `${MEMBERS}/${outsider}`, asking, {
+          role: "member",
+        }),
+        404,
+        "error.organization.member_not_found",
+      );
+      await expectRefused(
+        await change(asking, "member2@epsilon.example", "superuser"),
+        400,
+        "error.request.invalid",
+      );
+      await expectRefused(
+        await request(
+          "PATCH",
+          `${MEMBERS}/${await userId("member2@epsilon.example")}`,
+          asking,
+          { role: "member", name: "x" },
+        ),
+        400,
+        "error.request.invalid",
+      );
+    });
+  });
+
   describe("trusted origins", () => {
     const UNTRUSTED = "https://evil.example";
 
     const stateChanging: [
-      "POST" | "DELETE",
+      "POST" | "PATCH" | "DELETE",
       string,
       Record<string, unknown>?,
     ][] = [
@@ -538,6 +956,11 @@ describe("organizations and invitations", () => {
         "POST",
         "/api/organizations/current/invitations",
         { email: "x@example.com", role: "member" },
+      ],
+      [
+        "PATCH",
+        "/api/organizations/current/members/00000000-0000-0000-0000-000000000000",
+        { role: "member" },
       ],
       [
         "DELETE",

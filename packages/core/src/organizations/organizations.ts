@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, or, sql } from "drizzle-orm";
 import { hashSecret } from "../auth/secret.ts";
 import { type Cache, type CacheErrorReporter, forgetCached } from "../cache.ts";
 import {
@@ -8,7 +8,13 @@ import {
   withOrgContext,
 } from "../db/client.ts";
 import { violatedConstraint } from "../db/errors.ts";
-import { instance, membership, organization, type Role } from "../db/schema.ts";
+import {
+  instance,
+  membership,
+  organization,
+  type Role,
+  user,
+} from "../db/schema.ts";
 import { CoreError } from "../errors.ts";
 
 export interface OrganizationInput {
@@ -186,11 +192,152 @@ export async function findRole(
   if (!row) return undefined;
 
   try {
-    await cache.set(key, row.role, "EX", MEMBERSHIP_TTL_SECONDS);
+    // Only where the cache is empty: never over what a role change wrote
+    // since this request read the role (see `holdRole`).
+    await cache.set(key, row.role, "EX", MEMBERSHIP_TTL_SECONDS, "NX");
   } catch (error) {
     onCacheError?.("set", error);
   }
   return row.role;
+}
+
+/**
+ * Keeps a member's cached role empty for one cache lifetime, so that every
+ * request reads the role from PostgreSQL meanwhile. Deleting the entry is
+ * not enough when a role changes: a request that read the old role just
+ * before the commit would write it back just after, and the old role would
+ * be served until it expired. `findRole` fills the cache only where it is
+ * empty, and takes an empty value as a miss.
+ *
+ * It fails with `error.service.unavailable` when Valkey cannot be reached.
+ */
+async function holdRole(
+  { cache, onCacheError }: MembershipServices,
+  key: string,
+): Promise<void> {
+  try {
+    await cache.set(key, "", "EX", MEMBERSHIP_TTL_SECONDS);
+  } catch (error) {
+    onCacheError?.("set", error);
+    throw new CoreError("error.service.unavailable", 503);
+  }
+}
+
+export interface Member {
+  userId: string;
+  name: string;
+  email: string;
+  role: Role;
+  joinedAt: Date;
+}
+
+/**
+ * The members of an organization, by name. Names and emails are the
+ * identities' own, read by core; the memberships are read in the
+ * organization's context.
+ */
+export function listMembers(db: Database, orgId: string): Promise<Member[]> {
+  return withOrgContext(db, orgId, (tx) =>
+    tx
+      .select({
+        userId: membership.userId,
+        name: user.name,
+        email: user.email,
+        role: membership.role,
+        joinedAt: membership.createdAt,
+      })
+      .from(membership)
+      .innerJoin(user, eq(user.id, membership.userId))
+      .where(eq(membership.orgId, orgId))
+      .orderBy(sql`lower(${user.name})`, user.email),
+  );
+}
+
+/**
+ * Whether `actor` may give `target` the role `next`. No one grants or
+ * touches a role above their own: an owner may give anyone any role; an
+ * admin may make a member an admin, and may step down; a member may change
+ * nothing. The last owner is kept by the database either way.
+ */
+export function mayChangeRole(
+  actor: Role,
+  target: Role,
+  next: Role,
+  self: boolean,
+): boolean {
+  if (actor === "owner") return true;
+  if (actor !== "admin" || next === "owner") return false;
+  return self || target === "member";
+}
+
+/**
+ * Gives `userId` the role `role` on behalf of `actorId`. Both roles, and the
+ * organization's owners, are read and locked in the transaction that changes
+ * the role, so two changes at once cannot slip past the check or leave the
+ * organization without an owner.
+ *
+ * Valkey is not touched while the transaction is open. The member's cached
+ * role is held empty (`holdRole`) in two steps around it:
+ *
+ * 1. Before the transaction. From here no request can cache the role, so
+ *    none can carry the old one past the commit. If Valkey is down the
+ *    change fails here, with nothing changed, instead of leaving the old
+ *    role cached.
+ * 2. After the commit, so the hold lasts a full lifetime from the change
+ *    even when the transaction waited long for its locks. A failure here is
+ *    reported and not raised: the change has happened.
+ *
+ * A change that is then refused, or changes nothing, leaves the hold in
+ * place for its lifetime; that member's role is read from PostgreSQL until
+ * it ends.
+ */
+export async function changeMemberRole(
+  services: MembershipServices,
+  orgId: string,
+  actorId: string,
+  userId: string,
+  role: Role,
+): Promise<void> {
+  const key = membershipKey(orgId, userId);
+  await holdRole(services, key);
+  try {
+    await withOrgContext(services.db, orgId, async (tx) => {
+      // The organization's owners are locked too, in one order for every
+      // caller. The last-owner rule is checked at commit, where two owners
+      // stepping down at once would each still see the other as an owner;
+      // with the lock the second one waits and is then refused.
+      const rows = await tx
+        .select({ userId: membership.userId, role: membership.role })
+        .from(membership)
+        .where(
+          and(
+            eq(membership.orgId, orgId),
+            or(
+              inArray(membership.userId, [actorId, userId]),
+              eq(membership.role, "owner"),
+            ),
+          ),
+        )
+        .orderBy(membership.userId)
+        .for("update");
+      const actor = rows.find((row) => row.userId === actorId);
+      const target = rows.find((row) => row.userId === userId);
+      if (!actor) throw new CoreError("error.organization.not_member", 403);
+      if (!target)
+        throw new CoreError("error.organization.member_not_found", 404);
+      if (!mayChangeRole(actor.role, target.role, role, actorId === userId)) {
+        throw new CoreError("error.permission.denied", 403);
+      }
+      if (target.role === role) return;
+      await tx
+        .update(membership)
+        .set({ role })
+        .where(and(eq(membership.orgId, orgId), eq(membership.userId, userId)));
+    });
+  } catch (error) {
+    throw organizationError(error);
+  }
+  await holdRole(services, key).catch(() => undefined);
 }
 
 /**

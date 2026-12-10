@@ -131,14 +131,18 @@ export type {
   InvitationSender,
 } from "./organizations/invitations.ts";
 export {
+  changeMemberRole,
   createFirstOrganization,
   createOrganization,
   findRole,
+  listMembers,
   listOrganizations,
+  mayChangeRole,
   mayRemoveMember,
   removeMember,
 } from "./organizations/organizations.ts";
 export type {
+  Member,
   MembershipServices,
   OrganizationInput,
   OrganizationSummary,
