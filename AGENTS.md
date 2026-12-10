@@ -27,7 +27,7 @@ keeps the rules below; do not build for hypothetical future needs.
 | Frontend                 | React, built with Vite                                                  |                                                      |
 | Routing and data loading | TanStack Router, routes built in code; module pages lazy                | exact version in the catalog                         |
 | Translations             | i18next with react-i18next; one namespace per module                    | exact version in the catalog                         |
-| Headless components      | React Aria Components                                                   | exact version in the catalog                         |
+| Components               | shadcn/ui on Base UI, added with its CLI and owned in `packages/ui`     | exact versions in the catalog                        |
 | Styling                  | Tailwind CSS, logical properties only (enforced by ESLint)              | exact version in the catalog                         |
 | Forms                    | TanStack Form, validated by the Zod schemas in `packages/shared`        | exact version in the catalog                         |
 | Docs site                | Fumadocs; English root locale, Arabic (`rtl`) second                    |                                                      |
@@ -71,9 +71,16 @@ bun test             # tests on Bun
 bun run test:node    # the same tests on Node.js with Vitest
 bun run --filter @mediaapp/core db:generate   # generate core migrations
 bun run --filter @mediaapp/core db:migrate    # apply core migrations
+bunx --bun shadcn@latest add <name> -c packages/ui   # add a shadcn/ui component
 ```
 
 The API also applies core migrations when it starts.
+
+After adding a component, make it fit the repository: import its neighbours
+by relative path, run `bunx eslint --fix packages/ui` and `bun run format`,
+move every string it shows into `packages/ui/src/messages` in both languages,
+check it in Arabic on `/preview.html?lng=ar` (`bun run dev`), and export it
+from `packages/ui/src/index.ts`.
 
 `bun run check` is the gate: it refreshes the Nx project graph before linting,
 so it catches every module-boundary violation. Run `bun run check`, `bun test`

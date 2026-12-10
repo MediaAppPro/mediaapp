@@ -3,8 +3,12 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
+  "sideEffects": [
+    "**/*.css"
+  ],
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./globals.css": "./src/styles/globals.css"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"
@@ -15,11 +19,22 @@
     ]
   },
   "dependencies": {
+    "@base-ui/react": "catalog:",
     "@mediaapp/shared": "workspace:*",
     "@tanstack/react-router": "catalog:",
-    "react": "catalog:"
+    "class-variance-authority": "catalog:",
+    "cn": "catalog:",
+    "i18next": "catalog:",
+    "lucide-react": "catalog:",
+    "react": "catalog:",
+    "react-day-picker": "catalog:",
+    "react-dom": "catalog:",
+    "react-i18next": "catalog:"
   },
   "devDependencies": {
-    "@types/react": "catalog:"
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "tailwindcss": "catalog:",
+    "tw-animate-css": "catalog:"
   }
 }

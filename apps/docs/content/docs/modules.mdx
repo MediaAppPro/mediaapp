@@ -251,6 +251,12 @@ Add the manifest to the web app's installed list in `apps/web/src/modules.ts`.
   In a component, `useTranslation("notes")` returns `t`, and
   `t("notes.count", { count })` picks the form.
 
+- **Components** come from `@mediaapp/ui`: `Button`, `DropdownMenu`,
+  `Dialog`, `DatePicker`, `Table` and the others are shadcn/ui components
+  built on Base UI. They follow the language being shown: the layout mirrors in
+  Arabic, and a calendar or a written date uses the user's language. Their own
+  strings, such as a dialog's "Close", are already translated.
+
 After sign-in, the web app asks the server for the bootstrap response
 (`GET /api/organizations/current/bootstrap`): the modules enabled for the
 organization and the user's permissions. It then:

@@ -105,6 +105,13 @@ describe("web modules", () => {
     expect(i18n.t("notes.count", { ns: "notes", count: 2 })).toBe("2 notes");
   });
 
+  it("loads the shared components' own messages with the app's", async () => {
+    const i18n = await createI18n("ar", installed);
+    expect(i18n.t("ui.dialog.close", { ns: "ui" })).toBe("إغلاق");
+    await i18n.changeLanguage("en");
+    expect(i18n.t("ui.dialog.close", { ns: "ui" })).toBe("Close");
+  });
+
   it("renders in Arabic", async () => {
     const { html } = await renderAt("/notes/list", "ar");
     expect(html).toContain("كل الملاحظات");
