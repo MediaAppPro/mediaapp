@@ -20,6 +20,12 @@ document.documentElement.dir = directionOf(locale);
 
 reloadWhenRestored();
 
+// Another invitation link opened in this tab changes only the fragment, which
+// loads no page: load it, so that the page shows that invitation.
+window.addEventListener("hashchange", () => {
+  if (invitationLinkOf(window.location)) window.location.reload();
+});
+
 const i18n = await createI18n(locale, installed);
 const root = document.getElementById("root");
 

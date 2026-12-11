@@ -371,31 +371,42 @@ describe("organizations and invitations", () => {
           headers: { ...ORIGIN, ...(cookie ? { cookie } : {}) },
           payload,
         });
-      const made = await send(
-        "/api/organizations/current/invitations",
-        { email: "logged@example.com", role: "member" },
-        owner,
-      );
-      const link = new URL(made.json().link, "http://app");
-      const values = new URLSearchParams(link.hash.slice(1));
-      const org = values.get("org") ?? "";
-      const token = values.get("token") ?? "";
+      let token = "";
+      const statuses: number[] = [];
+      try {
+        const made = await send(
+          "/api/organizations/current/invitations",
+          { email: "logged@example.com", role: "member" },
+          owner,
+        );
+        const link = new URL(made.json().link, "http://app");
+        const values = new URLSearchParams(link.hash.slice(1));
+        const org = values.get("org") ?? "";
+        token = values.get("token") ?? "";
+
+        // Opened, refused, and accepted: every way the token reaches the API.
+        for (const payload of [
+          { org, token },
+          { org: orgB, token },
+          { org: "nope", token },
+        ]) {
+          statuses.push(
+            (await send("/api/invitations/preview", payload)).statusCode,
+          );
+        }
+        const accepted = await send("/api/invitations/accept", {
+          org,
+          token,
+          name: "Logged",
+          password: PASSWORD,
+        });
+        statuses.push(accepted.statusCode);
+      } finally {
+        await logged.close();
+      }
+
       expect(token).not.toBe("");
-
-      // Opened, refused, and accepted: every way the token reaches the API.
-      const previewed = await send("/api/invitations/preview", { org, token });
-      expect(previewed.statusCode).toBe(200);
-      await send("/api/invitations/preview", { org: orgB, token });
-      await send("/api/invitations/preview", { org: "nope", token });
-      const accepted = await send("/api/invitations/accept", {
-        org,
-        token,
-        name: "Logged",
-        password: PASSWORD,
-      });
-      expect(accepted.statusCode).toBe(201);
-      await logged.close();
-
+      expect(statuses).toEqual([200, 400, 400, 201]);
       expect(
         lines.some((line) => line.includes("/api/invitations/preview")),
       ).toBe(true);
