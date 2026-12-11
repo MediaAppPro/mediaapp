@@ -1,4 +1,4 @@
-import { accountRoutes } from "@mediaapp/shared";
+import { accountRoutes, password, slug } from "@mediaapp/shared";
 import { Button, FieldGroup } from "@mediaapp/ui";
 import { useForm } from "@tanstack/react-form";
 import { type ReactNode, useRef, useState } from "react";
@@ -22,8 +22,28 @@ const FIELDS = [
   "organization.slug",
 ] as const;
 
-/** The longest short name: a DNS label. */
-const SLUG_MAX = 63;
+/** The longest short name, as the request's schema allows it. */
+const SLUG_MAX = slug.maxLength ?? Infinity;
+
+/** The shortest password, as the request's schema allows it. */
+const PASSWORD_MIN = password.minLength ?? 0;
+
+/**
+ * Latin letters that no decomposition takes apart, written as the letters
+ * people type in their place.
+ */
+const SPELLED: Readonly<Record<string, string>> = {
+  æ: "ae",
+  đ: "d",
+  ð: "d",
+  ħ: "h",
+  ı: "i",
+  ł: "l",
+  ø: "o",
+  œ: "oe",
+  ß: "ss",
+  þ: "th",
+};
 
 /**
  * A short name to suggest for an organization's name: lower-case letters,
@@ -31,13 +51,17 @@ const SLUG_MAX = 63;
  * in Arabic, suggests nothing and the short name is typed by hand.
  */
 export function suggestSlug(name: string): string {
-  return name
-    .normalize("NFKD")
-    .replace(/[̀-ͯ]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .slice(0, SLUG_MAX)
-    .replace(/^-+|-+$/g, "");
+  return (
+    name
+      .normalize("NFKD")
+      // The accents a decomposition leaves (combining diacritical marks).
+      .replace(/[̀-ͯ]/g, "")
+      .toLowerCase()
+      .replace(/[æđðħıłøœßþ]/g, (letter) => SPELLED[letter] ?? letter)
+      .replace(/[^a-z0-9]+/g, "-")
+      .slice(0, SLUG_MAX)
+      .replace(/^-+|-+$/g, "")
+  );
 }
 
 function Group(props: { title: string; children: ReactNode }) {
@@ -159,7 +183,9 @@ export function Setup(props: {
               <TextField
                 field={field}
                 label={t("app.setup.password")}
-                description={t("app.setup.password.help")}
+                description={t("app.setup.password.help", {
+                  count: PASSWORD_MIN,
+                })}
                 password
                 autoComplete="new-password"
               />
@@ -191,6 +217,16 @@ export function Setup(props: {
                 onValue={(value) => {
                   // Emptied again, it goes back to following the name.
                   slugEdited.current = value !== "";
+                }}
+                onBlur={() => {
+                  // Left empty, it shows the suggestion again: not while it
+                  // is typed in, where it would come back under each key.
+                  if (field.state.value === "") {
+                    form.setFieldValue(
+                      "organization.slug",
+                      suggestSlug(form.getFieldValue("organization.name")),
+                    );
+                  }
                 }}
                 dir="ltr"
                 autoComplete="off"

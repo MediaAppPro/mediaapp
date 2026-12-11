@@ -12,6 +12,7 @@ import { ApiError } from "./api.ts";
 import { App } from "./app.tsx";
 import notes from "./fixtures/notes/index.ts";
 import { createI18n, loadModuleMessages } from "./i18n.ts";
+import { loadLanguage } from "./language.ts";
 import { Loading } from "./pages/states.tsx";
 import { createAppRouter } from "./router.tsx";
 
@@ -90,9 +91,16 @@ describe("the states of the core pages", () => {
         /<a[^>]*href="\/settings\/modules"[^>]*>Open Modules<\/a>/,
       );
     }
-    // Installed and turned on, but with no entry for this person: the same.
-    const noEntry = await renderAt("/", nothingOn, [faulty({})]);
-    expect(sheet(noEntry.html)).toContain("Nothing to open yet");
+    const off = sheet((await renderAt("/", nothingOn, [faulty({})])).html);
+    expect(off).toContain("Turn on the ones this organization uses.");
+    // Turned on, but with no entry for this person: the modules that are
+    // on are not the ones to turn on.
+    const on = { ...nothingOn, modules: ["faulty"] };
+    const noEntry = sheet((await renderAt("/", on, [faulty({})])).html);
+    expect(noEntry).toContain("Nothing to open yet");
+    expect(noEntry).not.toContain("Turn on the ones this organization uses.");
+    expect(noEntry).toContain("The modules that are on have nothing");
+    expect(noEntry).toMatch(/<a[^>]*href="\/settings\/modules"/);
   });
 
   it("tells a member who can turn modules on, and offers nothing to press", async () => {
@@ -163,10 +171,42 @@ describe("the states of the core pages", () => {
     expect(i18n.t("faulty.name", { ns: "faulty" })).toBe("faulty.name");
     const { html } = await renderAt("/", on, [offline]);
     expect(html).toMatch(/<h1[^>]*>Home<\/h1>/);
-    expect(html).toContain('href="/settings"');
+    expect(html).toContain('href="/settings/members"');
     const arrived = await createI18n("en", [faulty({})]);
     await loadModuleMessages(arrived, ["faulty"]);
     expect(arrived.t("faulty.name", { ns: "faulty" })).toBe("Faulty");
+  });
+
+  it("loads a language's messages before it is shown, and asks again for what failed", async () => {
+    let tries = 0;
+    const flaky = faulty({
+      messages: () => {
+        tries += 1;
+        return tries === 2
+          ? Promise.reject(new Error("offline"))
+          : Promise.resolve({ "faulty.name": "Faulty" });
+      },
+    });
+    const i18n = await createI18n("en", [flaky]);
+    await loadModuleMessages(i18n, ["faulty"]);
+    // Arabic: the app's own arrive, the module's do not.
+    expect(await loadLanguage(i18n, "ar")).toBe(true);
+    expect(i18n.hasResourceBundle("ar", "app")).toBe(true);
+    expect(i18n.hasResourceBundle("ar", "faulty")).toBe(false);
+    // Chosen again, what failed is asked for again.
+    expect(await loadLanguage(i18n, "ar")).toBe(true);
+    expect(i18n.hasResourceBundle("ar", "faulty")).toBe(true);
+    // Nothing of it is shown until the language is changed.
+    expect(i18n.language).toBe("en");
+    // Without the app's own messages the language cannot be shown.
+    const reloadResources = vi.fn(() => Promise.resolve());
+    const without = {
+      options: { ns: ["app", "ui"] },
+      hasResourceBundle: () => false,
+      reloadResources,
+    };
+    expect(await loadLanguage(without as never, "ar")).toBe(false);
+    expect(reloadResources).toHaveBeenCalledWith(["ar"], ["app", "ui"]);
   });
 
   it("shows the logo before the app, and a notice in both languages if it never comes", () => {
@@ -174,11 +214,15 @@ describe("the states of the core pages", () => {
       new URL("../index.html", import.meta.url),
       "utf8",
     );
-    const [, root = ""] =
-      /<div id="root"[^>]*>(.*)<script type="module"/s.exec(page) ?? [];
-    // Inside the root, so the app's first render replaces it.
+    // Next to the root, which is empty until the app renders, and hidden
+    // while the root has anything in it: a first render that throws leaves
+    // the root empty again, and the notice is still there to be shown.
+    expect(page).toMatch(
+      /<div id="root" class="isolate"><\/div>\s*(<!--.*?-->\s*)?<div id="boot">/s,
+    );
+    expect(page).toMatch(/#root:not\(:empty\) \+ #boot \{\s*display: none;/);
     const [, boot = ""] =
-      /<div id="boot">(.*)<\/div>\s*<\/div>\s*$/s.exec(root) ?? [];
+      /<div id="boot">(.*)<\/div>\s*<script type="module"/s.exec(page) ?? [];
     const shapes = (html: string) =>
       [...html.matchAll(/ d="([^"]+)"/g)].map(([, shape]) => shape);
     // The same mark as the Logo component draws.
@@ -197,8 +241,14 @@ describe("the states of the core pages", () => {
     expect(page).toMatch(/#boot button \{[^}]*background: ButtonFace/);
     // What shows it is in the page itself, and listens before the app's
     // code is asked for: the build moves that code's tag into the head.
-    const listens = page.indexOf('addEventListener("error"');
+    const listens = page.search(/addEventListener\(\s*"error"/);
     expect(listens).toBeGreaterThan(-1);
     expect(listens).toBeLessThan(page.indexOf("</head>"));
+    // A file counts only when it is the app's code or styles; a rejection
+    // the app may still handle does not count at all.
+    expect(page).toContain(
+      `target.matches('script[type="module"], link[rel="stylesheet"]')`,
+    );
+    expect(page).not.toContain("unhandledrejection");
   });
 });

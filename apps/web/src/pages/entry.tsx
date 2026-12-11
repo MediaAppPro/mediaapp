@@ -1,6 +1,6 @@
 import { LOCALES } from "@mediaapp/shared";
 import { Button, Entrance, Logo, enterStyle, useLocale } from "@mediaapp/ui";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useChooseLocale } from "../language.ts";
 
@@ -29,6 +29,8 @@ export function EntryPage(props: {
   const { t } = useTranslation();
   const locale = useLocale();
   const chooseLocale = useChooseLocale();
+  // The other language's messages did not arrive: it is not shown.
+  const [unavailable, setUnavailable] = useState(false);
   return (
     <Entrance className="flex min-block-screen flex-col items-center justify-center gap-3 p-3">
       <main
@@ -52,12 +54,18 @@ export function EntryPage(props: {
             key={other}
             variant="ghost"
             lang={other}
-            onClick={() => chooseLocale(other)}
+            onClick={() => {
+              setUnavailable(false);
+              void chooseLocale(other).then((changed) =>
+                setUnavailable(!changed),
+              );
+            }}
           >
             {t(`app.language.${other}`)}
           </Button>
         ))}
       </nav>
+      {unavailable ? <Failure>{t("app.language.failed")}</Failure> : null}
     </Entrance>
   );
 }

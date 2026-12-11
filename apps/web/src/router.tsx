@@ -31,6 +31,8 @@ import { Shell } from "./shell/shell.tsx";
 interface AppContext {
   navigation: NavigationItem[];
   role: Role;
+  /** Whether any installed module is turned on for the organization. */
+  modulesOn: boolean;
   /** Who is signed in. Absent where there is no session, as on the preview. */
   user?: SessionUser;
   /** Ends the session and leaves the app. Absent where there is no session. */
@@ -163,6 +165,7 @@ export function createAppRouter(options: {
     context: {
       navigation: navigationFor(modules, bootstrap),
       role: bootstrap.role,
+      modulesOn: modules.some((module) => enabled.has(module.id)),
       ...(user ? { user } : {}),
       ...(signOut ? { signOut } : {}),
       ...(api ? { api } : {}),

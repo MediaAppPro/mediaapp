@@ -9,7 +9,7 @@ import {
   TooltipTrigger,
   enterStyle,
 } from "@mediaapp/ui";
-import { Link, Outlet } from "@tanstack/react-router";
+import { Link, Outlet, useLocation } from "@tanstack/react-router";
 import {
   BugIcon,
   HouseIcon,
@@ -31,8 +31,18 @@ function RailLink(props: {
   to: string;
   label: string;
   exact?: boolean;
+  /**
+   * The part of the app the destination opens, when that is more than the
+   * page it links to: the entry is marked on every page under this path.
+   */
+  section?: string;
   children: ReactNode;
 }) {
+  const pathname = useLocation({ select: (location) => location.pathname });
+  const { section } = props;
+  const inSection =
+    section !== undefined &&
+    (pathname === section || pathname.startsWith(`${section}/`));
   return (
     <li>
       <Tooltip>
@@ -43,6 +53,7 @@ function RailLink(props: {
               to={props.to as never}
               activeOptions={{ exact: props.exact ?? false }}
               aria-label={props.label}
+              {...(inSection ? { "aria-current": "page" } : {})}
               className={railItem}
             />
           }
@@ -129,7 +140,13 @@ function Rail(props: {
             );
           })}
           {isAdmin(props.role) ? (
-            <RailLink to="/settings" label={t("app.nav.settings")}>
+            // The settings' first page, not `/settings`, which only sends
+            // there: a press adds no entry to the history of its own.
+            <RailLink
+              to="/settings/members"
+              section="/settings"
+              label={t("app.nav.settings")}
+            >
               <SettingsIcon
                 aria-hidden="true"
                 className="block-5.5 inline-5.5"

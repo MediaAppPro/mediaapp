@@ -91,7 +91,8 @@ function valueAt(data: unknown, path: string): unknown {
  * Checks a form's values against the schema of the request they become. The
  * answer is the shape TanStack Form takes field errors in: the first issue
  * of each field, or nothing when the values are accepted. A field left
- * empty is "missing", whatever rule it broke first.
+ * empty is "missing", whatever rule it broke first, and so is one that asks
+ * for at least one character and has none once its spaces are trimmed.
  */
 export function checkForm(
   schema: NonNullable<RouteSchema["body"]>,
@@ -100,7 +101,9 @@ export function checkForm(
   const fields: Record<string, ValidationIssue> = {};
   for (const issue of validationIssues("body", schema, values)) {
     if (issue.field in fields) continue;
-    const empty = valueAt(values, issue.field) === "";
+    const empty =
+      valueAt(values, issue.field) === "" ||
+      (issue.code === "too_short" && issue.minimum === 1);
     fields[issue.field] = empty ? { ...issue, code: "missing" } : issue;
   }
   return Object.keys(fields).length > 0 ? { fields } : undefined;

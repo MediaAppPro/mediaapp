@@ -8,7 +8,7 @@ import {
   PasswordInput,
 } from "@mediaapp/ui";
 import type { AnyFieldApi } from "@tanstack/react-form";
-import type { ComponentProps } from "react";
+import type { ComponentProps, FocusEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { type IssueRules, issueMessage } from "../explain.ts";
 
@@ -39,12 +39,12 @@ export function TextField({
   onValue?: (value: string) => void;
 } & Omit<
   ComponentProps<"input">,
-  "name" | "value" | "onChange" | "onBlur" | "type" | "dir"
+  "name" | "value" | "onChange" | "type" | "dir"
 > & { type?: "text" | "email"; dir?: "ltr" }) {
   const { t } = useTranslation();
   const issue = field.state.meta.errors[0] as ValidationIssue | undefined;
   const message = issue ? issueMessage(t, issue, rules) : error;
-  const { type, dir, ...shared } = input;
+  const { type, dir, onBlur, ...shared } = input;
   const control = {
     ...shared,
     value: field.state.value as string,
@@ -52,7 +52,10 @@ export function TextField({
       field.handleChange(event.target.value);
       onValue?.(event.target.value);
     },
-    onBlur: field.handleBlur,
+    onBlur: (event: FocusEvent<HTMLInputElement>) => {
+      field.handleBlur();
+      onBlur?.(event);
+    },
   };
   return (
     <Field name={field.name} invalid={message !== undefined}>
@@ -63,7 +66,11 @@ export function TextField({
         <Input type={type ?? "text"} {...(dir ? { dir } : {})} {...control} />
       )}
       {description ? <FieldDescription>{description}</FieldDescription> : null}
-      {message ? <FieldError>{message}</FieldError> : null}
+      {/* The server's sentence arrives after the form was sent, and is read
+          out as it appears; the form's own come with the focus it moves. */}
+      {message ? (
+        <FieldError {...(issue ? {} : { role: "alert" })}>{message}</FieldError>
+      ) : null}
     </Field>
   );
 }

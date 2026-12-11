@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { cn } from "cn";
 
 import { Button } from "./button.tsx";
+import { useFieldDisabled } from "./field.tsx";
 import { Input } from "./input.tsx";
 import { UI_NAMESPACE } from "../messages.ts";
 
@@ -18,6 +19,8 @@ function PasswordInput({
 }: Omit<React.ComponentProps<"input">, "type" | "dir">) {
   const { t } = useTranslation(UI_NAMESPACE);
   const [shown, setShown] = React.useState(false);
+  // Disabled with the field, as the control is.
+  const disabled = useFieldDisabled() || (props.disabled ?? false);
   const Icon = shown ? EyeOffIcon : EyeIcon;
   return (
     <div data-slot="password-input" className="relative">
@@ -36,7 +39,7 @@ function PasswordInput({
         size="icon"
         aria-label={t(shown ? "ui.password.hide" : "ui.password.show")}
         aria-pressed={shown}
-        disabled={props.disabled}
+        disabled={disabled}
         onClick={() => setShown((value) => !value)}
         className="absolute inset-y-0 end-0 text-muted-foreground hover:scale-100 hover:text-foreground"
       >

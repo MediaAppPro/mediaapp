@@ -9,7 +9,8 @@ import { type RouterHistory, RouterProvider } from "@tanstack/react-router";
 import type { i18n } from "i18next";
 import { type ReactNode, useEffect, useState } from "react";
 import { I18nextProvider, useTranslation } from "react-i18next";
-import type { Api } from "./api.ts";
+import { type Api, ApiError } from "./api.ts";
+import { errorMessage } from "./explain.ts";
 import { loadModuleMessages } from "./i18n.ts";
 import { directionOf } from "./locale.ts";
 import { EntryPage } from "./pages/entry.tsx";
@@ -70,11 +71,19 @@ export function App(props: { i18n: i18n; router: AppRouter }) {
   );
 }
 
-/** Shown when the app could not find out who is signed in. */
-function LoadFailed(props: { onRetry: () => void }) {
+/**
+ * Shown when the app could not find out who is signed in. When the server's
+ * answer, or its silence, is known, it says that; otherwise it does not
+ * guess at the reason.
+ */
+function LoadFailed(props: { error?: unknown; onRetry: () => void }) {
   const { t } = useTranslation();
+  const description =
+    props.error instanceof ApiError
+      ? t("app.load_failed.reason", { reason: errorMessage(t, props.error) })
+      : t("app.load_failed");
   return (
-    <EntryPage title={t("app.name")} description={t("app.load_failed")}>
+    <EntryPage title={t("app.name")} description={description}>
       <Button variant="secondary" onClick={props.onRetry}>
         {t("app.retry")}
       </Button>
@@ -102,6 +111,8 @@ export interface Opened {
   /** Where the person stands, from `loadSession`; `failed` when unknown. */
   state: SessionState | "failed";
   router: AppRouter | null;
+  /** Why the app could not load, where that is known. */
+  error?: unknown;
 }
 
 /** A fresh page load of the app's first page. */
@@ -146,10 +157,11 @@ export function reloadWhenRestored(page: RestorablePage = window): void {
 export async function open(
   options: SessionOptions,
   state: SessionState | "failed",
+  /** Why it failed, for a `failed` state whose reason is known. */
+  error?: unknown,
 ): Promise<Opened> {
-  if (state === "failed" || state.status !== "ready") {
-    return { state, router: null };
-  }
+  if (state === "failed") return { state, router: null, error };
+  if (state.status !== "ready") return { state, router: null };
   const { i18n, modules, api, history } = options;
   const leave = options.leave ?? leaveToStart;
   const installed = new Set(modules.map((module) => module.id));
@@ -186,14 +198,20 @@ export async function open(
  */
 export function Session(props: SessionOptions & { initial: Opened }) {
   const { api } = props;
-  const [{ state, router }, setOpened] = useState(props.initial);
+  const [{ state, router, error: failure }, setOpened] = useState(
+    props.initial,
+  );
 
   // A step that is refused rejects, and its page says why. Once the step
   // has gone through, what fails is the app's own loading: that is the
   // load-failed page, not a reason to send the step again.
   const settle = async (next: Promise<SessionState | "failed">) => {
     const state = await next;
-    setOpened(await open(props, state).catch(() => open(props, "failed")));
+    setOpened(
+      await open(props, state).catch((reason: unknown) =>
+        open(props, "failed", reason),
+      ),
+    );
   };
   const leave = async () => {
     await signOut(api);
@@ -202,7 +220,9 @@ export function Session(props: SessionOptions & { initial: Opened }) {
 
   let page: ReactNode;
   if (state === "failed") {
-    page = <LoadFailed onRetry={() => window.location.reload()} />;
+    page = (
+      <LoadFailed error={failure} onRetry={() => window.location.reload()} />
+    );
   } else if (state.status === "setup") {
     page = (
       <Setup
@@ -238,7 +258,11 @@ export function Session(props: SessionOptions & { initial: Opened }) {
       // own loading, or a session the browser did not keep (the sign-in
       // page says so); neither is a reason to send the invitation again.
       (props.arrive ?? arriveAtStart)();
-      setOpened(await open(props, joined).catch(() => open(props, "failed")));
+      setOpened(
+        await open(props, joined).catch((reason: unknown) =>
+          open(props, "failed", reason),
+        ),
+      );
     };
     page = (
       <InvitationPage

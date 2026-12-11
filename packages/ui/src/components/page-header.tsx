@@ -1,6 +1,8 @@
 import * as React from "react";
 import { cn } from "cn";
 
+import { isEmpty } from "../lib/nodes.ts";
+
 /**
  * The top of a page on the sheet: its title, an optional line under it, and
  * the page's actions as children. Every page starts with one, so the app's
@@ -29,11 +31,11 @@ function PageHeader({
     >
       <div className="flex min-inline-0 flex-col gap-0.5">
         <h1 className="type-title">{title}</h1>
-        {description === undefined ? null : (
+        {isEmpty(description) ? null : (
           <p className="text-sm text-muted-foreground">{description}</p>
         )}
       </div>
-      {children === undefined ? null : (
+      {isEmpty(children) ? null : (
         <div
           data-slot="page-header-actions"
           className="flex flex-wrap items-center gap-2"

@@ -40,8 +40,16 @@ import {
   CopyIcon,
   UserPlusIcon,
 } from "lucide-react";
-import { type ReactNode, useContext, useId, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useContext,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
+import { ApiError } from "../api.ts";
 import { checkForm, errorMessage } from "../explain.ts";
 import {
   type InvitationInput,
@@ -53,6 +61,7 @@ import {
   inviteMember,
   mayRemove,
   removeMember,
+  reversible,
   rolesToGive,
   rolesToInvite,
 } from "../member-admin.ts";
@@ -388,13 +397,21 @@ const ORDER: Record<Role, number> = { member: 0, admin: 1, owner: 2 };
 /** What is asked before it is done. */
 type Question =
   | { kind: "remove" | "leave"; member: Member }
-  | { kind: "own-role"; member: Member; role: Role };
+  | { kind: "own-role" | "grant"; member: Member; role: Role };
+
+/** Whether focus can be put back on an element: it is there and enabled. */
+function usable(element: HTMLElement | null): element is HTMLElement {
+  return (
+    element !== null && element.isConnected && !element.matches(":disabled")
+  );
+}
 
 /**
  * The organization's members in a table. A role is changed from its row and
- * applies at once; removing someone, leaving, and changing one's own role
- * ask first, since the last two cannot be undone from here. Each handler
- * rejects with what the server answered.
+ * applies at once where the viewer can change it back; removing someone,
+ * leaving, and a role change the viewer cannot undo (their own, or one only
+ * an owner can take back) ask first. Each handler rejects with what the
+ * server answered.
  */
 export function MemberList(props: {
   members: readonly Member[];
@@ -407,7 +424,11 @@ export function MemberList(props: {
   copy?: (text: string) => Promise<void>;
 }) {
   const { t } = useTranslation();
-  const { members, viewer } = props;
+  const { members } = props;
+  // What the page offers follows the viewer's own row in the list just
+  // read: the role in the session may be older.
+  const own = members.find((member) => member.userId === props.viewer.userId);
+  const viewer = own ? { ...props.viewer, role: own.role } : props.viewer;
   const [failure, setFailure] = useState<unknown>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [question, setQuestion] = useState<Question | null>(null);
@@ -428,12 +449,30 @@ export function MemberList(props: {
     }
   };
   const invitable = rolesToInvite(viewer.role);
-  // The button a dialog was opened from: focus returns there when it closes.
+  // The button a change or a dialog came from: focus returns there.
   const opener = useRef<HTMLElement | null>(null);
+  // Where focus goes when that button is gone, as after a removal.
+  const table = useRef<HTMLTableElement>(null);
+  // Focus is put back when it was lost: the button was disabled while the
+  // change ran, or its row is gone. Once more when the change has ended,
+  // for a button that was only disabled.
+  const restoreFocus = () => {
+    const active = document.activeElement;
+    if (active && active !== document.body && active !== table.current) return;
+    const target = usable(opener.current) ? opener.current : table.current;
+    target?.focus();
+  };
+  const ran = useRef(false);
+  useEffect(() => {
+    if (busy !== null || !ran.current) return;
+    ran.current = false;
+    restoreFocus();
+  });
 
   const run = (userId: string, step: () => Promise<void>) => {
     setFailure(null);
     setBusy(userId);
+    ran.current = true;
     step()
       .catch((error: unknown) => setFailure(error))
       .finally(() => setBusy(null));
@@ -448,7 +487,7 @@ export function MemberList(props: {
     const asking = question;
     setQuestion(null);
     run(asking.member.userId, () =>
-      asking.kind === "own-role"
+      asking.kind === "own-role" || asking.kind === "grant"
         ? props.onChangeRole(asking.member.userId, asking.role)
         : props.onRemove(asking.member.userId),
     );
@@ -472,7 +511,7 @@ export function MemberList(props: {
         ) : null}
       </Header>
       {failure ? <Failure>{errorMessage(t, failure)}</Failure> : null}
-      <Table aria-busy={busy !== null}>
+      <Table ref={table} tabIndex={-1} aria-busy={busy !== null}>
         <TableHeader>
           <TableRow>
             <TableHead scope="col">{t("app.members.name")}</TableHead>
@@ -494,13 +533,18 @@ export function MemberList(props: {
                 give={rolesToGive(viewer, member, members)}
                 removable={mayRemove(viewer, member, members)}
                 busy={busy !== null}
-                onRole={(role, from) =>
-                  self
-                    ? ask({ kind: "own-role", member, role }, from)
-                    : run(member.userId, () =>
-                        props.onChangeRole(member.userId, role),
-                      )
-                }
+                onRole={(role, from) => {
+                  if (self) {
+                    ask({ kind: "own-role", member, role }, from);
+                  } else if (!reversible(viewer, member, role, members)) {
+                    ask({ kind: "grant", member, role }, from);
+                  } else {
+                    opener.current = from;
+                    run(member.userId, () =>
+                      props.onChangeRole(member.userId, role),
+                    );
+                  }
+                }}
                 onRemove={(from) =>
                   ask({ kind: self ? "leave" : "remove", member }, from)
                 }
@@ -519,14 +563,22 @@ export function MemberList(props: {
         onOpenChange={(open) => {
           if (!open) setQuestion(null);
         }}
+        onOpenChangeComplete={(open) => {
+          if (!open) restoreFocus();
+        }}
       >
-        <DialogContent finalFocus={opener}>
+        <DialogContent
+          // Not to a button that is disabled while the change runs, or gone.
+          finalFocus={() => (usable(opener.current) ? opener.current : false)}
+        >
           <DialogHeader>
             <DialogTitle>
               {t(`app.members.${kind}.title`, {
                 name: asked?.member.name ?? "",
                 role:
-                  asked?.kind === "own-role" ? t(`app.role.${asked.role}`) : "",
+                  asked?.kind === "own-role" || asked?.kind === "grant"
+                    ? t(`app.role.${asked.role}`)
+                    : "",
               })}
             </DialogTitle>
             <DialogDescription>
@@ -545,8 +597,12 @@ export function MemberList(props: {
       </Dialog>
       <Dialog
         open={inviting.open}
-        onOpenChange={(open) => {
+        onOpenChange={(open, { reason }) => {
           if (open || sending) return;
+          // A link shown once is not lost to a stray press or Escape: only
+          // Done, or the close button, closes it.
+          const stray = reason === "outside-press" || reason === "escape-key";
+          if (made?.link !== undefined && stray) return;
           setInviting(({ turn }) => ({ open: false, turn }));
         }}
       >
@@ -592,17 +648,26 @@ export function MembersPage() {
     if (!stays) await router.navigate({ to: "/", replace: true });
     await refresh();
   };
+  // A refusal the server gave may come from a list that is out of date (a
+  // member removed or changed by someone else): the list is read again
+  // while the refusal is shown.
+  const refused = (error: unknown): never => {
+    if (error instanceof ApiError && error.status !== 0) {
+      void router.invalidate();
+    }
+    throw error;
+  };
   return (
     <MemberList
       members={members}
       viewer={{ userId: user.id, role }}
       origin={globalThis.location?.origin ?? ""}
       onChangeRole={async (userId, next) => {
-        await changeMemberRole(api, userId, next);
+        await changeMemberRole(api, userId, next).catch(refused);
         await reread(userId, isAdmin(next));
       }}
       onRemove={async (userId) => {
-        await removeMember(api, userId);
+        await removeMember(api, userId).catch(refused);
         await reread(userId, false);
       }}
       onInvite={(input) => inviteMember(api, input)}
