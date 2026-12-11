@@ -124,8 +124,11 @@ function leaveToStart() {
 }
 
 /** The app's first page as the address, in place of an invitation link. */
-function arriveAtStart() {
-  window.history.replaceState(null, "", "/");
+function arriveAtStart(history?: RouterHistory) {
+  // Through the app's history where it has one: the routers read the
+  // address from it, and would not see the browser's own changed.
+  if (history) history.replace("/");
+  else window.history.replaceState(null, "", "/");
 }
 
 /** The part of `window` that `reloadWhenRestored` uses. */
@@ -257,7 +260,8 @@ export function Session(props: SessionOptions & { initial: Opened }) {
       // first page whatever happens next. What fails from here is the app's
       // own loading, or a session the browser did not keep (the sign-in
       // page says so); neither is a reason to send the invitation again.
-      (props.arrive ?? arriveAtStart)();
+      if (props.arrive) props.arrive();
+      else arriveAtStart(props.history);
       setOpened(
         await open(props, joined).catch((reason: unknown) =>
           open(props, "failed", reason),
