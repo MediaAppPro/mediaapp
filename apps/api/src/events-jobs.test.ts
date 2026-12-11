@@ -273,7 +273,9 @@ describe("events and jobs", () => {
         payload: { noteId: 3 },
       });
       expect(Date.parse(delivered?.event.occurredAt ?? "")).not.toBeNaN();
-      expect(await outboxCount(orgA)).toBe(0);
+      // The relay deletes the row after it has handed the event on, so the
+      // handler can run first: wait for the outbox to empty.
+      await eventually(async () => (await outboxCount(orgA)) === 0);
     });
 
     it("skips a disabled subscriber and does not keep the event", async () => {
