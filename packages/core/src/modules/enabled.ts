@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
-import { forgetCached } from "../cache.ts";
 import { type Database, withOrgContext } from "../db/client.ts";
 import { organizationModule } from "../db/schema.ts";
 import { CoreError } from "../errors.ts";
@@ -9,7 +8,10 @@ import { requeueParkedJobs } from "./jobs.ts";
 import { writeJob } from "./outbox.ts";
 import type { ModuleRegistry } from "./registry.ts";
 
-/** How long an enabled check is cached. A change deletes it at once. */
+/**
+ * How long an enabled check is cached. A change does not wait for it: it
+ * holds the entry empty for this long (see `holdEnabled`).
+ */
 const ENABLED_TTL_SECONDS = 60;
 
 const enabledKey = (orgId: string, moduleId: string) =>
@@ -48,18 +50,42 @@ export async function isModuleEnabled(
   const key = enabledKey(orgId, moduleId);
   try {
     const cached = await cache.get(key);
-    if (cached !== null) return cached === "1";
+    if (cached) return cached === "1";
   } catch (error) {
     onCacheError?.("get", error);
   }
 
   const enabled = await readEnabled(db, orgId, moduleId);
   try {
-    await cache.set(key, enabled ? "1" : "0", "EX", ENABLED_TTL_SECONDS);
+    // Only where the cache is empty: never over what a change wrote since
+    // this request read the state (see `holdEnabled`).
+    await cache.set(key, enabled ? "1" : "0", "EX", ENABLED_TTL_SECONDS, "NX");
   } catch (error) {
     onCacheError?.("set", error);
   }
   return enabled;
+}
+
+/**
+ * Keeps a module's cached state empty for one cache lifetime, so that every
+ * check reads the state from PostgreSQL meanwhile. Deleting the entry is not
+ * enough: a check that read the old state just before the commit would write
+ * it back just after, and a module just disabled would be served as enabled
+ * until it expired. `isModuleEnabled` fills the cache only where it is
+ * empty, and takes an empty value as a miss.
+ *
+ * It fails with `error.service.unavailable` when Valkey cannot be reached.
+ */
+async function holdEnabled(
+  { cache, onCacheError }: MembershipServices,
+  key: string,
+): Promise<void> {
+  try {
+    await cache.set(key, "", "EX", ENABLED_TTL_SECONDS);
+  } catch (error) {
+    onCacheError?.("set", error);
+    throw new CoreError("error.service.unavailable", 503);
+  }
 }
 
 /** Core's own jobs that run a module's `onEnable` and `onDisable`. */
@@ -73,9 +99,13 @@ export const MODULE_DISABLED_JOB = "core.module-disabled";
  *   again;
  * - a real change queues a job that runs the module's `onEnable` or
  *   `onDisable`.
- * The cached state is deleted inside the transaction, so the change fails
- * rather than leave a stale value if Valkey is down, and again after commit
- * in case a request cached it in between. Returns whether the state changed.
+ *
+ * Valkey is not touched while the transaction is open. The cached state is
+ * held empty (`holdEnabled`) before the transaction, so no check can carry
+ * the old state past the commit and an outage fails the change with nothing
+ * changed, and again after the commit, so the hold lasts a full lifetime
+ * from the change. A failure after the commit is not raised: the change has
+ * happened. Returns whether the state changed.
  */
 export async function setModuleEnabled(
   services: MembershipServices,
@@ -88,6 +118,7 @@ export async function setModuleEnabled(
     throw new CoreError("error.module.not_installed", 404, { moduleId });
   }
   const key = enabledKey(orgId, moduleId);
+  await holdEnabled(services, key);
   const changed = await withOrgContext(services.db, orgId, async (tx) => {
     const [current] = await tx
       .select({ enabled: organizationModule.enabled })
@@ -119,11 +150,8 @@ export async function setModuleEnabled(
         progress: null,
       });
     }
-    await forgetCached(services.cache, key, services.onCacheError);
     return changed;
   });
-  await forgetCached(services.cache, key, services.onCacheError).catch(
-    () => undefined,
-  );
+  await holdEnabled(services, key).catch(() => undefined);
   return changed;
 }

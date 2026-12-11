@@ -2,8 +2,12 @@
 // here once instead of repeating its rules in each schema.
 import * as z from "zod";
 
-/** A UUID, the type of every id. */
-export const id = z.uuid();
+/**
+ * A UUID, the type of every id. Lower-cased after it is checked, so an id
+ * sent in upper case is compared, cached and deleted in the one form
+ * PostgreSQL returns.
+ */
+export const id = z.uuid().toLowerCase();
 
 /** A moment in time: an ISO 8601 string in UTC, ending in `Z`. */
 export const timestamp = z.iso.datetime();

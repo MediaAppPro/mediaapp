@@ -76,6 +76,12 @@ describe("building blocks", () => {
     );
     expect(id.safeParse("42").success).toBe(false);
   });
+
+  it("lower-cases an id sent in upper case", () => {
+    expect(id.parse("4B7C2B0E-7F0A-4B5E-9D33-0B6A1C2D3E4F")).toBe(
+      "4b7c2b0e-7f0a-4b5e-9d33-0b6a1c2d3e4f",
+    );
+  });
 });
 
 describe("toValidationIssues", () => {
