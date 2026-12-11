@@ -122,14 +122,16 @@ describe("module administration", () => {
       owner,
       { email, role },
     );
-    const link = new URL(invitation.json().link, "http://app");
+    const link = new URLSearchParams(
+      new URL(invitation.json().link, "http://app").hash.slice(1),
+    );
     const joined = await app.inject({
       method: "POST",
       url: "/api/invitations/accept",
       headers: ORIGIN,
       payload: {
-        org: link.searchParams.get("org"),
-        token: link.searchParams.get("token"),
+        org: link.get("org"),
+        token: link.get("token"),
         name: role,
         password: PASSWORD,
       },

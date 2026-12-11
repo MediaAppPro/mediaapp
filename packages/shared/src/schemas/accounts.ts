@@ -134,11 +134,13 @@ export const accountRoutes = defineRoutes({
     },
   },
 
+  // A POST, so that the token travels in the body and never in an address,
+  // which servers and proxies write to their logs.
   previewInvitation: {
-    method: "GET",
+    method: "POST",
     url: "/api/invitations/preview",
     schema: {
-      querystring: invitationLink,
+      body: invitationLink,
       response: {
         200: z.object({
           email: z.string(),

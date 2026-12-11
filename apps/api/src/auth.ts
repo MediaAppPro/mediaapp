@@ -403,7 +403,7 @@ export function registerAuth(
   routes.route({
     ...s.previewInvitation,
     handler: (request) =>
-      previewInvitation(db, request.query.org, request.query.token),
+      previewInvitation(db, request.body.org, request.body.token),
   });
 
   routes.route({

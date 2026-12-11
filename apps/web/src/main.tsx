@@ -21,6 +21,12 @@ document.documentElement.dir = directionOf(locale);
 
 reloadWhenRestored();
 
+// Another invitation link opened in this tab changes only the fragment, which
+// loads no page: load it, so that the page shows that invitation.
+window.addEventListener("hashchange", () => {
+  if (invitationLinkOf(window.location)) window.location.reload();
+});
+
 // Without the app's own messages there is nothing to show. The page before
 // the app says so (index.html): it shows its notice for an error nothing
 // caught, which is what this reports. A first render that throws reaches

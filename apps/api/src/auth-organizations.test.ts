@@ -60,9 +60,10 @@ describe("organizations and invitations", () => {
     );
     expect(response.statusCode).toBe(201);
     const link = new URL(response.json().link, "http://app");
+    const values = new URLSearchParams(link.hash.slice(1));
     return {
-      org: link.searchParams.get("org") ?? "",
-      token: link.searchParams.get("token") ?? "",
+      org: values.get("org") ?? "",
+      token: values.get("token") ?? "",
     };
   };
 
@@ -168,8 +169,10 @@ describe("organizations and invitations", () => {
     it("shows the invitation without its secret", async () => {
       const invitation = await invite(owner, "preview@example.com", "admin");
       const response = await request(
-        "GET",
-        `/api/invitations/preview?org=${invitation.org}&token=${invitation.token}`,
+        "POST",
+        "/api/invitations/preview",
+        undefined,
+        invitation,
       );
       expect(response.json()).toEqual({
         email: "preview@example.com",
@@ -308,8 +311,10 @@ describe("organizations and invitations", () => {
     it("fails with another organization's id, and is invisible from it", async () => {
       const invitation = await invite(owner, "elsewhere@example.com");
       const response = await request(
-        "GET",
-        `/api/invitations/preview?org=${orgB}&token=${invitation.token}`,
+        "POST",
+        "/api/invitations/preview",
+        undefined,
+        { org: orgB, token: invitation.token },
       );
       expect(response.json().code).toBe("error.invitation.invalid");
 
@@ -339,7 +344,73 @@ describe("organizations and invitations", () => {
       expect(response.statusCode).toBe(201);
       expect(response.json().link).toBeUndefined();
       expect(sent).toEqual([["mailed@example.com", expect.any(String)]]);
-      expect(sent[0]?.[1]).toMatch(/^\/invite\?org=.+&token=.+$/);
+      expect(sent[0]?.[1]).toMatch(/^\/invite#org=.+&token=.+$/);
+    });
+
+    it("writes no invitation token to the log", async () => {
+      const lines: string[] = [];
+      const logged = buildTestApp(
+        database.client,
+        cache,
+        { multiTenant: true },
+        {
+          logger: {
+            level: "trace",
+            stream: { write: (line) => lines.push(line) },
+          },
+        },
+      );
+      const send = (
+        url: string,
+        payload: Record<string, unknown>,
+        cookie?: string,
+      ) =>
+        logged.inject({
+          method: "POST",
+          url,
+          headers: { ...ORIGIN, ...(cookie ? { cookie } : {}) },
+          payload,
+        });
+      let token = "";
+      const statuses: number[] = [];
+      try {
+        const made = await send(
+          "/api/organizations/current/invitations",
+          { email: "logged@example.com", role: "member" },
+          owner,
+        );
+        const link = new URL(made.json().link, "http://app");
+        const values = new URLSearchParams(link.hash.slice(1));
+        const org = values.get("org") ?? "";
+        token = values.get("token") ?? "";
+
+        // Opened, refused, and accepted: every way the token reaches the API.
+        for (const payload of [
+          { org, token },
+          { org: orgB, token },
+          { org: "nope", token },
+        ]) {
+          statuses.push(
+            (await send("/api/invitations/preview", payload)).statusCode,
+          );
+        }
+        const accepted = await send("/api/invitations/accept", {
+          org,
+          token,
+          name: "Logged",
+          password: PASSWORD,
+        });
+        statuses.push(accepted.statusCode);
+      } finally {
+        await logged.close();
+      }
+
+      expect(token).not.toBe("");
+      expect(statuses).toEqual([200, 400, 400, 201]);
+      expect(
+        lines.some((line) => line.includes("/api/invitations/preview")),
+      ).toBe(true);
+      expect(lines.filter((line) => line.includes(token))).toEqual([]);
     });
 
     it("lets only owners and admins invite", async () => {
@@ -1223,15 +1294,17 @@ describe("organizations and invitations", () => {
       ]);
     });
 
-    it("refuses an invalid query", async () => {
+    it("refuses an invalid invitation preview", async () => {
       const response = await request(
-        "GET",
-        `/api/invitations/preview?org=nope&token=${"t".repeat(129)}`,
+        "POST",
+        "/api/invitations/preview",
+        undefined,
+        { org: "nope", token: "t".repeat(129) },
       );
       expect(response.statusCode).toBe(400);
       expect(response.json().params.issues).toEqual([
-        { in: "query", field: "org", code: "invalid_format", format: "uuid" },
-        { in: "query", field: "token", code: "too_long", maximum: 128 },
+        { in: "body", field: "org", code: "invalid_format", format: "uuid" },
+        { in: "body", field: "token", code: "too_long", maximum: 128 },
       ]);
     });
 
@@ -1270,8 +1343,10 @@ describe("organizations and invitations", () => {
     it("trims and lower-cases emails before they reach core", async () => {
       const invitation = await invite(owner, "  Mixed@Example.COM ");
       const preview = await request(
-        "GET",
-        `/api/invitations/preview?org=${invitation.org}&token=${invitation.token}`,
+        "POST",
+        "/api/invitations/preview",
+        undefined,
+        invitation,
       );
       expect(preview.json().email).toBe("mixed@example.com");
     });
