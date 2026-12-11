@@ -89,9 +89,11 @@ const history = createHashHistory();
 if (history.location.pathname === "/") {
   history.replace(`/${NAMESPACE}/${destinations[0].key}`);
 }
+// A member: the app's own settings need a session and the API, which the
+// preview has not, and their entry in the rail would lead nowhere.
 const router = createAppRouter({
   modules: [preview],
-  bootstrap: { role: "owner", modules: [NAMESPACE], permissions: [] },
+  bootstrap: { role: "member", modules: [NAMESPACE], permissions: [] },
   history,
 });
 

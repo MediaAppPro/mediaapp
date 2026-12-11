@@ -102,6 +102,23 @@ export function rolesToGive(
   });
 }
 
+/**
+ * Whether the viewer could give `member` their role back after changing it
+ * to `role`. An admin cannot take back the admin role they gave.
+ */
+export function reversible(
+  viewer: Viewer,
+  member: Member,
+  role: Role,
+  members: readonly Member[],
+): boolean {
+  const changed = { ...member, role };
+  const after = members.map((other) =>
+    other.userId === member.userId ? changed : other,
+  );
+  return rolesToGive(viewer, changed, after).includes(member.role);
+}
+
 /** Whether `viewer` may remove `member`; anyone may leave. */
 export function mayRemove(
   viewer: Viewer,

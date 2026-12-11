@@ -69,6 +69,8 @@ export function AccountMenu(props: {
   const locale = useLocale();
   const chooseLocale = useChooseLocale();
   const [signOutFailure, setSignOutFailure] = useState<unknown>(null);
+  // The chosen language's messages did not arrive: it is not shown.
+  const [languageFailed, setLanguageFailed] = useState(false);
   // Keeps the sentence in place while the dialog closes.
   const [shownFailure, setShownFailure] = useState<unknown>(null);
   if (signOutFailure !== null && signOutFailure !== shownFailure) {
@@ -137,7 +139,11 @@ export function AccountMenu(props: {
             <DropdownMenuSubContent>
               <DropdownMenuRadioGroup
                 value={locale}
-                onValueChange={(value) => chooseLocale(value as Locale)}
+                onValueChange={(value) => {
+                  void chooseLocale(value as Locale).then((changed) =>
+                    setLanguageFailed(!changed),
+                  );
+                }}
               >
                 {LOCALES.map((option) => (
                   <DropdownMenuRadioItem
@@ -195,6 +201,24 @@ export function AccountMenu(props: {
           ) : null}
         </DropdownMenuContent>
       </DropdownMenu>
+      <Dialog
+        open={languageFailed}
+        onOpenChange={(open) => {
+          if (!open) setLanguageFailed(false);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t("app.language.failed.title")}</DialogTitle>
+            <DialogDescription>{t("app.language.failed")}</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <DialogClose render={<Button variant="secondary" />}>
+              {t("app.report.close")}
+            </DialogClose>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       <Dialog
         open={signOutFailure !== null}
         onOpenChange={(open) => {

@@ -2,6 +2,17 @@ import * as React from "react";
 import { Field as FieldPrimitive } from "@base-ui/react/field";
 import { cn } from "cn";
 
+/** Whether the field around a control is disabled. */
+const FieldDisabled = React.createContext(false);
+
+/**
+ * Whether the `Field` around this component is disabled, for the parts of a
+ * control that are not the control itself, such as a button inside it.
+ */
+function useFieldDisabled(): boolean {
+  return React.useContext(FieldDisabled);
+}
+
 /**
  * One form control with its label, description and error. The parts find
  * each other: the label names the control, and the description and the error
@@ -9,11 +20,13 @@ import { cn } from "cn";
  */
 function Field({ className, ...props }: FieldPrimitive.Root.Props) {
   return (
-    <FieldPrimitive.Root
-      data-slot="field"
-      className={cn("flex flex-col gap-2", className)}
-      {...props}
-    />
+    <FieldDisabled.Provider value={props.disabled ?? false}>
+      <FieldPrimitive.Root
+        data-slot="field"
+        className={cn("flex flex-col gap-2", className)}
+        {...props}
+      />
+    </FieldDisabled.Provider>
   );
 }
 
@@ -73,4 +86,11 @@ function FieldGroup({ className, ...props }: React.ComponentProps<"div">) {
   );
 }
 
-export { Field, FieldDescription, FieldError, FieldGroup, FieldLabel };
+export {
+  Field,
+  FieldDescription,
+  FieldError,
+  FieldGroup,
+  FieldLabel,
+  useFieldDisabled,
+};
