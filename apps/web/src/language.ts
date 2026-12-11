@@ -1,16 +1,47 @@
 import type { Locale } from "@mediaapp/shared";
+import { UI_NAMESPACE } from "@mediaapp/ui";
+import type { i18n } from "i18next";
 import { useTranslation } from "react-i18next";
+import { APP_NAMESPACE } from "./i18n.ts";
 import { deviceStore, saveLocale } from "./preferences.ts";
 
 /**
- * Changes the language in place and keeps the choice on this device. The new
- * language's messages load, then everything shown re-renders; the page's
- * direction follows in `Providers`.
+ * Loads a language's messages before anything is shown in it: the app's,
+ * the shared components' and those of every module loaded so far. A file
+ * that failed before is asked for again. Resolves to whether the app's own
+ * messages arrived, without which the app cannot be shown in that language;
+ * a module's that do not arrive leave it shown by its keys, as at startup.
  */
-export function useChooseLocale(): (locale: Locale) => void {
+export async function loadLanguage(
+  instance: i18n,
+  locale: Locale,
+): Promise<boolean> {
+  const loaded = instance.options.ns;
+  const namespaces =
+    typeof loaded === "string" ? [loaded] : [...(loaded ?? [])];
+  const missing = namespaces.filter(
+    (namespace) => !instance.hasResourceBundle(locale, namespace),
+  );
+  // Reloading, so that a file that did not arrive before is asked again.
+  if (missing.length > 0) await instance.reloadResources([locale], missing);
+  return [APP_NAMESPACE, UI_NAMESPACE].every((namespace) =>
+    instance.hasResourceBundle(locale, namespace),
+  );
+}
+
+/**
+ * Changes the language in place and keeps the choice on this device. The new
+ * language's messages load first; only when they arrived does everything
+ * shown re-render in it, and the page's direction follow in `Providers`.
+ * Resolves to false when they did not arrive: the language stays as it was,
+ * the choice is not kept, and the caller says so.
+ */
+export function useChooseLocale(): (locale: Locale) => Promise<boolean> {
   const { i18n } = useTranslation();
-  return (locale) => {
+  return async (locale) => {
+    if (!(await loadLanguage(i18n, locale))) return false;
     saveLocale(deviceStore(), locale);
-    void i18n.changeLanguage(locale);
+    await i18n.changeLanguage(locale);
+    return true;
   };
 }

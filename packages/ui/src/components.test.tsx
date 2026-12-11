@@ -291,6 +291,15 @@ describe("shared components", () => {
     const bare = await render("en", <PageHeader title="Home" />);
     expect(bare).not.toContain("<p");
     expect(bare).not.toContain("page-header-actions");
+    // What a condition left out draws nothing either.
+    const left = await render(
+      "en",
+      <PageHeader title="Home" description={null}>
+        {false}
+      </PageHeader>,
+    );
+    expect(left).not.toContain("<p");
+    expect(left).not.toContain("page-header-actions");
   });
 
   it("says a page has nothing yet, with what to do about it", async () => {
@@ -308,6 +317,14 @@ describe("shared components", () => {
     const bare = await render("en", <EmptyState title="Nothing yet" />);
     expect(bare).not.toContain("<p");
     expect(bare).not.toContain("empty-state-actions");
+    const left = await render(
+      "en",
+      <EmptyState title="Nothing yet" description={false}>
+        {null}
+      </EmptyState>,
+    );
+    expect(left).not.toContain("<p");
+    expect(left).not.toContain("empty-state-actions");
   });
 
   it("ties a field's label, description and error to its control", async () => {
@@ -330,6 +347,11 @@ describe("shared components", () => {
     expect(input).toContain("block-11");
     expect(html).toContain('data-slot="field-description"');
     expect(html).toMatch(/data-slot="field-error"[^>]*>Enter a valid email/);
+    // Refused, it keeps the focus outline every control has while focused.
+    expect(input).toContain(
+      "aria-invalid:not-focus-visible:outline-destructive",
+    );
+    expect(input).not.toMatch(/(^|[ "])aria-invalid:outline-destructive/);
   });
 
   it("hides a password until asked, left to right in both languages", async () => {
@@ -347,7 +369,17 @@ describe("shared components", () => {
       // A full 44px target inside the field, and never a submit button.
       expect(button).toContain("block-11 inline-11");
       expect(button).toContain('type="button"');
+      expect(button).not.toContain(' disabled=""');
     }
+    // In a disabled field the button is disabled with the control.
+    const html = await render(
+      "en",
+      <Field disabled>
+        <PasswordInput name="password" />
+      </Field>,
+    );
+    const [button = ""] = /<button[^>]*>/.exec(html) ?? [];
+    expect(button).toContain(' disabled=""');
   });
 
   it("draws a switch that says its state and takes its name from outside", async () => {

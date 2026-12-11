@@ -1,6 +1,7 @@
 import {
   type SessionUser,
   accountRoutes,
+  password,
   sessionRoutes,
 } from "@mediaapp/shared";
 import {
@@ -114,7 +115,9 @@ function JoinForm(props: {
             <TextField
               field={field}
               label={t("app.invitation.password")}
-              description={t("app.invitation.password.help")}
+              description={t("app.invitation.password.help", {
+                count: password.minLength ?? 0,
+              })}
               password
               autoComplete="new-password"
             />
@@ -232,9 +235,13 @@ export function InvitationPage(props: {
     );
   }
 
-  /** Runs a step and keeps what the server answered when it refuses. */
+  /**
+   * Runs a step and keeps what the server answered when it refuses. While it
+   * runs nothing else can be pressed, so a refusal stays with its own form.
+   */
   const attempt = async (step: () => Promise<void>) => {
     setFailure(null);
+    setBusy(true);
     try {
       await step();
     } catch (error) {
@@ -244,14 +251,13 @@ export function InvitationPage(props: {
         setHasAccount(true);
       }
       throw error;
+    } finally {
+      setBusy(false);
     }
   };
   /** The same for a button, which has nothing to do with the refusal. */
   const press = (step: () => Promise<void>) => {
-    setBusy(true);
-    attempt(step)
-      .catch(() => undefined)
-      .finally(() => setBusy(false));
+    attempt(step).catch(() => undefined);
   };
   const switchTo = (value: boolean) => {
     setFailure(null);
@@ -268,7 +274,7 @@ export function InvitationPage(props: {
           failure={alert}
           onSignIn={(credentials) => attempt(() => props.onSignIn(credentials))}
         />
-        <Button variant="ghost" onClick={() => switchTo(false)}>
+        <Button variant="ghost" disabled={busy} onClick={() => switchTo(false)}>
           {t("app.invitation.no_account")}
         </Button>
       </>
@@ -282,7 +288,7 @@ export function InvitationPage(props: {
             attempt(() => props.onJoin(account)).catch(() => undefined)
           }
         />
-        <Button variant="ghost" onClick={() => switchTo(true)}>
+        <Button variant="ghost" disabled={busy} onClick={() => switchTo(true)}>
           {t("app.invitation.have_account")}
         </Button>
       </>

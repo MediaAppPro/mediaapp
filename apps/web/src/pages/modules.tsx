@@ -57,11 +57,15 @@ function Header() {
 function Parked({ parked }: { parked: ModuleState["parked"] }) {
   const { t } = useTranslation();
   const locale = useLocale();
+  // One sentence per policy, with its count: each language puts the
+  // number where it belongs and takes the plural form it needs.
   const parts = (["resume", "hold", "expire"] as const)
     .filter((policy) => parked[policy] > 0)
-    .map(
-      (policy) =>
-        `${t(`app.modules.parked.${policy}`)} ${numberFormat(locale).format(parked[policy])}`,
+    .map((policy) =>
+      t(`app.modules.parked.${policy}`, {
+        count: parked[policy],
+        number: numberFormat(locale).format(parked[policy]),
+      }),
     );
   if (parts.length === 0) return null;
   return (
@@ -111,43 +115,42 @@ function ModuleRow(props: {
   const title = useId();
   const { module, busy } = props;
   const { name, description } = describeModule(t, module.id);
+  // The row is the list item itself, so the lines between rows find each
+  // other. On a narrow screen the buttons go under the name before they
+  // squeeze it.
   return (
-    <div role="listitem">
-      <Item className="flex-wrap">
-        <ItemContent>
-          <ItemTitle id={title}>{name}</ItemTitle>
-          {description ? (
-            <ItemDescription>{description}</ItemDescription>
-          ) : null}
-          <Parked parked={module.parked} />
-        </ItemContent>
-        {/* Held jobs run only on an explicit decision, once the module is on. */}
-        {module.enabled && module.parked.hold > 0 ? (
-          <>
-            <Button
-              variant="secondary"
-              disabled={busy}
-              onClick={() => props.onDecide("release")}
-            >
-              {t("app.modules.held.release")}
-            </Button>
-            <Button
-              variant="ghost"
-              disabled={busy}
-              onClick={() => props.onDecide("discard")}
-            >
-              {t("app.modules.held.discard")}
-            </Button>
-          </>
-        ) : null}
-        <Switch
-          aria-labelledby={title}
-          checked={module.enabled}
-          disabled={busy}
-          onCheckedChange={props.onSwitch}
-        />
-      </Item>
-    </div>
+    <Item role="listitem" className="flex-wrap">
+      <ItemContent className="basis-48">
+        <ItemTitle id={title}>{name}</ItemTitle>
+        {description ? <ItemDescription>{description}</ItemDescription> : null}
+        <Parked parked={module.parked} />
+      </ItemContent>
+      {/* Held jobs run only on an explicit decision, once the module is on. */}
+      {module.enabled && module.parked.hold > 0 ? (
+        <>
+          <Button
+            variant="secondary"
+            disabled={busy}
+            onClick={() => props.onDecide("release")}
+          >
+            {t("app.modules.held.release")}
+          </Button>
+          <Button
+            variant="ghost"
+            disabled={busy}
+            onClick={() => props.onDecide("discard")}
+          >
+            {t("app.modules.held.discard")}
+          </Button>
+        </>
+      ) : null}
+      <Switch
+        aria-labelledby={title}
+        checked={module.enabled}
+        disabled={busy}
+        onCheckedChange={props.onSwitch}
+      />
+    </Item>
   );
 }
 

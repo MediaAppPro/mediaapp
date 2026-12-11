@@ -1,4 +1,5 @@
 import "./app.css";
+import { createBrowserHistory } from "@tanstack/react-router";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { createApi } from "./api.ts";
@@ -26,11 +27,26 @@ window.addEventListener("hashchange", () => {
   if (invitationLinkOf(window.location)) window.location.reload();
 });
 
-const i18n = await createI18n(locale, installed);
+// Without the app's own messages there is nothing to show. The page before
+// the app says so (index.html): it shows its notice for an error nothing
+// caught, which is what this reports. A first render that throws reaches
+// it the same way, through React's own report.
+const i18n = await createI18n(locale, installed).catch((error: unknown) => {
+  reportError(error);
+  return null;
+});
 const root = document.getElementById("root");
 
-if (root) {
-  const options = { i18n, modules: installed, api: createApi() };
+if (i18n && root) {
+  const options = {
+    i18n,
+    modules: installed,
+    api: createApi(),
+    // One history for the page: the app builds a new router when the
+    // session changes (a module turned on or off), and each would otherwise
+    // wrap the browser's history again and never let go of it.
+    history: createBrowserHistory(),
+  };
   // Who is signed in and where they stand, before the first render: the
   // page opens on the right step and never flashes another.
   const link = invitationLinkOf(window.location);
@@ -38,7 +54,7 @@ if (root) {
     link ? loadInvitation(options.api, link) : loadSession(options.api)
   )
     .then((state) => open(options, state))
-    .catch(() => open(options, "failed"));
+    .catch((error: unknown) => open(options, "failed", error));
   createRoot(root).render(
     <StrictMode>
       <Session {...options} initial={initial} />

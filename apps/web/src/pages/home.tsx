@@ -15,11 +15,14 @@ import { isAdmin } from "../module-admin.ts";
 /**
  * The first page: what this person can open, the same entries as the rail
  * with their names written out. With nothing to open it says who can change
- * that, and leads an owner or admin to the modules.
+ * that, and leads an owner or admin to the modules: to turn them on, or,
+ * when some are on and offer this person nothing, to the others.
  */
 export function Home() {
   const { t } = useTranslation();
-  const { navigation, role } = useRouteContext({ from: "__root__" });
+  const { navigation, role, modulesOn } = useRouteContext({
+    from: "__root__",
+  });
   let content;
   if (navigation.length > 0) {
     content = (
@@ -52,7 +55,9 @@ export function Home() {
     content = (
       <EmptyState
         title={t("app.home.empty.title")}
-        description={t("app.home.empty.admin")}
+        description={t(
+          modulesOn ? "app.home.empty.admin.on" : "app.home.empty.admin",
+        )}
       >
         {/* A link that looks like a button: it leads to another page. */}
         <Link to="/settings/modules" className={buttonVariants()}>

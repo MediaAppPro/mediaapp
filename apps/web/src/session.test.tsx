@@ -45,6 +45,7 @@ import {
   listMembers,
   mayRemove,
   removeMember,
+  reversible,
   rolesToGive,
   rolesToInvite,
 } from "./member-admin.ts";
@@ -214,6 +215,41 @@ describe("the API helper", () => {
       query: { org: north.orgId, token: "a b&c" },
     });
     expect(preview.organizationName).toBe("North Studio");
+  });
+
+  it("leaves out a missing query value, and sends no path without its value", async () => {
+    const { api, calls } = server({
+      [`GET /api/lookup?org=${north.orgId}`]: [400, refused(INVALID)],
+      [`DELETE /api/things/${user.id}`]: [204],
+    });
+    // No declared route takes a query; this one is made up for the test.
+    const lookup = {
+      method: "GET",
+      url: "/api/lookup",
+      schema: {
+        querystring: accountRoutes.previewInvitation.schema.body,
+        response: accountRoutes.previewInvitation.schema.response,
+      },
+    } as const;
+    await expect(
+      api(lookup, {
+        query: { org: north.orgId, token: undefined as never },
+      }),
+    ).rejects.toMatchObject({ status: 400 });
+    expect(calls.map((call) => call.route)).toEqual([
+      `GET /api/lookup?org=${north.orgId}`,
+    ]);
+    // A path value's name may hold an underscore.
+    const thing = {
+      ...accountRoutes.removeMember,
+      url: "/api/things/:thing_id",
+    };
+    await api(thing, { params: { thing_id: user.id } as never });
+    expect(calls.at(-1)?.route).toBe(`DELETE /api/things/${user.id}`);
+    await expect(
+      api(accountRoutes.removeMember, { params: {} as never }),
+    ).rejects.toMatchObject({ status: 0, code: INVALID });
+    expect(calls).toHaveLength(2);
   });
 
   it("turns a refusal into the server's code and parameters", async () => {
@@ -591,7 +627,6 @@ describe("where a person stands", () => {
   });
 });
 
-/** The opening tag of the first element that carries `attribute`. */
 describe("an invitation link", () => {
   it("is read from the fragment of the address the server writes", () => {
     const hash = `#org=${link.org}&token=${link.token}`;
@@ -823,10 +858,17 @@ describe("an invitation link", () => {
   });
 });
 
+/** The opening tag of the first element that carries `attribute`. */
 function tagWith(html: string, attribute: string): string {
   const [tag = ""] =
     new RegExp(`<[a-z]+ (?:[^>]* )?${attribute}[^>]*>`).exec(html) ?? [];
   return tag;
+}
+
+/** The page on the sheet, without the rail around it. */
+function sheet(html: string): string {
+  const [, main = ""] = /<main[^>]*>(.*)<\/main>/s.exec(html) ?? [];
+  return main;
 }
 
 async function renderSession(
@@ -908,8 +950,11 @@ describe("the pages before the app", () => {
     expect(html).toMatch(
       /<button[^>]*type="submit"[^>]*>Create account and organization</,
     );
+    // The password's least length is the request's own.
+    expect(html).toContain("At least 8 characters.");
     const arabic = await renderSession({ status: "setup" }, "ar");
     expect(arabic).toMatch(/<h1[^>]*>إعداد MediaApp<\/h1>/);
+    expect(arabic).toContain("8 أحرف على الأقل.");
     expect(tagWith(arabic, 'name="organization.slug"')).toContain('dir="ltr"');
   });
 
@@ -920,6 +965,10 @@ describe("the pages before the app", () => {
     expect(suggestSlug("استوديو الشمال")).toBe("");
     const long = suggestSlug("a".repeat(62) + " b c");
     expect(long).toHaveLength(62);
+    // Letters no decomposition takes apart are spelled as they are typed.
+    expect(suggestSlug("Søren Łódź Straße Æon")).toBe(
+      "soren-lodz-strasse-aeon",
+    );
     // Every suggestion is a short name the server accepts, or empty.
     for (const name of ["North Studio", "x--y", "-a-", "A.B.C"]) {
       expect(
@@ -1040,8 +1089,28 @@ describe("the pages before the app", () => {
 
   it("offers to try again when it could not load", async () => {
     const html = await renderSession("failed");
-    expect(html).toContain("MediaApp could not load.");
+    expect(html).toContain("MediaApp could not load. Try again.");
     expect(html).toMatch(/<button[^>]*>Try again<\/button>/);
+    // No guess at the reason: the connection is named only when it is it.
+    expect(html).not.toContain("connection");
+  });
+
+  it("says why it could not load, where the server said so", async () => {
+    const options = {
+      i18n: await createI18n("en", [notes]),
+      modules: [notes],
+      api: server({}).api,
+    };
+    const said = async (error: unknown) =>
+      renderToString(
+        <Session {...options} initial={await open(options, "failed", error)} />,
+      );
+    expect(await said(new ApiError(503, UNAVAILABLE))).toContain(
+      "MediaApp could not load. The service is not available right now.",
+    );
+    expect(await said(new ApiError(0, UNREACHABLE))).toContain(
+      "Check your connection",
+    );
   });
 
   it("opens the app at the address that was asked for", async () => {
@@ -1137,7 +1206,7 @@ describe("the modules page", () => {
     const [on = "", off = ""] = html.split('role="listitem"').slice(1);
     expect(on).toContain("Short notes for the team.");
     expect(on).toMatch(/role="switch"[^>]*aria-checked="true"/);
-    expect(on).toContain("held 3");
+    expect(on).toContain("3 jobs held");
     expect(on).toMatch(/<button[^>]*>Run held jobs<\/button>/);
     expect(on).toMatch(/<button[^>]*>Discard<\/button>/);
     // The switch is named by the module's name.
@@ -1147,14 +1216,19 @@ describe("the modules page", () => {
     // Off, shown by its id, with what was kept; nothing to decide while off.
     expect(off).toContain(">archive<");
     expect(off).toMatch(/role="switch"[^>]*aria-checked="false"/);
-    expect(off).toContain("to resume 1 · to expire 2");
+    expect(off).toContain("1 job to resume · 2 jobs to expire");
     expect(off).not.toContain("Run held jobs");
     // The rail leads to the settings, and the settings lead here.
-    expect(tagWith(html, 'href="/settings"')).toContain('aria-current="page"');
-    expect(tagWith(html, 'href="/settings/modules"')).toContain(
+    // The rail's entry leads to the settings' first page, and is marked on
+    // every page of the settings.
+    const rail = tagWith(html, 'aria-label="Settings"');
+    expect(rail).toContain('href="/settings/members"');
+    expect(rail).toContain('aria-current="page"');
+    const nav = sheet(html);
+    expect(tagWith(nav, 'href="/settings/modules"')).toContain(
       'aria-current="page"',
     );
-    expect(tagWith(html, 'href="/settings/members"')).not.toContain(
+    expect(tagWith(nav, 'href="/settings/members"')).not.toContain(
       "aria-current",
     );
   });
@@ -1256,7 +1330,8 @@ const person = (
 const zainab = (role: Member["role"]) => person(1, "Zainab M.", role);
 const omar = person(21, "Omar K.", "owner");
 const hana = person(22, "Hana S.", "admin");
-const yusuf = person(23, "Yusuf A.", "member", "2026-12-09T18:00:00.000Z");
+// At midday UTC: the same day in nearly every time zone the tests run in.
+const yusuf = person(23, "Yusuf A.", "member", "2026-12-09T12:00:00.000Z");
 const viewer = (role: Member["role"]) => ({ userId: user.id, role });
 
 describe("the members page", () => {
@@ -1288,6 +1363,11 @@ describe("the members page", () => {
     expect(rolesToGive(viewer("admin"), zainab("admin"), asAdmin)).toEqual([
       "member",
     ]);
+
+    // What only an owner can take back is asked about first.
+    expect(reversible(viewer("admin"), yusuf, "admin", asAdmin)).toBe(false);
+    expect(reversible(viewer("owner"), yusuf, "admin", asAdmin)).toBe(true);
+    expect(reversible(viewer("owner"), hana, "owner", asAdmin)).toBe(true);
 
     // The only owner keeps the role, whoever asks.
     const oneOwner = [zainab("owner"), hana, yusuf];
@@ -1404,13 +1484,30 @@ describe("the members page", () => {
 
     expect(html).toMatch(/<button[^>]*>.*Invite<\/button>/);
     // The rail leads to the settings, and the settings lead here.
-    expect(tagWith(html, 'href="/settings"')).toContain('aria-current="page"');
-    expect(tagWith(html, 'href="/settings/members"')).toContain(
+    const rail = tagWith(html, 'aria-label="Settings"');
+    expect(rail).toContain('href="/settings/members"');
+    expect(rail).toContain('aria-current="page"');
+    const nav = sheet(html);
+    expect(tagWith(nav, 'href="/settings/members"')).toContain(
       'aria-current="page"',
     );
-    expect(tagWith(html, 'href="/settings/modules"')).not.toContain(
+    expect(tagWith(nav, 'href="/settings/modules"')).not.toContain(
       "aria-current",
     );
+  });
+
+  it("offers what the viewer's own row allows, not the session's role", async () => {
+    // The session still says admin; the list says they are a member now.
+    const html = await renderSession(
+      ready("admin"),
+      "en",
+      "/settings/members",
+      { [MEMBERS]: [200, { members: [hana, yusuf, zainab("member")] }] },
+    );
+    expect(html).not.toContain("Change the role of Yusuf A.");
+    expect(html).not.toContain('aria-label="Remove Yusuf A."');
+    expect(html).not.toMatch(/<button[^>]*>.*Invite<\/button>/);
+    expect(html).toMatch(/<button[^>]*aria-label="Leave"/);
   });
 
   it("leaves the only owner their role and their place", async () => {
@@ -1584,6 +1681,15 @@ describe("codes become sentences", () => {
     expect(issueMessage(t, { in: "body", field: "x", code: "missing" })).toBe(
       "This field is required.",
     );
+    // A name of spaces only is as good as none.
+    const spaces = checkForm(accountRoutes.setup.schema.body, {
+      token: "t",
+      name: "   ",
+      email: "zainab@example.com",
+      password: "long enough",
+      organization: { name: "North Studio", slug: "north-studio" },
+    });
+    expect(spaces?.fields["name"]?.code).toBe("missing");
     // A field states its own rule where it has one.
     const setup = checkForm(accountRoutes.setup.schema.body, {
       token: "t",

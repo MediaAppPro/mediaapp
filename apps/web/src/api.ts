@@ -53,19 +53,26 @@ export type Api = <R extends RouteDefinition>(
   input?: RouteInput<R>,
 ) => Promise<RouteResponse<R>>;
 
-type Values = Record<string, string | number | boolean>;
+type Values = Record<string, string | number | boolean | undefined>;
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
+/**
+ * The route's address with its values filled in. A query value that is not
+ * given is left out; a path without its value cannot be sent at all.
+ */
 function addressOf(route: RouteDefinition, input: RouteInput<never>): string {
   const params = (input.params ?? {}) as Values;
-  const path = route.url.replace(/:([A-Za-z]+)/g, (_, name: string) =>
-    encodeURIComponent(String(params[name])),
-  );
+  const path = route.url.replace(/:(\w+)/g, (_, name: string) => {
+    const value = params[name];
+    if (value === undefined) throw new ApiError(0, INVALID);
+    return encodeURIComponent(String(value));
+  });
   const query = new URLSearchParams(
-    Object.entries((input.query ?? {}) as Values).map(
-      ([key, value]): [string, string] => [key, String(value)],
+    Object.entries((input.query ?? {}) as Values).flatMap(
+      ([key, value]): [string, string][] =>
+        value === undefined ? [] : [[key, String(value)]],
     ),
   ).toString();
   return query ? `${path}?${query}` : path;
@@ -108,10 +115,11 @@ export function createApi(fetcher: typeof fetch = fetch): Api {
       });
     }
     const hasBody = sent !== undefined;
+    const address = addressOf(route, input as RouteInput<never>);
     let response: Response;
     let text: string;
     try {
-      response = await fetcher(addressOf(route, input as RouteInput<never>), {
+      response = await fetcher(address, {
         method: route.method,
         credentials: "same-origin",
         headers: {
