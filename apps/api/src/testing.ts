@@ -34,17 +34,18 @@ const TEST_DATABASE_PATTERN = /^mediaapp_test_(\d+)_[0-9a-f]+$/;
 export const STALE_TEST_DATABASE_SECONDS = 30 * 60;
 
 /**
- * A run removes at most this many leftovers, so the sweep stays well inside
- * the time a `beforeAll` hook is given. Any rest go to the following runs.
+ * A run tries to remove at most this many leftovers, so the sweep stays well
+ * inside the time a `beforeAll` hook is given. Any rest go to later runs.
  */
 const SWEEP_LIMIT = 3;
 
 /**
- * How often a refused drop is tried, and the step its wait grows by. The
- * waits add up to under three seconds, inside an `afterAll` hook's time.
+ * A refused drop is tried again, each wait `DROP_RETRY_MS` longer than the
+ * last, until `DROP_DEADLINE_MS` after the first try. That keeps it inside
+ * the time an `afterAll` hook is given (five seconds on Bun).
  */
-const DROP_ATTEMPTS = 8;
 const DROP_RETRY_MS = 100;
+const DROP_DEADLINE_MS = 3_000;
 
 /** SQLSTATEs a drop can fail with while another process is still inside. */
 const DROP_BUSY_CODES = new Set([
@@ -71,11 +72,13 @@ export async function sweepStaleTestDatabases(
         )`,
   );
   const dropped: string[] = [];
+  let attempts = 0;
   for (const { datname, now } of rows) {
-    if (dropped.length >= SWEEP_LIMIT) break;
+    if (attempts >= SWEEP_LIMIT) break;
     const created = TEST_DATABASE_PATTERN.exec(datname)?.[1];
     if (!created || Number(now) - Number(created) < STALE_TEST_DATABASE_SECONDS)
       continue;
+    attempts += 1;
     try {
       await admin.pool.query(`drop database if exists ${datname}`);
       dropped.push(datname);
@@ -127,11 +130,12 @@ async function createEmptyDatabase(databaseUrl: string): Promise<string> {
  * the failure is reported and the database is left for a later run's sweep,
  * so cleanup never fails a suite whose tests passed.
  */
-async function dropTestDatabase(
+export async function dropTestDatabase(
   databaseUrl: string,
   name: string,
 ): Promise<void> {
   const cleanup = createDatabase({ url: databaseUrl, max: 1 });
+  const deadline = Date.now() + DROP_DEADLINE_MS;
   try {
     for (let attempt = 1; ; attempt += 1) {
       try {
@@ -142,10 +146,9 @@ async function dropTestDatabase(
       } catch (error) {
         const code = (error as { code?: unknown }).code;
         const busy = typeof code === "string" && DROP_BUSY_CODES.has(code);
-        if (!busy || attempt >= DROP_ATTEMPTS) throw error;
-        await new Promise((resolve) =>
-          setTimeout(resolve, DROP_RETRY_MS * attempt),
-        );
+        const wait = DROP_RETRY_MS * attempt;
+        if (!busy || Date.now() + wait > deadline) throw error;
+        await new Promise((resolve) => setTimeout(resolve, wait));
       }
     }
   } catch (error) {

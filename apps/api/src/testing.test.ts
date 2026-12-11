@@ -4,6 +4,7 @@ import { type DatabaseClient, createDatabase } from "@mediaapp/core";
 import {
   STALE_TEST_DATABASE_SECONDS,
   createTestDatabase,
+  dropTestDatabase,
   serviceUrls,
   sweepStaleTestDatabases,
   testDatabaseName,
@@ -40,10 +41,13 @@ describe("test databases", () => {
   });
 
   afterAll(async () => {
-    for (const name of created) {
-      await admin.pool.query(`drop database if exists ${name} with (force)`);
+    try {
+      for (const name of created) {
+        await dropTestDatabase(serviceUrls().databaseUrl, name);
+      }
+    } finally {
+      await admin.close();
     }
-    await admin.close();
   });
 
   it("drops its database after use", async () => {
@@ -70,7 +74,8 @@ describe("test databases", () => {
 
   it("spares an old database that someone is still connected to", async () => {
     // Another run's sweep may drop the database before the connection is
-    // open; then make a new one.
+    // open; then make a new one. The connection is checked out for the whole
+    // test, so the pool cannot close it as idle.
     const connectToOld = async () => {
       for (let attempt = 1; ; attempt += 1) {
         const name = await databaseAged(STALE_TEST_DATABASE_SECONDS + 60);
@@ -78,20 +83,20 @@ describe("test databases", () => {
         url.pathname = `/${name}`;
         const client = createDatabase({ url: url.toString(), max: 1 });
         try {
-          await client.pool.query("select 1");
-          return { name, client };
+          return { name, client, connection: await client.pool.connect() };
         } catch (error) {
           await client.close();
           if (attempt >= 3) throw error;
         }
       }
     };
-    const { name: old, client: user } = await connectToOld();
+    const { name: old, client: user, connection } = await connectToOld();
     try {
       await sweepAll();
 
       expect(await exists(old)).toBe(true);
     } finally {
+      connection.release();
       await user.close();
     }
   });
