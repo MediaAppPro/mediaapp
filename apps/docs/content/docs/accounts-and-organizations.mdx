@@ -138,6 +138,13 @@ the Members page. A role above your own is not offered.
   same address again; the earlier link stops working.
 - **Email sender configured:** the link is emailed to the invited address.
 
+The link has the form `/invite#org=…&token=…`. The organization and the token
+are after the `#`, a part of the address that a browser never sends to a
+server, so they stay out of the access logs of the API and of any proxy in
+front of it. The page sends them to the API only in a request body. A link in
+the older form `/invite?org=…&token=…` no longer works; invite the person
+again.
+
 The link opens a page that shows the organization, the email address and the
 role. What it asks for depends on who opens it:
 
@@ -180,7 +187,7 @@ An invitation:
 | `GET /api/organizations/current/members`        | The members, for owners and admins                         |
 | `PATCH /api/organizations/current/members/:id`  | Change a member's role with `{ "role": "admin" }`          |
 | `DELETE /api/organizations/current/members/:id` | Remove a member, or leave                                  |
-| `GET /api/invitations/preview?org=…&token=…`    | What an invitation offers                                  |
+| `POST /api/invitations/preview`                 | What an invitation offers, for `{ "org": …, "token": … }`  |
 | `POST /api/invitations/accept`                  | Accept an invitation                                       |
 
 Requests that change something must come from the API's

@@ -113,7 +113,7 @@ const invitation: Invitation = {
   role: "member",
   organizationName: north.name,
 };
-const PREVIEW = `GET ${accountRoutes.previewInvitation.url}?org=${link.org}&token=${link.token}`;
+const PREVIEW = `POST ${accountRoutes.previewInvitation.url}`;
 const ACCEPT = `POST ${accountRoutes.acceptInvitation.url}`;
 
 const refused = (code: string, params: Record<string, unknown> = {}) => ({
@@ -191,7 +191,7 @@ describe("the API helper", () => {
     const { api, calls } = server({
       [SIGN_OUT]: [200, { success: true }],
       [`DELETE /api/organizations/current/members/${user.id}`]: [204],
-      [`GET /api/invitations/preview?org=${north.orgId}&token=a+b%26c`]: [
+      [`GET /api/lookup?org=${north.orgId}&token=a+b%26c`]: [
         200,
         { email: user.email, role: "member", organizationName: north.name },
       ],
@@ -201,7 +201,16 @@ describe("the API helper", () => {
     expect(
       await api(accountRoutes.removeMember, { params: { userId: user.id } }),
     ).toBeUndefined();
-    const preview = await api(accountRoutes.previewInvitation, {
+    // No declared route takes a query; this one is made up for the test.
+    const lookup = {
+      method: "GET",
+      url: "/api/lookup",
+      schema: {
+        querystring: accountRoutes.previewInvitation.schema.body,
+        response: accountRoutes.previewInvitation.schema.response,
+      },
+    } as const;
+    const preview = await api(lookup, {
       query: { org: north.orgId, token: "a b&c" },
     });
     expect(preview.organizationName).toBe("North Studio");
@@ -584,15 +593,15 @@ describe("where a person stands", () => {
 
 /** The opening tag of the first element that carries `attribute`. */
 describe("an invitation link", () => {
-  it("is read from the address the server writes", () => {
-    const search = `?org=${link.org}&token=${link.token}`;
-    expect(invitationLinkOf({ pathname: "/invite", search })).toEqual(link);
-    expect(invitationLinkOf({ pathname: "/invite/", search })).toEqual(link);
+  it("is read from the fragment of the address the server writes", () => {
+    const hash = `#org=${link.org}&token=${link.token}`;
+    expect(invitationLinkOf({ pathname: "/invite", hash })).toEqual(link);
+    expect(invitationLinkOf({ pathname: "/invite/", hash })).toEqual(link);
     // Any other address is not an invitation, whatever it carries.
-    expect(invitationLinkOf({ pathname: "/", search })).toBeNull();
-    expect(invitationLinkOf({ pathname: "/invited", search })).toBeNull();
-    // A link cut short is still one; the server refuses it.
-    expect(invitationLinkOf({ pathname: "/invite", search: "" })).toEqual({
+    expect(invitationLinkOf({ pathname: "/", hash })).toBeNull();
+    expect(invitationLinkOf({ pathname: "/invited", hash })).toBeNull();
+    // A link cut short is still one; it is refused.
+    expect(invitationLinkOf({ pathname: "/invite", hash: "" })).toEqual({
       org: "",
       token: "",
     });
@@ -612,6 +621,10 @@ describe("an invitation link", () => {
     // Nothing else is asked for: no organization is opened at a link.
     expect(out.calls.map((call) => call.route).sort()).toEqual(
       [GET_SESSION, PREVIEW].sort(),
+    );
+    // The token goes in the body, never in an address.
+    expect(out.calls.find((call) => call.route === PREVIEW)?.body).toEqual(
+      link,
     );
 
     const signedIn = server({
@@ -1313,7 +1326,7 @@ describe("the members page", () => {
       [`PATCH ${one}`]: [200, { userId: yusuf.userId, role: "admin" }],
       [`DELETE ${one}`]: [204],
       "POST /api/organizations/current/invitations": [
-        [201, { id: yusuf.userId, link: "/invite?org=a&token=b" }],
+        [201, { id: yusuf.userId, link: "/invite#org=a&token=b" }],
         [201, { id: yusuf.userId }],
       ],
     });
@@ -1326,7 +1339,7 @@ describe("the members page", () => {
     // Without an email sender the answer carries the link; with one, not.
     const input = { email: "  new@example.com ", role: "member" as const };
     expect(await inviteMember(api, input)).toEqual({
-      link: "/invite?org=a&token=b",
+      link: "/invite#org=a&token=b",
     });
     expect(calls[3]?.body).toEqual({
       email: "new@example.com",
@@ -1454,7 +1467,7 @@ describe("the members page", () => {
         </I18nextProvider>,
       );
     const email = "new@example.com";
-    const path = `/invite?org=${north.orgId}&token=one-time-secret`;
+    const path = `/invite#org=${north.orgId}&token=one-time-secret`;
     expect(fullLink(path, "https://media.example")).toBe(
       `https://media.example${path}`,
     );

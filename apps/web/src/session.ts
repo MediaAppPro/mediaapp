@@ -240,16 +240,18 @@ const INVITATION_PATH = "/invite";
 
 /**
  * The invitation link in an address, or null when the address is not one.
- * A link with a part missing is still a link: the server refuses it and the
- * page says the invitation is not valid.
+ * The organization and the token are in the fragment, which the browser
+ * never sends; the page sends them only in a request body. A link with a
+ * part missing is still a link: it is refused and the page says the
+ * invitation is not valid.
  */
 export function invitationLinkOf(address: {
   pathname: string;
-  search: string;
+  hash: string;
 }): InvitationLink | null {
   if (address.pathname.replace(/\/+$/, "") !== INVITATION_PATH) return null;
-  const query = new URLSearchParams(address.search);
-  return { org: query.get("org") ?? "", token: query.get("token") ?? "" };
+  const values = new URLSearchParams(address.hash.replace(/^#/, ""));
+  return { org: values.get("org") ?? "", token: values.get("token") ?? "" };
 }
 
 /** The answers that mean "this link opens no invitation". */
@@ -266,7 +268,7 @@ export async function loadInvitation(
 ): Promise<SessionState> {
   const [current, invitation] = await Promise.all([
     api(sessionRoutes.currentSession),
-    api(accountRoutes.previewInvitation, { query: link }).catch(
+    api(accountRoutes.previewInvitation, { body: link }).catch(
       (error: unknown) => {
         if (error instanceof ApiError && DEAD_LINK.has(error.code)) return null;
         throw error;

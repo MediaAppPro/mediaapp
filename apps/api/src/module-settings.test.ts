@@ -133,14 +133,16 @@ describe("module settings", () => {
       headers: { ...ORIGIN, cookie: owner },
       payload: { email: "member@example.com", role: "member" },
     });
-    const link = new globalThis.URL(invitation.json().link, "http://app");
+    const link = new URLSearchParams(
+      new globalThis.URL(invitation.json().link, "http://app").hash.slice(1),
+    );
     const joined = await app.inject({
       method: "POST",
       url: "/api/invitations/accept",
       headers: ORIGIN,
       payload: {
-        org: link.searchParams.get("org"),
-        token: link.searchParams.get("token"),
+        org: link.get("org"),
+        token: link.get("token"),
         name: "Member",
         password: PASSWORD,
       },

@@ -127,6 +127,12 @@ Valkey غير متاح؛ وعندها تعدّ كل نسخة من الواجهة
   فيتوقف الرابط السابق عن العمل.
 - **إذا ضُبط مُرسِل بريد:** يُرسَل الرابط إلى العنوان المدعو بالبريد.
 
+يأتي الرابط بالشكل `/invite#org=…&token=…`. المؤسسة والرمز بعد علامة `#`، وهو
+جزء من العنوان لا يرسله المتصفح إلى أي خادم، فلا يظهران في سجلات الوصول الخاصة
+بالواجهة البرمجية ولا بأي وكيل أمامها. وترسلهما الصفحة إلى الواجهة البرمجية في
+متن الطلب فقط. أما الرابط بالشكل القديم `/invite?org=…&token=…` فلم يعد يعمل؛
+فادعُ الشخص مرة أخرى.
+
 يفتح الرابط صفحة تعرض المؤسسة وعنوان البريد والدور. وما تطلبه الصفحة يتوقف
 على من يفتحها:
 
@@ -152,22 +158,22 @@ Valkey غير متاح؛ وعندها تعدّ كل نسخة من الواجهة
 
 ## مسارات الواجهة البرمجية
 
-| المسار                                          | الغرض                                      |
-| ----------------------------------------------- | ------------------------------------------ |
-| `GET /api/setup`                                | هل الإعداد الأول متاح                      |
-| `POST /api/setup`                               | إنشاء المالك والمؤسسة باستخدام رمز الإعداد |
-| `GET /api/auth/get-session`                     | من سجّل الدخول، أو `null`                   |
-| `POST /api/auth/sign-in/email`                  | تسجيل الدخول                               |
-| `POST /api/auth/sign-out`                       | تسجيل الخروج                               |
-| `GET /api/organizations`                        | مؤسساتك ودورك في كل منها                   |
-| `POST /api/session/organization`                | اختيار المؤسسة التي تعمل فيها              |
-| `GET /api/organizations/current`                | المؤسسة المختارة ودورك فيها                |
-| `POST /api/organizations/current/invitations`   | دعوة شخص                                   |
-| `GET /api/organizations/current/members`        | الأعضاء، للمالكين والمشرفين                |
-| `PATCH /api/organizations/current/members/:id`  | تغيير دور عضو بـ `{ "role": "admin" }`     |
-| `DELETE /api/organizations/current/members/:id` | إزالة عضو، أو المغادرة                     |
-| `GET /api/invitations/preview?org=…&token=…`    | ما تعرضه الدعوة                            |
-| `POST /api/invitations/accept`                  | قبول دعوة                                  |
+| المسار                                          | الغرض                                          |
+| ----------------------------------------------- | ---------------------------------------------- |
+| `GET /api/setup`                                | هل الإعداد الأول متاح                          |
+| `POST /api/setup`                               | إنشاء المالك والمؤسسة باستخدام رمز الإعداد     |
+| `GET /api/auth/get-session`                     | من سجّل الدخول، أو `null`                       |
+| `POST /api/auth/sign-in/email`                  | تسجيل الدخول                                   |
+| `POST /api/auth/sign-out`                       | تسجيل الخروج                                   |
+| `GET /api/organizations`                        | مؤسساتك ودورك في كل منها                       |
+| `POST /api/session/organization`                | اختيار المؤسسة التي تعمل فيها                  |
+| `GET /api/organizations/current`                | المؤسسة المختارة ودورك فيها                    |
+| `POST /api/organizations/current/invitations`   | دعوة شخص                                       |
+| `GET /api/organizations/current/members`        | الأعضاء، للمالكين والمشرفين                    |
+| `PATCH /api/organizations/current/members/:id`  | تغيير دور عضو بـ `{ "role": "admin" }`         |
+| `DELETE /api/organizations/current/members/:id` | إزالة عضو، أو المغادرة                         |
+| `POST /api/invitations/preview`                 | ما تعرضه الدعوة، لـ `{ "org": …, "token": … }` |
+| `POST /api/invitations/accept`                  | قبول دعوة                                      |
 
 الطلبات التي تغيّر شيئًا يجب أن تأتي من [العنوان العام](/ar/docs/configuration#العنوان-العام)
 للواجهة البرمجية، أو من عميل ليس متصفحًا ولا يرسل ملفات تعريف الارتباط.

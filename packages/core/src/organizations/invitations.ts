@@ -35,9 +35,13 @@ export interface CreatedInvitation {
   link?: string;
 }
 
-/** The path of an invitation link. The frontend adds its own origin. */
+/**
+ * The path of an invitation link. The frontend adds its own origin. Both
+ * values are in the fragment, which a browser never sends to a server, so
+ * the token stays out of every access log.
+ */
 export function invitationLink(orgId: string, secret: string): string {
-  return `/invite?org=${orgId}&token=${secret}`;
+  return `/invite#org=${orgId}&token=${secret}`;
 }
 
 const invalid = () => new CoreError("error.invitation.invalid", 400);
