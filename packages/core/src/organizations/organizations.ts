@@ -378,6 +378,8 @@ export async function removeMember(
   await holdRole(services, key);
   try {
     await withOrgContext(services.db, orgId, async (tx) => {
+      // Locked in user-id order, as `changeMemberRole` locks, so a removal
+      // and a role change touching the same people cannot deadlock.
       const rows = await tx
         .select({ userId: membership.userId, role: membership.role })
         .from(membership)
@@ -387,6 +389,7 @@ export async function removeMember(
             inArray(membership.userId, [actorId, userId]),
           ),
         )
+        .orderBy(membership.userId)
         .for("update");
       const actor = rows.find((row) => row.userId === actorId);
       const target = rows.find((row) => row.userId === userId);
