@@ -20,15 +20,154 @@ export interface TestDatabase {
 }
 
 /**
+ * Test databases are named `mediaapp_test_<created>_<random>`, where
+ * `<created>` is the server's clock in Unix seconds, so a later run can tell
+ * how old a leftover is without trusting this machine's clock.
+ */
+const TEST_DATABASE_PATTERN = /^mediaapp_test_(\d+)_[0-9a-f]+$/;
+
+/**
+ * A leftover test database older than this is removed by the next run. No
+ * test file holds its database nearly this long, so a live run's database is
+ * never old enough.
+ */
+export const STALE_TEST_DATABASE_SECONDS = 30 * 60;
+
+/**
+ * A run tries to remove at most this many leftovers, so the sweep stays well
+ * inside the time a `beforeAll` hook is given. Any rest go to later runs.
+ */
+const SWEEP_LIMIT = 3;
+
+/**
+ * A refused drop is tried again, each wait `DROP_RETRY_MS` longer than the
+ * last, until `DROP_DEADLINE_MS` after the first try. That keeps it inside
+ * the time an `afterAll` hook is given (five seconds on Bun).
+ */
+const DROP_RETRY_MS = 100;
+const DROP_DEADLINE_MS = 3_000;
+
+/** SQLSTATEs a drop can fail with while another process is still inside. */
+const DROP_BUSY_CODES = new Set([
+  "42501", // permission denied to terminate process (an autovacuum worker)
+  "55006", // object_in_use: the database is being accessed by other users
+]);
+
+/**
+ * Drops test databases that earlier runs left behind: only those older than
+ * `STALE_TEST_DATABASE_SECONDS` that nobody is connected to. The drop has no
+ * `force`, so PostgreSQL still refuses it if someone connects in between;
+ * that and every other failure leaves the database for a later run. Returns
+ * the names it dropped.
+ */
+export async function sweepStaleTestDatabases(
+  admin: DatabaseClient,
+): Promise<string[]> {
+  const { rows } = await admin.pool.query<{ datname: string; now: string }>(
+    `select d.datname, extract(epoch from now())::bigint::text as now
+       from pg_database d
+      where d.datname like 'mediaapp\\_test\\_%'
+        and not exists (
+          select 1 from pg_stat_activity a where a.datname = d.datname
+        )`,
+  );
+  const dropped: string[] = [];
+  let attempts = 0;
+  for (const { datname, now } of rows) {
+    if (attempts >= SWEEP_LIMIT) break;
+    const created = TEST_DATABASE_PATTERN.exec(datname)?.[1];
+    if (!created || Number(now) - Number(created) < STALE_TEST_DATABASE_SECONDS)
+      continue;
+    attempts += 1;
+    try {
+      await admin.pool.query(`drop database if exists ${datname}`);
+      dropped.push(datname);
+    } catch {
+      // In use or already being dropped by another run: leave it.
+    }
+  }
+  return dropped;
+}
+
+/**
+ * A new test database name, stamped with the server's clock. Tests of the
+ * sweep pass `ageSeconds` to name a database as if it were made that long ago.
+ */
+export async function testDatabaseName(
+  admin: DatabaseClient,
+  ageSeconds = 0,
+): Promise<string> {
+  const { rows } = await admin.pool.query<{ now: string }>(
+    "select extract(epoch from now())::bigint::text as now",
+  );
+  const now = Number(rows[0]?.now);
+  if (!Number.isSafeInteger(now)) throw new Error("No server time.");
+  return `mediaapp_test_${now - ageSeconds}_${randomBytes(6).toString("hex")}`;
+}
+
+let swept: Promise<unknown> | undefined;
+
+/** Creates an empty test database and returns its name. */
+async function createEmptyDatabase(databaseUrl: string): Promise<string> {
+  const admin = createDatabase({ url: databaseUrl, max: 1 });
+  try {
+    // Once per process; a failed sweep must not stop the tests.
+    swept ??= sweepStaleTestDatabases(admin).catch(() => undefined);
+    await swept;
+    const name = await testDatabaseName(admin);
+    await admin.pool.query(`create database ${name}`);
+    return name;
+  } finally {
+    await admin.close();
+  }
+}
+
+/**
+ * Drops a test database. `force` ends the other connections first, but
+ * PostgreSQL refuses to end some of them for a role that is not a superuser,
+ * such as an autovacuum worker that is busy in the new database (#66). Those
+ * finish on their own, so a refused drop is tried again. If it still fails,
+ * the failure is reported and the database is left for a later run's sweep,
+ * so cleanup never fails a suite whose tests passed.
+ */
+export async function dropTestDatabase(
+  databaseUrl: string,
+  name: string,
+): Promise<void> {
+  const cleanup = createDatabase({ url: databaseUrl, max: 1 });
+  const deadline = Date.now() + DROP_DEADLINE_MS;
+  try {
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        await cleanup.pool.query(
+          `drop database if exists ${name} with (force)`,
+        );
+        return;
+      } catch (error) {
+        const code = (error as { code?: unknown }).code;
+        const busy = typeof code === "string" && DROP_BUSY_CODES.has(code);
+        const wait = DROP_RETRY_MS * attempt;
+        if (!busy || Date.now() + wait > deadline) throw error;
+        await new Promise((resolve) => setTimeout(resolve, wait));
+      }
+    }
+  } catch (error) {
+    console.warn(
+      `Could not drop test database ${name}; a later run removes it.`,
+      error,
+    );
+  } finally {
+    await cleanup.close().catch(() => undefined);
+  }
+}
+
+/**
  * A throwaway database with core's migrations applied, so a test file can
  * start from a fresh install without touching other files' data.
  */
 export async function createTestDatabase(): Promise<TestDatabase> {
   const { databaseUrl } = serviceUrls();
-  const name = `mediaapp_test_${randomBytes(6).toString("hex")}`;
-  const admin = createDatabase({ url: databaseUrl, max: 1 });
-  await admin.pool.query(`create database ${name}`);
-  await admin.close();
+  const name = await createEmptyDatabase(databaseUrl);
 
   const url = new URL(databaseUrl);
   url.pathname = `/${name}`;
@@ -39,9 +178,7 @@ export async function createTestDatabase(): Promise<TestDatabase> {
     client,
     async drop() {
       await client.close();
-      const cleanup = createDatabase({ url: databaseUrl, max: 1 });
-      await cleanup.pool.query(`drop database if exists ${name} with (force)`);
-      await cleanup.close();
+      await dropTestDatabase(databaseUrl, name);
     },
   };
 }
