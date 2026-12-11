@@ -243,23 +243,111 @@ describe("modules", () => {
   });
 
   describe("enabled state", () => {
+    const notesKey = () => `module-enabled:${orgA}:notes`;
+
+    /** The same cache, with every write held back until `release`. */
+    const slowCache = () => {
+      let reached = (): void => undefined;
+      const atWrite = new Promise<void>((resolve) => (reached = resolve));
+      let release = (): void => undefined;
+      const held = new Promise<void>((resolve) => (release = resolve));
+      type Method = (...values: unknown[]) => unknown;
+      const slow = new Proxy(cache, {
+        get(target, property) {
+          const value: unknown = Reflect.get(target, property);
+          if (typeof value !== "function") return value;
+          const method = (value as Method).bind(target);
+          if (property !== "set") return method;
+          return async (...values: unknown[]) => {
+            reached();
+            await held;
+            return method(...values);
+          };
+        },
+      });
+      return { cache: slow, atWrite, release };
+    };
+
     it("takes effect at once when changed, despite the cache", async () => {
       await enable(orgA, "notes");
       expect(
         (await request("GET", "/api/m/notes/whoami", owner)).statusCode,
       ).toBe(200);
-      expect(await cache.get(`module-enabled:${orgA}:notes`)).toBe("1");
 
       await enable(orgA, "notes", false);
-      expect(await cache.get(`module-enabled:${orgA}:notes`)).toBeNull();
+      // Held empty: every check reads PostgreSQL until the hold ends.
+      expect(await cache.get(notesKey())).toBe("");
       expect(
         (await request("GET", "/api/m/notes/whoami", owner)).json().code,
       ).toBe("error.module.disabled");
+      expect(await cache.get(notesKey())).toBe("");
 
       await enable(orgA, "notes");
       expect(
         (await request("GET", "/api/m/notes/whoami", owner)).statusCode,
       ).toBe(200);
+    });
+
+    it("caches the state once no change holds it", async () => {
+      await enable(orgA, "notes");
+      await cache.del(notesKey());
+      const services = { db: database.client.db, cache };
+      expect(await isModuleEnabled(services, orgA, "notes")).toBe(true);
+      expect(await cache.get(notesKey())).toBe("1");
+    });
+
+    it("does not let a check under way put the old state back in the cache", async () => {
+      // A check reads the state from the database just before the module is
+      // disabled, and writes it to the cache just after. Left alone, the
+      // module would be served as enabled until the entry expired.
+      await enable(orgA, "notes");
+      await cache.del(notesKey());
+      const services = { db: database.client.db, cache };
+      const slow = slowCache();
+
+      const reading = isModuleEnabled(
+        { ...services, cache: slow.cache },
+        orgA,
+        "notes",
+      );
+      await slow.atWrite;
+      await enable(orgA, "notes", false);
+      slow.release();
+      // The check that was under way keeps what it read.
+      expect(await reading).toBe(true);
+      // Every check after the change finds the module disabled.
+      expect(await isModuleEnabled(services, orgA, "notes")).toBe(false);
+      expect(await isModuleEnabled(services, orgA, "notes")).toBe(false);
+      expect(
+        (await request("GET", "/api/m/notes/whoami", owner)).json().code,
+      ).toBe("error.module.disabled");
+    });
+
+    it("holds no row locked while a change waits for the cache", async () => {
+      // A slow Valkey must not keep the state's row locked: another change
+      // of the same module goes through meanwhile.
+      const services = { db: database.client.db, cache };
+      const slow = slowCache();
+
+      const waiting = setModuleEnabled(
+        { ...services, cache: slow.cache },
+        app.modules,
+        orgA,
+        "notes",
+        false,
+      );
+      await slow.atWrite;
+      const meanwhile = enable(orgA, "notes").then(() => "done");
+      const late = new Promise<string>((resolve) =>
+        setTimeout(() => resolve("still waiting"), 3000),
+      );
+      expect(await Promise.race([meanwhile, late])).toBe("done");
+      // Nothing of the waiting change has happened yet.
+      expect(await isModuleEnabled(services, orgA, "notes")).toBe(true);
+
+      slow.release();
+      await waiting;
+      expect(await isModuleEnabled(services, orgA, "notes")).toBe(false);
     });
 
     it("keeps the module's data while it is disabled", async () => {

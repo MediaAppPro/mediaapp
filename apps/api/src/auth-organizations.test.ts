@@ -1275,5 +1275,37 @@ describe("organizations and invitations", () => {
       );
       expect(preview.json().email).toBe("mixed@example.com");
     });
+
+    it("lower-cases ids, so they are cached, compared and removed as one", async () => {
+      const member = await join(await invite(owner, "upper@example.com"));
+      const { rows } = await database.client.pool.query(
+        "select id from auth.user where email = 'upper@example.com'",
+      );
+      const memberId: string = rows[0].id;
+      const upperMember = `/api/organizations/current/members/${memberId.toUpperCase()}`;
+      expect((await select(owner, orgA)).statusCode).toBe(204);
+
+      expect((await select(member, orgA.toUpperCase())).statusCode).toBe(204);
+      const current = await currentOrg(member);
+      expect(current.json()).toEqual({ orgId: orgA, role: "member" });
+      expect(await cache.get(`membership:${orgA}:${memberId}`)).toBe("member");
+      expect(
+        await cache.get(`membership:${orgA.toUpperCase()}:${memberId}`),
+      ).toBeNull();
+
+      const changed = await request("PATCH", upperMember, owner, {
+        role: "admin",
+      });
+      expect(changed.statusCode).toBe(200);
+      expect(changed.json()).toEqual({ userId: memberId, role: "admin" });
+      expect((await currentOrg(member)).json().role).toBe("admin");
+
+      expect((await request("DELETE", upperMember, owner)).statusCode).toBe(
+        204,
+      );
+      const next = await currentOrg(member);
+      expect(next.statusCode).toBe(403);
+      expect(next.json().code).toBe("error.organization.not_member");
+    });
   });
 });
