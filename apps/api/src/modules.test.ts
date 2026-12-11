@@ -289,6 +289,7 @@ describe("modules", () => {
     });
 
     it("caches the state once no change holds it", async () => {
+      await enable(orgA, "notes");
       await cache.del(notesKey());
       const services = { db: database.client.db, cache };
       expect(await isModuleEnabled(services, orgA, "notes")).toBe(true);
