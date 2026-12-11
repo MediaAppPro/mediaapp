@@ -57,6 +57,13 @@
       "when": 1796475966412,
       "tag": "0007_module_settings_rls",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796977229799,
+      "tag": "0008_keep_an_owner_lock",
+      "breakpoints": true
     }
   ]
 }

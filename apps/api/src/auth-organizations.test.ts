@@ -995,6 +995,65 @@ describe("organizations and invitations", () => {
       }
     });
 
+    // Makes both members owners again, putting back whichever one left.
+    const restoreOwners = async (first: string, second: string) => {
+      await withOrgContext(database.client.db, orgD, (tx) =>
+        tx.execute(
+          sql`insert into core.membership (org_id, user_id, role) values (${orgD}, ${first}, 'owner'), (${orgD}, ${second}, 'owner') on conflict (org_id, user_id) do update set role = 'owner'`,
+        ),
+      );
+    };
+
+    const expectOneRefused = (settled: PromiseSettledResult<void>[]) => {
+      expect(settled.map((answer) => answer.status).sort()).toEqual([
+        "fulfilled",
+        "rejected",
+      ]);
+      expect(
+        settled.find((answer) => answer.status === "rejected"),
+      ).toMatchObject({ reason: { code: "error.organization.last_owner" } });
+    };
+
+    it("keeps one owner when two owners leave at the same moment", async () => {
+      // Each removal locks only its own row, and the last-owner rule is
+      // checked at commit. Without the database's lock on the organization,
+      // nearly every round leaves it with no owner.
+      const first = await userId("owner@example.com");
+      const second = await userId("admin2@epsilon.example");
+      const services = { db: database.client.db, cache };
+      for (let round = 0; round < 10; round += 1) {
+        await restoreOwners(first, second);
+        expectOneRefused(
+          await Promise.allSettled([
+            removeMember(services, orgD, first, first),
+            removeMember(services, orgD, second, second),
+          ]),
+        );
+        expect(await ownerCount()).toBe(1);
+      }
+      await restoreOwners(first, second);
+    });
+
+    it("keeps one owner when one owner leaves while the other steps down", async () => {
+      const first = await userId("owner@example.com");
+      const second = await userId("admin2@epsilon.example");
+      const services = { db: database.client.db, cache };
+      for (let round = 0; round < 10; round += 1) {
+        await restoreOwners(first, second);
+        // Alternate who leaves, so both lock orders are taken.
+        const [leaving, stepping] =
+          round % 2 === 0 ? [first, second] : [second, first];
+        expectOneRefused(
+          await Promise.allSettled([
+            removeMember(services, orgD, leaving, leaving),
+            changeMemberRole(services, orgD, stepping, stepping, "member"),
+          ]),
+        );
+        expect(await ownerCount()).toBe(1);
+      }
+      await restoreOwners(first, second);
+    });
+
     it("answers for someone who is not a member, and for a role that does not exist", async () => {
       const outsider = await userId("owner2@gamma.example");
       const second = await signIn("admin2@epsilon.example");
