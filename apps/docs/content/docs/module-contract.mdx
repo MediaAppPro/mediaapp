@@ -78,6 +78,10 @@ imports neither. Nothing imports core's source files
 (`@mediaapp/core/src/...` or a relative path into `packages/core/src`). ESLint
 enforces both rules.
 
+A module opens no connection of its own and reads no environment variables:
+the database, cache and queue come through `ctx`, and its configuration
+through `ctx.settings`.
+
 ## 4. The server manifest
 
 A module's server package exports exactly one manifest.
