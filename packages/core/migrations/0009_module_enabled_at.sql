@@ -1,0 +1,1 @@
+ALTER TABLE "core"."organization_module" ADD COLUMN "enabled_at" timestamp with time zone;

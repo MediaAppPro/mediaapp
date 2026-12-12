@@ -127,8 +127,9 @@ A module queues one of its own jobs with `ctx.queue(name).add(data)`. Inside
 `ctx.db.tx` the job is saved with that transaction; outside it, in a short
 transaction of its own.
 
-When a job is due while its module is off in the organization, it is kept by
-its `whenDisabled` policy:
+When a job is due while its module is off in the organization, or the module
+was off at any moment since the job was queued, it is kept by its
+`whenDisabled` policy:
 
 | Policy   | What happens                                                                              |
 | -------- | ----------------------------------------------------------------------------------------- |

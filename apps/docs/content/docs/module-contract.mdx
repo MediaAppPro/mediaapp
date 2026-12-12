@@ -231,6 +231,12 @@ Further rules:
 
 - `whenDisabled` is required on every job. There is no default. When unsure,
   choose `hold`: it is the only policy that can never surprise a user.
+- A policy applies when the module was off at any moment between the time the
+  job was queued and the time it would run, even if the job was not picked up
+  while the module was off. Turning the module back on does not change that:
+  such a `hold` job still waits for a user (unless a user already released
+  it), and such an `expire` job past its `expireAfter` is dropped. A `resume`
+  job runs.
 - A resumed job checks its preconditions again before continuing (the target
   still exists, the settings it relied on are unchanged) and fails visibly if
   they no longer hold.

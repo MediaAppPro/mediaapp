@@ -40,6 +40,8 @@ interface Run {
 
 const received: { moduleId: string; event: EventEnvelope }[] = [];
 const runs: Run[] = [];
+/** The organizations `notes.onEnable` ran for. */
+const enabledHooks: string[] = [];
 
 /** Lets a test hold the `notes.transfer` job between two progress steps. */
 let transferGate: { started: () => void; proceed: Promise<void> } | undefined;
@@ -67,6 +69,9 @@ const notes = defineModule({
   id: "notes",
   provides: { "note-taking": () => ({}) },
   permissions: [{ key: "notes.read", defaultRoles: ["member"] }],
+  onEnable: (ctx) => {
+    enabledHooks.push(ctx.org.id);
+  },
   events: {
     emits: ["note-taking.note.created"],
     subscribes: {
@@ -203,6 +208,7 @@ describe("events and jobs", () => {
   beforeEach(() => {
     received.length = 0;
     runs.length = 0;
+    enabledHooks.length = 0;
     transferGate = undefined;
   });
 
@@ -512,6 +518,75 @@ describe("events and jobs", () => {
       expect((await countParkedJobs(services(), orgA, "notes")).hold).toBe(0);
       expect(await discardParkedJobs(services(), orgA, "notes")).toBe(0);
       expect(await discardParkedJobs(services(), orgB, "notes")).toBe(1);
+    });
+
+    // The worker may only see a job after the module is back on: the
+    // transaction that queued it commits after the module was turned off and
+    // on again.
+    it("hold: is held when the module was off after it was queued", async () => {
+      await enable(orgA, "notes");
+      const ctx = ctxOf("notes", orgA, false);
+      const id = await ctx.db.tx(async () => {
+        const id = await ctx.queue("notes.publish").add({ postId: 3 });
+        await enable(orgA, "notes", false);
+        await enable(orgA, "notes");
+        return id;
+      });
+      await eventually(
+        async () =>
+          (await countParkedJobs(services(), orgA, "notes")).hold === 1,
+      );
+      await settle();
+      expect(runs).toEqual([]);
+
+      // A user's release runs it.
+      expect(await releaseParkedJobs(services(), orgA, "notes", [id])).toBe(1);
+      await eventually(() => runs.length === 1);
+      expect(runs[0]).toMatchObject({ data: { postId: 3 }, resumed: true });
+      await settle();
+      expect(await countParkedJobs(services(), orgA, "notes")).toEqual({
+        expire: 0,
+        resume: 0,
+        hold: 0,
+      });
+    });
+
+    it("expire: is dropped when past its time after the module was off", async () => {
+      await enable(orgA, "notes");
+      const ctx = ctxOf("notes", orgA, false);
+      await ctx.db.tx(async (tx) => {
+        await ctx.queue("notes.remind").add({ n: "late" });
+        // Queued two hours ago; its hour has passed.
+        await tx.execute(
+          sql`update core.outbox set body = jsonb_set(body, '{queuedAt}', to_jsonb(${new Date(Date.now() - 2 * 3_600_000).toISOString()}::text)) where name = 'notes.remind'`,
+        );
+        await ctx.queue("notes.remind").add({ n: "in time" });
+        await enable(orgA, "notes", false);
+        await enable(orgA, "notes");
+      });
+      await eventually(() =>
+        runs.some((run) => (run.data as { n: string }).n === "in time"),
+      );
+      await settle();
+      expect(runs).toHaveLength(1);
+      const { rows } = await withOrgContext(database.client.db, orgA, (tx) =>
+        tx.execute(sql`select id from core.parked_job`),
+      );
+      expect(rows).toEqual([]);
+    });
+  });
+
+  describe("first activation", () => {
+    it("queues one lifecycle job when requests race", async () => {
+      const orgId = await createOrganization("gamma");
+      const changed = await Promise.all(
+        Array.from({ length: 6 }, () => enable(orgId, "notes")),
+      );
+      expect(changed.filter(Boolean)).toHaveLength(1);
+      await runtime.flush();
+      await eventually(() => enabledHooks.includes(orgId));
+      await settle();
+      expect(enabledHooks.filter((id) => id === orgId)).toHaveLength(1);
     });
   });
 });

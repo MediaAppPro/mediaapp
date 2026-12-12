@@ -10,7 +10,7 @@ import {
   MODULE_ENABLED_JOB,
   isModuleEnabled,
 } from "./enabled.ts";
-import { parkJob } from "./jobs.ts";
+import { jobDecision, parkJob } from "./jobs.ts";
 import type { EventEnvelope, ModuleLogger } from "./manifest.ts";
 import { type QueuedJob, jobModule } from "./outbox.ts";
 import type { ModuleRegistry } from "./registry.ts";
@@ -230,7 +230,9 @@ export function createModuleRuntime({
       throw new Error(`no installed module has job "${queued.name}"`);
     }
     let progress = queued.progress;
-    if (!(await isModuleEnabled(services, queued.orgId, moduleId))) {
+    const decision = await jobDecision(services, moduleId, queued, definition);
+    if (decision === "drop") return;
+    if (decision === "park") {
       await parkJob(services, moduleId, queued, definition, progress);
       return;
     }
