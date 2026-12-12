@@ -23,9 +23,25 @@ async function readEnabled(
   orgId: string,
   moduleId: string,
 ): Promise<boolean> {
+  return (await enabledSince(db, orgId, moduleId)) !== undefined;
+}
+
+/**
+ * When the module was last turned on for the organization, read from
+ * PostgreSQL; undefined while it is off. A row turned on before the time was
+ * recorded counts as on since long ago.
+ */
+export async function enabledSince(
+  db: Database,
+  orgId: string,
+  moduleId: string,
+): Promise<Date | undefined> {
   const [row] = await withOrgContext(db, orgId, (tx) =>
     tx
-      .select({ enabled: organizationModule.enabled })
+      .select({
+        enabled: organizationModule.enabled,
+        enabledAt: organizationModule.enabledAt,
+      })
       .from(organizationModule)
       .where(
         and(
@@ -34,7 +50,8 @@ async function readEnabled(
         ),
       ),
   );
-  return row?.enabled ?? false;
+  if (!row?.enabled) return undefined;
+  return row.enabledAt ?? new Date(0);
 }
 
 /**
@@ -95,8 +112,8 @@ export const MODULE_DISABLED_JOB = "core.module-disabled";
 /**
  * Turns an installed module on or off for an organization (module contract,
  * section 7). Disabling keeps the module's data. In the same transaction:
- * - enabling queues the module's parked `resume` and unexpired `expire` jobs
- *   again;
+ * - enabling records when it happened (see `jobDecision`) and queues the
+ *   module's parked `resume` and unexpired `expire` jobs again;
  * - a real change queues a job that runs the module's `onEnable` or
  *   `onDisable`.
  *
@@ -120,24 +137,22 @@ export async function setModuleEnabled(
   const key = enabledKey(orgId, moduleId);
   await holdEnabled(services, key);
   const changed = await withOrgContext(services.db, orgId, async (tx) => {
+    const ofModule = and(
+      eq(organizationModule.orgId, orgId),
+      eq(organizationModule.moduleId, moduleId),
+    );
+    // The row must exist to be locked: with none, concurrent first
+    // activations would each see a change. A new row is off, as no row was.
+    await tx
+      .insert(organizationModule)
+      .values({ orgId, moduleId, enabled: false })
+      .onConflictDoNothing();
     const [current] = await tx
       .select({ enabled: organizationModule.enabled })
       .from(organizationModule)
-      .where(
-        and(
-          eq(organizationModule.orgId, orgId),
-          eq(organizationModule.moduleId, moduleId),
-        ),
-      )
+      .where(ofModule)
       .for("update");
-    await tx
-      .insert(organizationModule)
-      .values({ orgId, moduleId, enabled })
-      .onConflictDoUpdate({
-        target: [organizationModule.orgId, organizationModule.moduleId],
-        set: { enabled, updatedAt: sql`now()` },
-      });
-    const changed = (current?.enabled ?? false) !== enabled;
+    const changed = current?.enabled !== enabled;
     if (enabled) await requeueParkedJobs(tx, orgId, moduleId);
     if (changed) {
       await writeJob(tx, {
@@ -149,6 +164,16 @@ export async function setModuleEnabled(
         resumed: false,
         progress: null,
       });
+      // Last, so `enabled_at` is as close to the commit as it can be. It is
+      // on the same clock as a job's `queuedAt` (see `databaseNow`).
+      await tx
+        .update(organizationModule)
+        .set({
+          enabled,
+          updatedAt: sql`now()`,
+          ...(enabled ? { enabledAt: sql`clock_timestamp()` } : {}),
+        })
+        .where(ofModule);
     }
     return changed;
   });

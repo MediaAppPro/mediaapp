@@ -12,6 +12,7 @@ import {
 } from "./manifest.ts";
 import {
   currentTransaction,
+  databaseNow,
   inTransaction,
   writeEvent,
   writeJob,
@@ -157,13 +158,13 @@ export function createModuleContext(input: ModuleContextInput): ModuleContext {
       return {
         async add(data) {
           const id = randomUUID();
-          await inOutbox((tx) =>
+          await inOutbox(async (tx) =>
             writeJob(tx, {
               id,
               orgId,
               name,
               data: data ?? null,
-              queuedAt: new Date().toISOString(),
+              queuedAt: (await databaseNow(tx)).toISOString(),
               resumed: false,
               progress: null,
             }),

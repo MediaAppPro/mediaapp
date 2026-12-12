@@ -3,9 +3,9 @@ import { type Transaction, withOrgContext } from "../db/client.ts";
 import { parkedJob } from "../db/schema.ts";
 import { CoreError } from "../errors.ts";
 import type { MembershipServices } from "../organizations/organizations.ts";
-import { isModuleEnabled } from "./enabled.ts";
+import { enabledSince, isModuleEnabled } from "./enabled.ts";
 import type { Duration, JobDefinition, WhenDisabled } from "./manifest.ts";
-import { type QueuedJob, writeJob } from "./outbox.ts";
+import { type QueuedJob, databaseNow, writeJob } from "./outbox.ts";
 
 const UNIT_MS = { s: 1_000, m: 60_000, h: 3_600_000, d: 86_400_000 } as const;
 
@@ -13,6 +13,51 @@ const UNIT_MS = { s: 1_000, m: 60_000, h: 3_600_000, d: 86_400_000 } as const;
 export function durationMs(duration: Duration): number {
   const unit = duration.slice(-1) as keyof typeof UNIT_MS;
   return Number(duration.slice(0, -1)) * UNIT_MS[unit];
+}
+
+/** What the worker does with a job it is about to run. */
+export type JobDecision = "run" | "park" | "drop";
+
+/** When an `expire` job is dropped: `expireAfter` from when it was queued. */
+function expiryOf(job: QueuedJob, definition: JobDefinition): Date | null {
+  return definition.whenDisabled === "expire"
+    ? new Date(Date.parse(job.queuedAt) + durationMs(definition.expireAfter))
+    : null;
+}
+
+/**
+ * Applies a job's `whenDisabled` where the worker is about to run it (module
+ * contract, section 8). A disabled module's job is parked. Otherwise a `hold`
+ * or `expire` job is checked against when the module was last turned on: a
+ * later time means the module was off at some moment since the job was
+ * queued, even if the worker never saw it then. Such a `hold` job is parked
+ * unless a user released it after that moment, and such an `expire` job is
+ * dropped if the module came back on only after its `expireAfter` had
+ * passed. A `resume` job runs whenever the module is on.
+ */
+export async function jobDecision(
+  services: MembershipServices,
+  moduleId: string,
+  job: QueuedJob,
+  definition: JobDefinition,
+): Promise<JobDecision> {
+  const policy = definition.whenDisabled;
+  if (policy === "resume") {
+    return (await isModuleEnabled(services, job.orgId, moduleId))
+      ? "run"
+      : "park";
+  }
+  // Read from PostgreSQL, not the cache, which does not keep the time.
+  const since = await enabledSince(services.db, job.orgId, moduleId);
+  if (!since) return "park";
+  const from = Date.parse(
+    policy === "hold" ? (job.releasedAt ?? job.queuedAt) : job.queuedAt,
+  );
+  if (since.getTime() <= from) return "run";
+  if (policy === "hold") return "park";
+  // Back on in time, it runs, however late the worker picks it up.
+  const expiresAt = expiryOf(job, definition);
+  return expiresAt && expiresAt.getTime() <= since.getTime() ? "drop" : "run";
 }
 
 /**
@@ -27,10 +72,7 @@ export async function parkJob(
   definition: JobDefinition,
   progress: unknown,
 ): Promise<void> {
-  const expiresAt =
-    definition.whenDisabled === "expire"
-      ? new Date(Date.parse(job.queuedAt) + durationMs(definition.expireAfter))
-      : null;
+  const expiresAt = expiryOf(job, definition);
   await withOrgContext(services.db, job.orgId, (tx) =>
     tx
       .insert(parkedJob)
@@ -52,9 +94,13 @@ export async function parkJob(
 
 type ParkedRow = typeof parkedJob.$inferSelect;
 
-/** Moves parked jobs back to the outbox, to run with their progress. */
+/**
+ * Moves parked jobs back to the outbox, to run with their progress. Held
+ * jobs are marked as released by a user at this moment.
+ */
 async function requeue(tx: Transaction, rows: readonly ParkedRow[]) {
   if (rows.length === 0) return;
+  const now = (await databaseNow(tx)).toISOString();
   for (const row of rows) {
     await writeJob(tx, {
       id: row.id,
@@ -64,6 +110,7 @@ async function requeue(tx: Transaction, rows: readonly ParkedRow[]) {
       queuedAt: row.queuedAt.toISOString(),
       resumed: true,
       progress: row.progress,
+      ...(row.policy === "hold" ? { releasedAt: now } : {}),
     });
   }
   await tx.delete(parkedJob).where(
