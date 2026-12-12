@@ -428,6 +428,8 @@ describe("shared components", () => {
     expect(plain).toContain('aria-hidden="true"');
     expect(plain).not.toContain("rtl:");
     expect(plain).not.toContain("scale-x");
+    // Half the size of the tile it sits in.
+    expect(plain).toContain("block-1/2 inline-1/2");
     const named = await render("ar", <Logo aria-label="MediaApp" />);
     expect(named).toContain('role="img"');
     expect(named).toContain('aria-label="MediaApp"');

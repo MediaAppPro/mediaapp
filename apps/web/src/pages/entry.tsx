@@ -38,7 +38,7 @@ export function EntryPage(props: {
         style={enterStyle(0)}
       >
         <span className="flex block-12 inline-12 items-center justify-center rounded-xl bg-primary text-primary-foreground">
-          <Logo className="block-9 inline-9" />
+          <Logo />
         </span>
         <header className="flex flex-col gap-1.5">
           <h1 className="type-title">{props.title}</h1>

@@ -36,7 +36,7 @@ function PageHeader({
           {...props}
         >
           <span className="flex block-11 inline-11 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-            <Logo className="block-5.5 inline-5.5" />
+            <Logo />
           </span>
           <div className="flex min-inline-0 flex-1 flex-col">
             <h1 className="truncate type-title">{title}</h1>

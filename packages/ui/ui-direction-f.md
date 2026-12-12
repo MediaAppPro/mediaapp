@@ -73,6 +73,7 @@ Rim and lift:
   regional Arabic locale is in use (for example `ar-IQ` or `ar-SA`).
 - Radius: sheet 28, card 20, row 16, timeline block 14, icon chip 12, logo tile
   16, controls and tags fully round.
+- The logo mark is half the size of its tile.
 - Minimum hit target 44×44. Small round buttons (32) are allowed only inside a
   card that is itself clickable.
 - Layout: 12px shell padding, 72px icon rail, sheet padding 20/24, 12px gaps
