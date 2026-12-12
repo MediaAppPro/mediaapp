@@ -8,7 +8,7 @@ import {
   overlayMotion,
   overlaySurface,
 } from "../lib/motion.ts";
-import { useSmallScreen } from "../lib/screen.ts";
+import { useSheetMode } from "../lib/screen.ts";
 import {
   MenuSheetCheckboxItem,
   MenuSheetContent,
@@ -40,13 +40,17 @@ const menuItem =
   "relative flex min-block-11 cursor-default items-center gap-2.5 rounded-lg px-3 text-sm -outline-offset-2 transition-colors duration-fast ease-out select-none data-highlighted:bg-block data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='block-'])]:block-4.5 [&_svg:not([class*='block-'])]:inline-4.5";
 
 function DropdownMenu({ ...props }: MenuPrimitive.Root.Props) {
-  const small = useSmallScreen();
+  const [small, onOpenChange] = useSheetMode(props);
   return (
     <AsSheet.Provider value={small}>
       {small ? (
-        <MenuSheetRoot {...props} />
+        <MenuSheetRoot {...props} onOpenChange={onOpenChange} />
       ) : (
-        <MenuPrimitive.Root data-slot="dropdown-menu" {...props} />
+        <MenuPrimitive.Root
+          data-slot="dropdown-menu"
+          {...props}
+          onOpenChange={onOpenChange}
+        />
       )}
     </AsSheet.Provider>
   );

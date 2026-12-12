@@ -7,7 +7,7 @@ import {
   overlayMotion,
   overlaySurface,
 } from "../lib/motion.ts";
-import { useSmallScreen } from "../lib/screen.ts";
+import { useSheetMode } from "../lib/screen.ts";
 import {
   Sheet,
   SheetContent,
@@ -24,13 +24,22 @@ import {
 const AsSheet = React.createContext(false);
 
 function Popover({ ...props }: PopoverPrimitive.Root.Props) {
-  const small = useSmallScreen();
+  const [small, onOpenChange] = useSheetMode(props);
   return (
     <AsSheet.Provider value={small}>
       {small ? (
-        <Sheet {...(props as React.ComponentProps<typeof Sheet>)} />
+        <Sheet
+          {...(props as React.ComponentProps<typeof Sheet>)}
+          onOpenChange={
+            onOpenChange as React.ComponentProps<typeof Sheet>["onOpenChange"]
+          }
+        />
       ) : (
-        <PopoverPrimitive.Root data-slot="popover" {...props} />
+        <PopoverPrimitive.Root
+          data-slot="popover"
+          {...props}
+          onOpenChange={onOpenChange}
+        />
       )}
     </AsSheet.Provider>
   );

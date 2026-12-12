@@ -776,10 +776,9 @@ export function MemberList(props: {
         open={inviting.open}
         onOpenChange={(open, { reason }) => {
           if (open || sending) return;
-          // A link shown once is not lost to a stray press or Escape: only
-          // Done, or the close button, closes it.
-          const stray = reason === "outside-press" || reason === "escape-key";
-          if (made?.link !== undefined && stray) return;
+          // A link shown once is not lost to a stray press, Escape, a swipe
+          // or the back gesture: only Done, or the close button, closes it.
+          if (made?.link !== undefined && reason !== "close-press") return;
           setInviting(({ turn }) => ({ open: false, turn }));
         }}
       >

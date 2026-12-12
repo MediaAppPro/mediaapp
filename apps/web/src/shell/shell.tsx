@@ -199,41 +199,44 @@ export function Shell(props: {
 }) {
   const [report, setReport] = useState<ReportKind | null>(null);
   const small = useSmallScreen();
-  if (small) {
-    return (
-      <Entrance className="min-block-dvh">
-        <main
-          data-surface="shell"
-          className="mx-auto flex max-inline-180 enter-rise flex-col gap-3.5 px-4 pbs-3.5 pbe-[calc(7.5rem+env(safe-area-inset-bottom))]"
-          style={enterStyle(0)}
-        >
-          <Outlet />
-        </main>
-        <BottomBar
+  const account = {
+    ...(props.user ? { user: props.user } : {}),
+    ...(props.onSignOut ? { onSignOut: props.onSignOut } : {}),
+  };
+  // One tree for both layouts, with the page in the same place, so a tablet
+  // turned across 1024px keeps the page and what was typed in it.
+  return (
+    <Entrance
+      className={small ? "min-block-dvh" : "flex min-block-screen gap-3 p-3"}
+    >
+      {small ? null : (
+        <Rail
           navigation={props.navigation}
           role={props.role}
-          {...(props.user ? { user: props.user } : {})}
-          {...(props.onSignOut ? { onSignOut: props.onSignOut } : {})}
+          onReport={setReport}
+          {...account}
         />
-      </Entrance>
-    );
-  }
-  return (
-    <Entrance className="flex min-block-screen gap-3 p-3">
-      <Rail
-        navigation={props.navigation}
-        role={props.role}
-        onReport={setReport}
-        {...(props.user ? { user: props.user } : {})}
-        {...(props.onSignOut ? { onSignOut: props.onSignOut } : {})}
-      />
+      )}
       <main
-        className="flex min-inline-0 flex-1 enter-rise flex-col gap-4 rounded-3xl bg-card px-6 pbs-5 pbe-6 inset-shadow-rim"
-        style={enterStyle(1)}
+        {...(small ? { "data-surface": "shell" } : {})}
+        className={
+          small
+            ? "mx-auto flex max-inline-180 enter-rise flex-col gap-3.5 px-4 pbs-3.5 pbe-[calc(7.5rem+env(safe-area-inset-bottom))]"
+            : "flex min-inline-0 flex-1 enter-rise flex-col gap-4 rounded-3xl bg-card px-6 pbs-5 pbe-6 inset-shadow-rim"
+        }
+        style={enterStyle(small ? 0 : 1)}
       >
         <Outlet />
       </main>
-      <ReportDialog kind={report} onClose={() => setReport(null)} />
+      {small ? (
+        <BottomBar
+          navigation={props.navigation}
+          role={props.role}
+          {...account}
+        />
+      ) : (
+        <ReportDialog kind={report} onClose={() => setReport(null)} />
+      )}
     </Entrance>
   );
 }

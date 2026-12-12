@@ -7,7 +7,7 @@ import { XIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { overlayMotion, overlaySurface } from "../lib/motion.ts";
-import { useSmallScreen } from "../lib/screen.ts";
+import { useSheetMode } from "../lib/screen.ts";
 import { UI_NAMESPACE } from "../messages.ts";
 import {
   Sheet,
@@ -31,13 +31,22 @@ import {
 const AsSheet = React.createContext(false);
 
 function Dialog({ ...props }: DialogPrimitive.Root.Props) {
-  const small = useSmallScreen();
+  const [small, onOpenChange] = useSheetMode(props);
   return (
     <AsSheet.Provider value={small}>
       {small ? (
-        <Sheet {...(props as React.ComponentProps<typeof Sheet>)} />
+        <Sheet
+          {...(props as React.ComponentProps<typeof Sheet>)}
+          onOpenChange={
+            onOpenChange as React.ComponentProps<typeof Sheet>["onOpenChange"]
+          }
+        />
       ) : (
-        <DialogPrimitive.Root data-slot="dialog" {...props} />
+        <DialogPrimitive.Root
+          data-slot="dialog"
+          {...props}
+          onOpenChange={onOpenChange}
+        />
       )}
     </AsSheet.Provider>
   );

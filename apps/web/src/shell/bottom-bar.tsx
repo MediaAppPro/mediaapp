@@ -365,11 +365,16 @@ export function BottomBar(props: {
     : [];
   const bar = destinations.slice(0, IN_BAR);
   const rest = [...destinations.slice(IN_BAR), ...organization];
-  const inMore = rest.some((destination) =>
-    destination.exact
-      ? pathname === destination.to
-      : within(pathname, destination.to),
-  );
+  // One destination is current: the longest path the page is within, so a
+  // page under another destination's path marks only its own.
+  const current = [...destinations, ...organization]
+    .filter((destination) =>
+      destination.exact
+        ? pathname === destination.to
+        : within(pathname, destination.to),
+    )
+    .sort((a, b) => b.to.length - a.to.length)[0];
+  const inMore = current !== undefined && rest.includes(current);
   return (
     <>
       {/* The page fades out behind the bar. */}
@@ -386,11 +391,10 @@ export function BottomBar(props: {
                 // Module paths are not in the route types (see router.tsx).
                 to={destination.to as never}
                 activeOptions={{ exact: destination.exact ?? false }}
-                className={
-                  open
-                    ? barItem
-                    : `${barItem} aria-[current=page]:text-primary-foreground`
-                }
+                className={barItem}
+                {...(!open && destination === current
+                  ? { "data-current": "" }
+                  : {})}
               >
                 {destination.icon}
                 <span className="max-inline-full truncate">
@@ -408,11 +412,7 @@ export function BottomBar(props: {
               {...(props.onSignOut ? { onSignOut: props.onSignOut } : {})}
             />
             <SlidingIndicator
-              selector={
-                open
-                  ? "[data-current]"
-                  : '[aria-current="page"], [data-current]'
-              }
+              selector="[data-current]"
               className="rounded-full bg-primary"
             />
           </div>

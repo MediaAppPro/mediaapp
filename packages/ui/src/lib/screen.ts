@@ -28,3 +28,32 @@ function isSmall(): boolean {
 export function useSmallScreen(): boolean {
   return React.useSyncExternalStore(subscribe, isSmall, () => false);
 }
+
+/**
+ * Whether an overlay's root shows as the bottom sheet. It follows the width
+ * while the overlay is closed and keeps its choice while it is open, so a
+ * tablet turned or a window resized across 1024px does not close what is
+ * open or lose what was typed in it. Pass the root's props; use the
+ * returned `onOpenChange` in their place.
+ */
+export function useSheetMode<Details extends { isCanceled: boolean }>(props: {
+  open?: boolean | undefined;
+  defaultOpen?: boolean | undefined;
+  onOpenChange?: ((open: boolean, details: Details) => void) | undefined;
+}): [
+  asSheet: boolean,
+  onOpenChange: (open: boolean, details: Details) => void,
+] {
+  const small = useSmallScreen();
+  const [own, setOwn] = React.useState(props.defaultOpen ?? false);
+  const open = props.open ?? own;
+  const [kept, setKept] = React.useState(small);
+  if (!open && kept !== small) setKept(small);
+  return [
+    open ? kept : small,
+    (next, details) => {
+      props.onOpenChange?.(next, details);
+      if (!details.isCanceled) setOwn(next);
+    },
+  ];
+}
