@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
+import { sql } from "drizzle-orm";
 import type { Transaction } from "../db/client.ts";
 import { outbox } from "../db/schema.ts";
 import type { EventEnvelope } from "./manifest.ts";
@@ -12,10 +13,12 @@ export interface QueuedJob {
   /** The job's key in its module's manifest, `<module-id>.<name>`. */
   name: string;
   data: unknown;
-  /** When the job was first queued, ISO 8601 UTC. */
+  /** When the job was first queued, ISO 8601 UTC, by `databaseNow`. */
   queuedAt: string;
   resumed: boolean;
   progress: unknown;
+  /** For a `hold` job: when a user released it, ISO 8601 UTC. */
+  releasedAt?: string;
 }
 
 interface OpenTransaction {
@@ -42,6 +45,18 @@ export function inTransaction<T>(
 export function currentTransaction(orgId: string): Transaction | undefined {
   const open = openTransaction.getStore();
   return open?.orgId === orgId ? open.tx : undefined;
+}
+
+/**
+ * PostgreSQL's clock at this moment. A job's `queuedAt` and `releasedAt` and a
+ * module's `enabled_at` are compared with each other (see `jobDecision`), so
+ * they all come from this one clock, not from each server's own.
+ */
+export async function databaseNow(tx: Transaction): Promise<Date> {
+  const { rows } = await tx.execute<{ ms: number }>(
+    sql`select extract(epoch from clock_timestamp()) * 1000 as ms`,
+  );
+  return new Date(Number(rows[0]?.ms));
 }
 
 /** Writes an event to the outbox in `tx`. */

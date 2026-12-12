@@ -149,6 +149,12 @@ export const organizationModule = coreSchema
         .references(() => organization.orgId, { onDelete: "cascade" }),
       moduleId: text("module_id").notNull(),
       enabled: boolean("enabled").notNull(),
+      /**
+       * When the module was last turned on; null if never recorded. A job
+       * queued before this moment waited while the module was off (module
+       * contract, section 8).
+       */
+      enabledAt: timestamp("enabled_at", { withTimezone: true }),
       createdAt: timestamp("created_at", { withTimezone: true })
         .notNull()
         .defaultNow(),
