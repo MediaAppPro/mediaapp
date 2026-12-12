@@ -8,7 +8,7 @@ import {
   createCache,
   createDatabase,
   migrateCore,
-} from "@mediaapp/core";
+} from "@mediaapp/core/host";
 import type { FastifyServerOptions } from "fastify";
 import { type AuthServices } from "./auth.ts";
 import { buildApp } from "./app.ts";

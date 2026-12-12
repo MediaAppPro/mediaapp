@@ -11,7 +11,7 @@ import {
   createDatabase,
   withOrgContext,
   type DatabaseClient,
-} from "@mediaapp/core";
+} from "@mediaapp/core/host";
 import {
   fireConcurrently,
   IN_FLIGHT,

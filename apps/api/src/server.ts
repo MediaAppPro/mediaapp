@@ -13,7 +13,7 @@ import {
   migrateModules,
   openSetup,
   syncMultiTenant,
-} from "@mediaapp/core";
+} from "@mediaapp/core/host";
 import { buildApp } from "./app.ts";
 import { installed } from "./modules.ts";
 

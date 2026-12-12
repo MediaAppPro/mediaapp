@@ -12,7 +12,7 @@ import {
   setModuleEnabled,
   syncMultiTenant,
   withOrgContext,
-} from "@mediaapp/core";
+} from "@mediaapp/core/host";
 import { sql } from "drizzle-orm";
 import {
   type TestDatabase,

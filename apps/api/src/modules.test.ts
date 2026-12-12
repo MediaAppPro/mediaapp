@@ -16,7 +16,7 @@ import {
   postgresVersionProblem,
   setModuleEnabled,
   syncMultiTenant,
-} from "@mediaapp/core";
+} from "@mediaapp/core/host";
 import { sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import {

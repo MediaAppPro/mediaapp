@@ -22,7 +22,7 @@ sdk.start();
 
 // Load Fastify and pg only after the SDK has started.
 const { default: Fastify } = await import("fastify");
-const { createDatabase } = await import("@mediaapp/core");
+const { createDatabase } = await import("@mediaapp/core/host");
 
 const databaseUrl = process.env["DATABASE_URL"];
 if (!databaseUrl) throw new Error("DATABASE_URL is not set.");

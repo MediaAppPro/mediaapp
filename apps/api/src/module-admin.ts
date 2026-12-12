@@ -8,7 +8,7 @@ import {
   setModuleEnabled,
   updateModuleSettings,
   viewModuleSettings,
-} from "@mediaapp/core";
+} from "@mediaapp/core/host";
 import { moduleAdminRoutes, moduleSettingsRoutes } from "@mediaapp/shared";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { Access, AuthServices } from "./auth.ts";

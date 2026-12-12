@@ -21,7 +21,7 @@ import {
   previewInvitation,
   removeMember,
   setActiveOrganization,
-} from "@mediaapp/core";
+} from "@mediaapp/core/host";
 import type { ZodTypeProvider } from "@fastify/type-provider-zod";
 import { accountRoutes } from "@mediaapp/shared";
 import { fromNodeHeaders } from "better-auth/node";

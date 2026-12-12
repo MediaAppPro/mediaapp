@@ -8,7 +8,7 @@ import {
   openSetup,
   syncMultiTenant,
   withOrgContext,
-} from "@mediaapp/core";
+} from "@mediaapp/core/host";
 import { sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import {

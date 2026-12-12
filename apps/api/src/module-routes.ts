@@ -4,7 +4,7 @@ import {
   attachModuleContext,
   createModuleContext,
   isModuleEnabled,
-} from "@mediaapp/core";
+} from "@mediaapp/core/host";
 import type {
   FastifyInstance,
   FastifyPluginAsync,

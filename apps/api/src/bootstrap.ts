@@ -1,5 +1,5 @@
 import type { ZodTypeProvider } from "@fastify/type-provider-zod";
-import { type ModuleRegistry, loadBootstrap } from "@mediaapp/core";
+import { type ModuleRegistry, loadBootstrap } from "@mediaapp/core/host";
 import { bootstrapRoutes } from "@mediaapp/shared";
 import type { FastifyInstance } from "fastify";
 import type { Access, AuthServices } from "./auth.ts";

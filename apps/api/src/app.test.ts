@@ -1,5 +1,5 @@
 import type { ZodTypeProvider } from "@fastify/type-provider-zod";
-import { ModuleStartupError } from "@mediaapp/core";
+import { ModuleStartupError } from "@mediaapp/core/host";
 import * as z from "zod";
 import { buildApp } from "./app.ts";
 

@@ -11,7 +11,7 @@ import {
   openSetup,
   syncMultiTenant,
   withOrgContext,
-} from "@mediaapp/core";
+} from "@mediaapp/core/host";
 import { secretSetting } from "@mediaapp/shared";
 import { sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";

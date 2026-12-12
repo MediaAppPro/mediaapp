@@ -1,4 +1,4 @@
-import type { ModuleManifest } from "@mediaapp/core";
+import type { ModuleManifest } from "@mediaapp/core/host";
 
 /**
  * The modules installed in this build (module contract, section 7). Adding or
