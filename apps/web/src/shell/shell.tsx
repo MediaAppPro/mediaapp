@@ -115,7 +115,7 @@ function Rail(props: {
         aria-label={t("app.name")}
         className="flex block-12 inline-12 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground transition-[scale] duration-fast ease-out active:scale-95"
       >
-        <Logo className="block-9 inline-9" />
+        <Logo />
       </Link>
       <nav
         aria-label={t("app.nav.label")}
