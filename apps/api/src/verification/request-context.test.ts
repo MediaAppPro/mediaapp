@@ -10,7 +10,7 @@ import {
   createDatabase,
   type Cache,
   type DatabaseClient,
-} from "@mediaapp/core";
+} from "@mediaapp/core/host";
 import {
   fireConcurrently,
   IN_FLIGHT,

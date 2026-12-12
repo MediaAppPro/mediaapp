@@ -9,7 +9,7 @@ import {
   removeMember,
   syncMultiTenant,
   withOrgContext,
-} from "@mediaapp/core";
+} from "@mediaapp/core/host";
 import { ROLES, accountRoutes } from "@mediaapp/shared";
 import { sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";

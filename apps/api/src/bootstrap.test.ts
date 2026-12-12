@@ -1,6 +1,6 @@
 // The bootstrap response: enabled modules and the user's permissions (#17;
 // module contract, section 14).
-import { defineModule, openSetup, type Cache } from "@mediaapp/core";
+import { defineModule, openSetup, type Cache } from "@mediaapp/core/host";
 import type { FastifyInstance } from "fastify";
 import {
   TEST_ORIGIN,

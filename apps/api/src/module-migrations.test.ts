@@ -1,6 +1,6 @@
 // Each installed module's migrations at startup, into its own schema (#26;
 // module contract, sections 7 and 11).
-import { ModuleMigrationError, migrateModules } from "@mediaapp/core";
+import { ModuleMigrationError, migrateModules } from "@mediaapp/core/host";
 import { type TestDatabase, createTestDatabase } from "./testing.ts";
 
 const fixture = (name: string) =>

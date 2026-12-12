@@ -4,6 +4,134 @@ import prettier from "eslint-config-prettier";
 import tailwind from "eslint-plugin-better-tailwindcss";
 import tseslint from "typescript-eslint";
 
+/** Core's source files, reached by package subpath or by relative path. */
+const coreSource = {
+  regex: "^@mediaapp/core/(?!host$)|(^|/)core/src(/|$)",
+  message:
+    "Import core through @mediaapp/core (modules) or @mediaapp/core/host (the host), never its source files.",
+};
+
+/** Formatters that pick the digits themselves (see the block that uses them). */
+const latinDigits = [
+  {
+    selector:
+      ":matches(NewExpression, CallExpression)[callee.object.name='Intl'][callee.property.name=/^(NumberFormat|DateTimeFormat|RelativeTimeFormat|DurationFormat)$/]",
+    message:
+      "Use numberFormat or dateTimeFormat from @mediaapp/ui: they keep digits Latin in every language.",
+  },
+  {
+    selector:
+      "CallExpression[callee.property.name=/^toLocale(Date|Time)?String$/]",
+    message:
+      "Use numberFormat or dateTimeFormat from @mediaapp/ui: they keep digits Latin in every language.",
+  },
+];
+
+/**
+ * `no-restricted-imports` checks only static imports, so a module's `import()`
+ * is checked with `no-restricted-syntax`. Its regexes cannot hold "/", so it
+ * is written as \x2F.
+ */
+function dynamicImport({ regex, message }) {
+  return {
+    selector: `ImportExpression[source.value=/${regex.replaceAll("/", "\\x2F")}/]`,
+    message,
+  };
+}
+
+/** A module opens no connection of its own: no database, cache or queue driver. */
+const drivers = {
+  regex:
+    "^(pg|pg-.+|postgres|@neondatabase/.+|@vercel/postgres|mysql2?|mongodb|mongoose|sqlite3|better-sqlite3|ioredis|iovalkey|redis|@redis/.+|@valkey/.+|bullmq|bull|bee-queue|amqplib|kafkajs|bun|bun:.+|drizzle-orm/(node-postgres|postgres-js|pg-proxy|pglite|neon-http|neon-serverless|vercel-postgres|bun-sql)(/.*)?)$",
+  message:
+    "A module opens no connection of its own: it reaches the database, cache and queue through ctx.",
+};
+
+/** A module reads no environment variables: configuration comes from ctx.settings. */
+const ENV_MESSAGE =
+  "A module reads no environment variables: its configuration comes from ctx.settings.";
+const environment = {
+  regex: "^(node:)?process$",
+  message: ENV_MESSAGE,
+};
+
+/** Lint checks only the imports it can read: no require of any kind. */
+const REQUIRE_MESSAGE =
+  "A module imports with import statements or import() of a string literal, never require.";
+const nodeModule = { regex: "^(node:)?module$", message: REQUIRE_MESSAGE };
+
+/** The syntax a module package may not use, besides the import rules. */
+const moduleSyntax = [
+  {
+    selector: "MemberExpression[object.name='process'][property.name='env']",
+    message: ENV_MESSAGE,
+  },
+  {
+    selector: "MemberExpression[object.name='process'][property.value='env']",
+    message: ENV_MESSAGE,
+  },
+  {
+    selector:
+      "MemberExpression[object.property.name='process'][property.name='env']",
+    message: ENV_MESSAGE,
+  },
+  {
+    selector:
+      "VariableDeclarator[init.name='process'][id.type='ObjectPattern']",
+    message: ENV_MESSAGE,
+  },
+  {
+    selector: "MemberExpression[object.name='Bun'][property.name='env']",
+    message: ENV_MESSAGE,
+  },
+  {
+    selector:
+      "MemberExpression[object.type='MetaProperty'][property.name=/^(env|require)$/]",
+    message: `${ENV_MESSAGE} ${REQUIRE_MESSAGE}`,
+  },
+  {
+    selector: "CallExpression[callee.name='createRequire']",
+    message: REQUIRE_MESSAGE,
+  },
+  {
+    selector: "CallExpression[callee.property.name='createRequire']",
+    message: REQUIRE_MESSAGE,
+  },
+  {
+    selector: "ImportExpression[source.type!='Literal']",
+    message: "A module calls import() only with a string literal.",
+  },
+];
+
+/**
+ * The imports a module's server or web package may not make. `banned` is
+ * the core entry that side may not use. These blocks come last, because a
+ * later block replaces a rule's options: the second repeats the digit rule.
+ */
+function modulePackage(side, banned) {
+  const files = `packages/modules/*/${side}/**/*`;
+  const refused = [coreSource, banned, drivers, environment, nodeModule];
+  const dynamic = [...refused.map(dynamicImport), ...moduleSyntax];
+  return [
+    {
+      files: [`${files}.{ts,tsx,js,mjs}`],
+      rules: {
+        "no-restricted-imports": ["error", { patterns: refused }],
+        "no-restricted-syntax": ["error", ...dynamic],
+        "no-restricted-globals": [
+          "error",
+          { name: "require", message: REQUIRE_MESSAGE },
+        ],
+      },
+    },
+    {
+      files: [`${files}.{ts,tsx}`],
+      ignores: ["**/*.test.{ts,tsx}"],
+      rules: { "no-restricted-syntax": ["error", ...latinDigits, ...dynamic] },
+    },
+  ];
+}
+
 export default tseslint.config(
   {
     ignores: [
@@ -72,6 +200,17 @@ export default tseslint.config(
       ],
     },
   },
+  // Core has two entries (module contract, section 3): `@mediaapp/core` for
+  // modules and `@mediaapp/core/host` for apps/api and tests. The Nx rule sees
+  // one project and cannot tell them apart, so this block and the module
+  // package blocks at the end do.
+  {
+    files: ["**/*.{ts,tsx,js,mjs}"],
+    ignores: ["packages/core/**"],
+    rules: {
+      "no-restricted-imports": ["error", { patterns: [coreSource] }],
+    },
+  },
   {
     // Layout uses logical CSS properties, so it works in both directions:
     // `ms-4`, not `ml-4`. Physical classes are allowed only behind `ltr:` or
@@ -90,22 +229,17 @@ export default tseslint.config(
     files: ["**/*.{ts,tsx}"],
     ignores: ["packages/ui/src/lib/locale.ts", "**/*.test.{ts,tsx}"],
     rules: {
-      "no-restricted-syntax": [
-        "error",
-        {
-          selector:
-            ":matches(NewExpression, CallExpression)[callee.object.name='Intl'][callee.property.name=/^(NumberFormat|DateTimeFormat|RelativeTimeFormat|DurationFormat)$/]",
-          message:
-            "Use numberFormat or dateTimeFormat from @mediaapp/ui: they keep digits Latin in every language.",
-        },
-        {
-          selector:
-            "CallExpression[callee.property.name=/^toLocale(Date|Time)?String$/]",
-          message:
-            "Use numberFormat or dateTimeFormat from @mediaapp/ui: they keep digits Latin in every language.",
-        },
-      ],
+      "no-restricted-syntax": ["error", ...latinDigits],
     },
   },
+  ...modulePackage("server", {
+    regex: "^@mediaapp/core/host$",
+    message:
+      "A module imports only @mediaapp/core and reaches the database, cache and queue through ctx.",
+  }),
+  ...modulePackage("web", {
+    regex: "^@mediaapp/core(/.*)?$",
+    message: "A module's web package imports shared and ui only.",
+  }),
   prettier,
 );

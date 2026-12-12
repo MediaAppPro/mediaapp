@@ -1,5 +1,5 @@
 // Better Auth's responses carry our codes, never its English text (#21).
-import { openSetup } from "@mediaapp/core";
+import { openSetup } from "@mediaapp/core/host";
 import { sessionRoutes } from "@mediaapp/shared";
 import type { FastifyInstance } from "fastify";
 import {

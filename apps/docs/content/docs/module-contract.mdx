@@ -66,6 +66,22 @@ Allowed imports:
 A module never imports another module, on either side. The Nx boundary rule
 enforces this table.
 
+Core has two entries:
+
+| Entry                 | For                    | Exports                                                                |
+| --------------------- | ---------------------- | ---------------------------------------------------------------------- |
+| `@mediaapp/core`      | module server packages | `defineModule`, `moduleContext`, `CoreError`, manifest and `ctx` types |
+| `@mediaapp/core/host` | `apps/api` and tests   | the above, plus database, cache, queue, auth, migrations and runtime   |
+
+A module server package imports only `@mediaapp/core`; a module web package
+imports neither. Nothing imports core's source files
+(`@mediaapp/core/src/...` or a relative path into `packages/core/src`). ESLint
+enforces both rules.
+
+A module opens no connection of its own and reads no environment variables:
+the database, cache and queue come through `ctx`, and its configuration
+through `ctx.settings`.
+
 ## 4. The server manifest
 
 A module's server package exports exactly one manifest.

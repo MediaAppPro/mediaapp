@@ -3,7 +3,7 @@ import {
   type ModuleManifest,
   type ModuleRegistry,
   createModuleRegistry,
-} from "@mediaapp/core";
+} from "@mediaapp/core/host";
 import {
   hasZodFastifySchemaValidationErrors,
   serializerCompiler,

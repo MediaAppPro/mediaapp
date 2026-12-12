@@ -11,7 +11,7 @@ import {
   defineModule,
   openSetup,
   syncMultiTenant,
-} from "@mediaapp/core";
+} from "@mediaapp/core/host";
 import type { FastifyInstance } from "fastify";
 import {
   TEST_ORIGIN,

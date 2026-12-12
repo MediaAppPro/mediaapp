@@ -1,6 +1,6 @@
 // The throwaway test databases: dropped after use, and leftovers swept by a
 // later run without touching a database a live run still uses (#66).
-import { type DatabaseClient, createDatabase } from "@mediaapp/core";
+import { type DatabaseClient, createDatabase } from "@mediaapp/core/host";
 import {
   STALE_TEST_DATABASE_SECONDS,
   createTestDatabase,
