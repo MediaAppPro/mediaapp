@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>MediaApp layout</title>
+    <script>
+      // The colour scheme chosen on this device, before the first paint.
+      // The key is THEME_KEY in src/preferences.ts. preview.html and
+      // layout.html carry the same script; a test keeps the three alike.
+      try {
+        var theme = localStorage.getItem("mediaapp.theme");
+        if (theme === "light" || theme === "dark") {
+          document.documentElement.classList.add(theme);
+        }
+      } catch (error) {
+        // No storage: follow the system.
+      }
+    </script>
+  </head>
+  <body>
+    <div id="root" class="isolate"></div>
+    <script type="module" src="/src/layout/main.tsx"></script>
+  </body>
+</html>

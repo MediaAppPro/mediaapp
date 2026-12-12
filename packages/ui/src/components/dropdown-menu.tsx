@@ -8,6 +8,28 @@ import {
   overlayMotion,
   overlaySurface,
 } from "../lib/motion.ts";
+import { useSmallScreen } from "../lib/screen.ts";
+import {
+  MenuSheetCheckboxItem,
+  MenuSheetContent,
+  MenuSheetGroup,
+  MenuSheetItem,
+  MenuSheetLabel,
+  MenuSheetRadioGroup,
+  MenuSheetRadioItem,
+  MenuSheetRoot,
+  MenuSheetSeparator,
+  MenuSheetSub,
+  MenuSheetSubContent,
+  MenuSheetSubTrigger,
+  MenuSheetTrigger,
+} from "./menu-sheet.tsx";
+
+/*
+ * Below 1024px the menu opens as the bottom sheet (menu-sheet.tsx). The root
+ * decides once for all its parts.
+ */
+const AsSheet = React.createContext(false);
 
 /*
  * A menu row: 44px high, the block colour under the pointer or the keyboard.
@@ -18,14 +40,25 @@ const menuItem =
   "relative flex min-block-11 cursor-default items-center gap-2.5 rounded-lg px-3 text-sm -outline-offset-2 transition-colors duration-fast ease-out select-none data-highlighted:bg-block data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='block-'])]:block-4.5 [&_svg:not([class*='block-'])]:inline-4.5";
 
 function DropdownMenu({ ...props }: MenuPrimitive.Root.Props) {
-  return <MenuPrimitive.Root data-slot="dropdown-menu" {...props} />;
+  const small = useSmallScreen();
+  return (
+    <AsSheet.Provider value={small}>
+      {small ? (
+        <MenuSheetRoot {...props} />
+      ) : (
+        <MenuPrimitive.Root data-slot="dropdown-menu" {...props} />
+      )}
+    </AsSheet.Provider>
+  );
 }
 
 function DropdownMenuPortal({ ...props }: MenuPrimitive.Portal.Props) {
+  if (React.useContext(AsSheet)) return <>{props.children}</>;
   return <MenuPrimitive.Portal data-slot="dropdown-menu-portal" {...props} />;
 }
 
 function DropdownMenuTrigger({ ...props }: MenuPrimitive.Trigger.Props) {
+  if (React.useContext(AsSheet)) return <MenuSheetTrigger {...props} />;
   return <MenuPrimitive.Trigger data-slot="dropdown-menu-trigger" {...props} />;
 }
 
@@ -41,6 +74,7 @@ function DropdownMenuContent({
     MenuPrimitive.Positioner.Props,
     "align" | "alignOffset" | "side" | "sideOffset"
   >) {
+  if (React.useContext(AsSheet)) return <MenuSheetContent {...props} />;
   return (
     <MenuPrimitive.Portal>
       <MenuPrimitive.Positioner
@@ -67,6 +101,7 @@ function DropdownMenuContent({
 }
 
 function DropdownMenuGroup({ ...props }: MenuPrimitive.Group.Props) {
+  if (React.useContext(AsSheet)) return <MenuSheetGroup {...props} />;
   return <MenuPrimitive.Group data-slot="dropdown-menu-group" {...props} />;
 }
 
@@ -77,6 +112,9 @@ function DropdownMenuLabel({
 }: MenuPrimitive.GroupLabel.Props & {
   inset?: boolean;
 }) {
+  if (React.useContext(AsSheet)) {
+    return <MenuSheetLabel className={className} {...props} />;
+  }
   return (
     <MenuPrimitive.GroupLabel
       data-slot="dropdown-menu-label"
@@ -99,6 +137,16 @@ function DropdownMenuItem({
   inset?: boolean;
   variant?: "default" | "destructive";
 }) {
+  if (React.useContext(AsSheet)) {
+    return (
+      <MenuSheetItem
+        className={className}
+        variant={variant}
+        {...(inset === undefined ? {} : { inset })}
+        {...props}
+      />
+    );
+  }
   return (
     <MenuPrimitive.Item
       data-slot="dropdown-menu-item"
@@ -115,6 +163,7 @@ function DropdownMenuItem({
 }
 
 function DropdownMenuSub({ ...props }: MenuPrimitive.SubmenuRoot.Props) {
+  if (React.useContext(AsSheet)) return <MenuSheetSub {...props} />;
   return <MenuPrimitive.SubmenuRoot data-slot="dropdown-menu-sub" {...props} />;
 }
 
@@ -126,6 +175,17 @@ function DropdownMenuSubTrigger({
 }: MenuPrimitive.SubmenuTrigger.Props & {
   inset?: boolean;
 }) {
+  if (React.useContext(AsSheet)) {
+    return (
+      <MenuSheetSubTrigger
+        className={className}
+        {...(inset === undefined ? {} : { inset })}
+        {...props}
+      >
+        {children}
+      </MenuSheetSubTrigger>
+    );
+  }
   return (
     <MenuPrimitive.SubmenuTrigger
       data-slot="dropdown-menu-sub-trigger"
@@ -151,6 +211,7 @@ function DropdownMenuSubContent({
   className,
   ...props
 }: React.ComponentProps<typeof DropdownMenuContent>) {
+  if (React.useContext(AsSheet)) return <MenuSheetSubContent {...props} />;
   return (
     <DropdownMenuContent
       data-slot="dropdown-menu-sub-content"
@@ -173,6 +234,18 @@ function DropdownMenuCheckboxItem({
 }: MenuPrimitive.CheckboxItem.Props & {
   inset?: boolean;
 }) {
+  if (React.useContext(AsSheet)) {
+    return (
+      <MenuSheetCheckboxItem
+        className={className}
+        {...(checked === undefined ? {} : { checked })}
+        {...(inset === undefined ? {} : { inset })}
+        {...props}
+      >
+        {children}
+      </MenuSheetCheckboxItem>
+    );
+  }
   return (
     <MenuPrimitive.CheckboxItem
       data-slot="dropdown-menu-checkbox-item"
@@ -195,6 +268,7 @@ function DropdownMenuCheckboxItem({
 }
 
 function DropdownMenuRadioGroup({ ...props }: MenuPrimitive.RadioGroup.Props) {
+  if (React.useContext(AsSheet)) return <MenuSheetRadioGroup {...props} />;
   return (
     <MenuPrimitive.RadioGroup
       data-slot="dropdown-menu-radio-group"
@@ -211,6 +285,17 @@ function DropdownMenuRadioItem({
 }: MenuPrimitive.RadioItem.Props & {
   inset?: boolean;
 }) {
+  if (React.useContext(AsSheet)) {
+    return (
+      <MenuSheetRadioItem
+        className={className}
+        {...(inset === undefined ? {} : { inset })}
+        {...props}
+      >
+        {children}
+      </MenuSheetRadioItem>
+    );
+  }
   return (
     <MenuPrimitive.RadioItem
       data-slot="dropdown-menu-radio-item"
@@ -235,6 +320,9 @@ function DropdownMenuSeparator({
   className,
   ...props
 }: MenuPrimitive.Separator.Props) {
+  if (React.useContext(AsSheet)) {
+    return <MenuSheetSeparator className={className} {...props} />;
+  }
   return (
     <MenuPrimitive.Separator
       data-slot="dropdown-menu-separator"
@@ -249,6 +337,8 @@ function DropdownMenuShortcut({
   children,
   ...props
 }: React.ComponentProps<"span">) {
+  // No keyboard to press it with on a small screen.
+  if (React.useContext(AsSheet)) return null;
   return (
     <span
       data-slot="dropdown-menu-shortcut"

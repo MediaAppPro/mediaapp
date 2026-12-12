@@ -1,5 +1,6 @@
 {
   "ui.dialog.close": "إغلاق",
   "ui.password.show": "إظهار كلمة المرور",
-  "ui.password.hide": "إخفاء كلمة المرور"
+  "ui.password.hide": "إخفاء كلمة المرور",
+  "ui.menu.back": "رجوع"
 }

@@ -3,7 +3,8 @@ import { Input as InputPrimitive } from "@base-ui/react/input";
 import { cn } from "cn";
 
 /*
- * A pill on the well colour, 44px high like every control. Focus draws the
+ * A pill on the well colour, 44px high like every control. Below 1024px its
+ * text is 16px: with less, iOS zooms the page into the field on focus. Focus draws the
  * theme's accent outline; a refused value draws the outline in the
  * destructive colour while the field does not have focus, so focus looks the
  * same on every control. Inside a `Field` it takes its label, description
@@ -15,7 +16,7 @@ function Input({ className, type, ...props }: React.ComponentProps<"input">) {
       type={type}
       data-slot="input"
       className={cn(
-        "block-11 inline-full min-inline-0 rounded-full bg-well px-4 text-sm inset-shadow-rim transition-colors duration-base ease-out placeholder:text-muted-foreground disabled:pointer-events-none disabled:opacity-50 aria-invalid:outline-2 aria-invalid:outline-offset-2 aria-invalid:not-focus-visible:outline-destructive data-invalid:outline-2 data-invalid:outline-offset-2 data-invalid:not-focus-visible:outline-destructive",
+        "block-11 inline-full min-inline-0 rounded-full bg-well px-4 text-sm inset-shadow-rim max-lg:block-12 max-lg:text-base transition-colors duration-base ease-out placeholder:text-muted-foreground disabled:pointer-events-none disabled:opacity-50 aria-invalid:outline-2 aria-invalid:outline-offset-2 aria-invalid:not-focus-visible:outline-destructive data-invalid:outline-2 data-invalid:outline-offset-2 data-invalid:not-focus-visible:outline-destructive",
         className,
       )}
       {...props}

@@ -42,15 +42,9 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorMessage } from "../explain.ts";
 import { useChooseLocale } from "../language.ts";
-import {
-  THEMES,
-  type Theme,
-  applyTheme,
-  deviceStore,
-  saveTheme,
-  themeOf,
-} from "../preferences.ts";
+import { THEMES, type Theme } from "../preferences.ts";
 import type { ReportKind } from "./feedback.tsx";
+import { useThemeChoice } from "./theme-choice.ts";
 
 /**
  * The account button at the end of the rail and its menu: who is signed in
@@ -77,17 +71,7 @@ export function AccountMenu(props: {
     setShownFailure(signOutFailure);
   }
   const { user, onSignOut } = props;
-  const [theme, setTheme] = useState<Theme>(() =>
-    typeof document === "undefined"
-      ? "system"
-      : themeOf(document.documentElement),
-  );
-
-  function chooseTheme(next: Theme) {
-    setTheme(next);
-    saveTheme(deviceStore(), next);
-    applyTheme(document.documentElement, next);
-  }
+  const [theme, chooseTheme] = useThemeChoice();
 
   return (
     <>

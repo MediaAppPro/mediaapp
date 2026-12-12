@@ -70,7 +70,8 @@ describe("the colour scheme", () => {
   });
 
   it("is applied by each page from the same key, before the app loads", () => {
-    const scripts = ["../index.html", "../preview.html"].map((page) => {
+    const pages = ["../index.html", "../preview.html", "../layout.html"];
+    const scripts = pages.map((page) => {
       const html = readFileSync(new URL(page, import.meta.url), "utf8");
       const at = html.indexOf(`localStorage.getItem("${THEME_KEY}")`);
       expect(at).toBeGreaterThan(-1);
@@ -79,8 +80,9 @@ describe("the colour scheme", () => {
       expect(at).toBeLessThan(html.indexOf('type="module"'));
       return html.slice(html.indexOf("<script>"), html.indexOf("</script>"));
     });
-    // The app and the preview page carry the same script.
+    // The app and the two development pages carry the same script.
     expect(scripts[1]).toBe(scripts[0]);
+    expect(scripts[2]).toBe(scripts[0]);
   });
 });
 

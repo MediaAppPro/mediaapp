@@ -74,6 +74,18 @@ export {
   PopoverTrigger,
 } from "./components/popover.tsx";
 export {
+  Sheet,
+  SheetClose,
+  SheetContent,
+  SheetDescription,
+  SheetFooter,
+  SheetHeader,
+  SheetOverlay,
+  SheetPortal,
+  SheetTitle,
+  SheetTrigger,
+} from "./components/sheet.tsx";
+export {
   SegmentedControl,
   SegmentedControlItem,
 } from "./components/segmented-control.tsx";
@@ -107,6 +119,7 @@ export {
   useLocale,
 } from "./lib/locale.ts";
 export { enterStyle } from "./lib/motion.ts";
+export { SMALL_SCREEN, useSmallScreen } from "./lib/screen.ts";
 export { UI_NAMESPACE, uiMessages } from "./messages.ts";
 export {
   WebModuleDefinitionError,

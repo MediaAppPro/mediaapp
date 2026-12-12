@@ -32,9 +32,9 @@ export function EntryPage(props: {
   // The other language's messages did not arrive: it is not shown.
   const [unavailable, setUnavailable] = useState(false);
   return (
-    <Entrance className="flex min-block-screen flex-col items-center justify-center gap-3 p-3">
+    <Entrance className="flex min-block-screen flex-col items-center justify-center gap-3 p-3 max-lg:p-4">
       <main
-        className="flex inline-full max-inline-sm enter-rise flex-col gap-6 rounded-3xl bg-card p-8 inset-shadow-rim"
+        className="flex inline-full max-inline-sm enter-rise flex-col gap-6 rounded-3xl bg-card p-8 inset-shadow-rim max-sm:px-5 max-sm:py-6"
         style={enterStyle(0)}
       >
         <span className="flex block-12 inline-12 items-center justify-center rounded-xl bg-primary text-primary-foreground">

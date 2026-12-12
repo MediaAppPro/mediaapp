@@ -7,12 +7,41 @@ import {
   overlayMotion,
   overlaySurface,
 } from "../lib/motion.ts";
+import { useSmallScreen } from "../lib/screen.ts";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetTitle,
+  SheetTrigger,
+} from "./sheet.tsx";
+
+/*
+ * Below 1024px a popover opens as the bottom sheet, with no close button of
+ * its own: what it holds closes it, as a popover's would. The root decides
+ * once for all its parts.
+ */
+const AsSheet = React.createContext(false);
 
 function Popover({ ...props }: PopoverPrimitive.Root.Props) {
-  return <PopoverPrimitive.Root data-slot="popover" {...props} />;
+  const small = useSmallScreen();
+  return (
+    <AsSheet.Provider value={small}>
+      {small ? (
+        <Sheet {...(props as React.ComponentProps<typeof Sheet>)} />
+      ) : (
+        <PopoverPrimitive.Root data-slot="popover" {...props} />
+      )}
+    </AsSheet.Provider>
+  );
 }
 
 function PopoverTrigger({ ...props }: PopoverPrimitive.Trigger.Props) {
+  if (React.useContext(AsSheet)) {
+    return (
+      <SheetTrigger {...(props as React.ComponentProps<typeof SheetTrigger>)} />
+    );
+  }
   return <PopoverPrimitive.Trigger data-slot="popover-trigger" {...props} />;
 }
 
@@ -28,6 +57,14 @@ function PopoverContent({
     PopoverPrimitive.Positioner.Props,
     "align" | "alignOffset" | "side" | "sideOffset"
   >) {
+  if (React.useContext(AsSheet)) {
+    return (
+      <SheetContent
+        showCloseButton={false}
+        {...(props as React.ComponentProps<typeof SheetContent>)}
+      />
+    );
+  }
   return (
     <PopoverPrimitive.Portal>
       <PopoverPrimitive.Positioner
@@ -64,6 +101,9 @@ function PopoverHeader({ className, ...props }: React.ComponentProps<"div">) {
 }
 
 function PopoverTitle({ className, ...props }: PopoverPrimitive.Title.Props) {
+  if (React.useContext(AsSheet)) {
+    return <SheetTitle className={cn("text-base", className)} {...props} />;
+  }
   return (
     <PopoverPrimitive.Title
       data-slot="popover-title"
@@ -77,6 +117,9 @@ function PopoverDescription({
   className,
   ...props
 }: PopoverPrimitive.Description.Props) {
+  if (React.useContext(AsSheet)) {
+    return <SheetDescription className={className} {...props} />;
+  }
   return (
     <PopoverPrimitive.Description
       data-slot="popover-description"

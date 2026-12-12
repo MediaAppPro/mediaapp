@@ -296,6 +296,14 @@ Add the manifest to the web app's installed list in `apps/web/src/modules.ts`.
   Arabic, and a calendar or a written date uses the user's language. Their own
   strings, such as a dialog's "Close", are already translated.
 
+- **Small screens** (below 1024px) need no code of their own for the shell:
+  the module's navigation entries go into the bottom bar, the first three
+  shown and the rest under "More". On a small screen a `DropdownMenu`, a
+  `Popover` or a `Dialog` opens as a sheet from the bottom of the screen, and
+  text inputs are 16px so a phone does not zoom in. `useSmallScreen()` from
+  `@mediaapp/ui` tells a page which layout it is in, for a table that should
+  become a list. A page must fit from 320px wide without scrolling sideways.
+
 - **Numbers, dates and times** are formatted with `numberFormat`,
   `dateTimeFormat` and `formatDay` from the same package. Digits are Latin
   (0-9) in both languages, and these helpers keep them so; ESLint refuses

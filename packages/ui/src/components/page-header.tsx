@@ -2,11 +2,17 @@ import * as React from "react";
 import { cn } from "cn";
 
 import { isEmpty } from "../lib/nodes.ts";
+import { useSmallScreen } from "../lib/screen.ts";
+import { Logo } from "./logo.tsx";
 
 /**
  * The top of a page on the sheet: its title, an optional line under it, and
  * the page's actions as children. Every page starts with one, so the app's
  * pages and a module's look the same.
+ *
+ * Below 1024px it is one row: the logo tile, the title and one muted line
+ * under it. The actions go under that row, full width, the main one first
+ * (ui-direction-f-small-screens.md, section 2).
  */
 function PageHeader({
   title,
@@ -20,6 +26,35 @@ function PageHeader({
   /** Already translated. */
   description?: React.ReactNode;
 }) {
+  const small = useSmallScreen();
+  if (small) {
+    return (
+      <>
+        <header
+          data-slot="page-header"
+          className={cn("flex min-inline-0 items-center gap-3", className)}
+          {...props}
+        >
+          <span className="flex block-11 inline-11 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+            <Logo className="block-5.5 inline-5.5" />
+          </span>
+          <div className="flex min-inline-0 flex-1 flex-col">
+            <h1 className="truncate type-title">{title}</h1>
+            {isEmpty(description) ? null : (
+              <p className="truncate type-secondary text-muted-foreground">
+                {description}
+              </p>
+            )}
+          </div>
+        </header>
+        {isEmpty(children) ? null : (
+          <div data-slot="page-header-actions" className="flex flex-col gap-2">
+            {children}
+          </div>
+        )}
+      </>
+    );
+  }
   return (
     <header
       data-slot="page-header"

@@ -2,6 +2,7 @@ import { Tooltip as TooltipPrimitive } from "@base-ui/react/tooltip";
 import { cn } from "cn";
 
 import { anchoredMotion, overlayMotion } from "../lib/motion.ts";
+import { useSmallScreen } from "../lib/screen.ts";
 
 /**
  * Shares one delay between the tooltips inside it: after the first has
@@ -17,10 +18,12 @@ function TooltipProvider({
 /**
  * A visual label for a control that shows only an icon. It is for mouse and
  * keyboard users and does not open on touch, so the trigger still needs its
- * own `aria-label` with the same text.
+ * own `aria-label` with the same text. Below 1024px it never opens: small
+ * screens have no tooltips (ui-direction-f-small-screens.md, section 3).
  */
-function Tooltip({ ...props }: TooltipPrimitive.Root.Props) {
-  return <TooltipPrimitive.Root {...props} />;
+function Tooltip({ disabled, ...props }: TooltipPrimitive.Root.Props) {
+  const small = useSmallScreen();
+  return <TooltipPrimitive.Root disabled={small || disabled} {...props} />;
 }
 
 function TooltipTrigger({ ...props }: TooltipPrimitive.Trigger.Props) {

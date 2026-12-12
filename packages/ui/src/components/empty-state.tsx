@@ -25,7 +25,7 @@ function EmptyState({
     <div
       data-slot="empty-state"
       className={cn(
-        "flex flex-col items-start gap-4 rounded-2xl bg-tint px-5 py-6",
+        "flex flex-col items-start gap-4 rounded-2xl bg-tint px-5 py-6 in-data-[surface=shell]:bg-card in-data-[surface=shell]:inset-shadow-rim",
         className,
       )}
       {...props}
