@@ -8,6 +8,7 @@ import {
   TooltipContent,
   TooltipTrigger,
   enterStyle,
+  useSmallScreen,
 } from "@mediaapp/ui";
 import { Link, Outlet, useLocation } from "@tanstack/react-router";
 import {
@@ -21,6 +22,7 @@ import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { NavigationItem } from "../navigation.ts";
 import { AccountMenu } from "./account-menu.tsx";
+import { BottomBar } from "./bottom-bar.tsx";
 import { ReportDialog, type ReportKind } from "./feedback.tsx";
 
 const railItem =
@@ -183,6 +185,11 @@ function Rail(props: {
 /**
  * The frame around every page: the rail on the shell colour and the sheet
  * the page renders on. A page starts with a `PageHeader`.
+ *
+ * Below 1024px the page sits on the shell colour itself, 16px from the
+ * edges and at most 720px wide, and the bottom bar takes the rail's place
+ * (ui-direction-f-small-screens.md, section 2). `data-surface="shell"` tells
+ * the shared components that they are on the shell colour, not the sheet.
  */
 export function Shell(props: {
   navigation: readonly NavigationItem[];
@@ -191,22 +198,45 @@ export function Shell(props: {
   onSignOut?: () => Promise<void>;
 }) {
   const [report, setReport] = useState<ReportKind | null>(null);
+  const small = useSmallScreen();
+  const account = {
+    ...(props.user ? { user: props.user } : {}),
+    ...(props.onSignOut ? { onSignOut: props.onSignOut } : {}),
+  };
+  // One tree for both layouts, with the page in the same place, so a tablet
+  // turned across 1024px keeps the page and what was typed in it.
   return (
-    <Entrance className="flex min-block-screen gap-3 p-3">
-      <Rail
-        navigation={props.navigation}
-        role={props.role}
-        onReport={setReport}
-        {...(props.user ? { user: props.user } : {})}
-        {...(props.onSignOut ? { onSignOut: props.onSignOut } : {})}
-      />
+    <Entrance
+      className={small ? "min-block-dvh" : "flex min-block-screen gap-3 p-3"}
+    >
+      {small ? null : (
+        <Rail
+          navigation={props.navigation}
+          role={props.role}
+          onReport={setReport}
+          {...account}
+        />
+      )}
       <main
-        className="flex min-inline-0 flex-1 enter-rise flex-col gap-4 rounded-3xl bg-card px-6 pbs-5 pbe-6 inset-shadow-rim"
-        style={enterStyle(1)}
+        {...(small ? { "data-surface": "shell" } : {})}
+        className={
+          small
+            ? "mx-auto flex max-inline-180 enter-rise flex-col gap-3.5 px-4 pbs-3.5 pbe-[calc(7.5rem+env(safe-area-inset-bottom))]"
+            : "flex min-inline-0 flex-1 enter-rise flex-col gap-4 rounded-3xl bg-card px-6 pbs-5 pbe-6 inset-shadow-rim"
+        }
+        style={enterStyle(small ? 0 : 1)}
       >
         <Outlet />
       </main>
-      <ReportDialog kind={report} onClose={() => setReport(null)} />
+      {small ? (
+        <BottomBar
+          navigation={props.navigation}
+          role={props.role}
+          {...account}
+        />
+      ) : (
+        <ReportDialog kind={report} onClose={() => setReport(null)} />
+      )}
     </Entrance>
   );
 }

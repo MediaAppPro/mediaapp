@@ -2,7 +2,8 @@ import * as React from "react";
 import { cn } from "cn";
 
 /**
- * A well-coloured surface on the sheet.
+ * A well-coloured surface on the sheet. On the shell colour (the
+ * small-screen layout) it takes the sheet colour instead.
  *
  * `interactive` is for a card that is clickable as a whole: it rises 2px and
  * gains the lift shadow on hover. Put one link or button inside it and
@@ -25,7 +26,7 @@ function Card({
       data-slot="card"
       data-highlight={highlight ? "" : undefined}
       className={cn(
-        "flex flex-col gap-4 rounded-2xl bg-well p-4 text-card-foreground inset-shadow-rim data-highlight:bg-accent data-highlight:text-accent-foreground",
+        "flex flex-col gap-4 rounded-2xl bg-well p-4 text-card-foreground inset-shadow-rim data-highlight:bg-accent data-highlight:text-accent-foreground in-data-[surface=shell]:not-data-highlight:bg-card",
         interactive &&
           "relative transition-[translate,box-shadow] duration-base ease-out hover:-translate-y-0.5 hover:shadow-lift",
         className,

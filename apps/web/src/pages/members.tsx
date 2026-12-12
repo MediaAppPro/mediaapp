@@ -11,11 +11,20 @@ import {
   DialogTitle,
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuGroup,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
   FieldGroup,
   Input,
+  Item,
+  ItemContent,
+  ItemDescription,
+  ItemGroup,
+  ItemTitle,
   PageHeader,
   SegmentedControl,
   SegmentedControlItem,
@@ -27,6 +36,7 @@ import {
   TableRow,
   formatDay,
   useLocale,
+  useSmallScreen,
 } from "@mediaapp/ui";
 import { useForm } from "@tanstack/react-form";
 import {
@@ -38,10 +48,12 @@ import {
   CheckIcon,
   ChevronDownIcon,
   CopyIcon,
+  EllipsisIcon,
   UserPlusIcon,
 } from "lucide-react";
 import {
   type ReactNode,
+  type Ref,
   useContext,
   useEffect,
   useId,
@@ -68,7 +80,7 @@ import {
 import { isAdmin } from "../module-admin.ts";
 import { SessionRefresh } from "../refresh.ts";
 import { Failure } from "./entry.tsx";
-import { SettingsNav } from "./settings-nav.tsx";
+import { SettingsHeader } from "./settings-nav.tsx";
 import { Failed, Loading } from "./states.tsx";
 import { TextField, focusFirstRefused } from "./text-field.tsx";
 
@@ -77,15 +89,17 @@ const route = getRouteApi("/settings/members");
 function Header(props: { children?: ReactNode }) {
   const { t } = useTranslation();
   return (
-    <>
-      <SettingsNav />
-      <PageHeader
-        title={t("app.members.title")}
-        description={t("app.members.description")}
-      >
-        {props.children}
-      </PageHeader>
-    </>
+    <SettingsHeader
+      actions={props.children}
+      header={(actions) => (
+        <PageHeader
+          title={t("app.members.title")}
+          description={t("app.members.description")}
+        >
+          {actions}
+        </PageHeader>
+      )}
+    />
   );
 }
 
@@ -391,6 +405,129 @@ function MemberRow(props: {
   );
 }
 
+/**
+ * A member as a row of the list that stands for the table below 1024px:
+ * their initial, name and address, their role as a tag, and one button that
+ * opens what can be done about them in a sheet.
+ */
+function MemberItem(props: {
+  member: Member;
+  self: boolean;
+  give: readonly Role[];
+  removable: boolean;
+  busy: boolean;
+  onRole: (role: Role, from: HTMLElement | null) => void;
+  onRemove: (from: HTMLElement) => void;
+}) {
+  const { t } = useTranslation();
+  const menu = useRef<HTMLButtonElement>(null);
+  // What was chosen waits until the sheet has gone: a sheet never opens on
+  // top of another.
+  const chosen = useRef<(() => void) | null>(null);
+  const { member, self, give, busy } = props;
+  const actionable = give.length > 0 || props.removable;
+  return (
+    <Item role="listitem">
+      <span
+        aria-hidden="true"
+        className="flex block-10 inline-10 shrink-0 items-center justify-center rounded-full bg-well text-base font-semibold inset-shadow-rim"
+      >
+        {Array.from(member.name)[0]}
+      </span>
+      <ItemContent>
+        {/* A name or an address is cut at its own end, whichever way it is
+            written, and starts where the page's lines start. */}
+        <ItemTitle className="flex">
+          <bdi className="min-inline-0 truncate rtl:text-end">
+            {member.name}
+          </bdi>
+          {self ? (
+            <span className="shrink-0 font-normal whitespace-pre text-muted-foreground">
+              {" · "}
+              {t("app.members.you")}
+            </span>
+          ) : null}
+        </ItemTitle>
+        <ItemDescription>
+          <bdi className="block truncate rtl:text-end">{member.email}</bdi>
+        </ItemDescription>
+      </ItemContent>
+      <Badge>{t(`app.role.${member.role}`)}</Badge>
+      {actionable ? (
+        <DropdownMenu
+          onOpenChangeComplete={(open) => {
+            const next = chosen.current;
+            chosen.current = null;
+            if (!open) next?.();
+          }}
+        >
+          <DropdownMenuTrigger
+            render={
+              <Button
+                ref={menu}
+                variant="ghost"
+                size="icon"
+                disabled={busy}
+                aria-label={t("app.members.actions.for", { name: member.name })}
+                className="-me-2"
+              />
+            }
+          >
+            <EllipsisIcon aria-hidden="true" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent
+            aria-label={t("app.members.actions.for", { name: member.name })}
+          >
+            {give.length > 0 ? (
+              <DropdownMenuGroup>
+                <DropdownMenuLabel>{t("app.members.role")}</DropdownMenuLabel>
+                <DropdownMenuRadioGroup
+                  value={member.role}
+                  onValueChange={(value) => {
+                    if (value !== member.role) {
+                      chosen.current = () =>
+                        props.onRole(value as Role, menu.current);
+                    }
+                  }}
+                >
+                  {[member.role, ...give]
+                    .sort((a, b) => ORDER[a] - ORDER[b])
+                    .map((option) => (
+                      <DropdownMenuRadioItem
+                        key={option}
+                        value={option}
+                        closeOnClick
+                      >
+                        {t(`app.role.${option}`)}
+                      </DropdownMenuRadioItem>
+                    ))}
+                </DropdownMenuRadioGroup>
+              </DropdownMenuGroup>
+            ) : null}
+            {give.length > 0 && props.removable ? (
+              <DropdownMenuSeparator />
+            ) : null}
+            {props.removable ? (
+              <DropdownMenuItem
+                variant="destructive"
+                onClick={() => {
+                  chosen.current = () => {
+                    if (menu.current) props.onRemove(menu.current);
+                  };
+                }}
+              >
+                {t(self ? "app.members.leave" : "app.members.remove.label", {
+                  name: member.name,
+                })}
+              </DropdownMenuItem>
+            ) : null}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      ) : null}
+    </Item>
+  );
+}
+
 /** Where a role stands, from the one that may do least. */
 const ORDER: Record<Role, number> = { member: 0, admin: 1, owner: 2 };
 
@@ -452,7 +589,8 @@ export function MemberList(props: {
   // The button a change or a dialog came from: focus returns there.
   const opener = useRef<HTMLElement | null>(null);
   // Where focus goes when that button is gone, as after a removal.
-  const table = useRef<HTMLTableElement>(null);
+  const table = useRef<HTMLElement>(null);
+  const small = useSmallScreen();
   // Focus is put back when it was lost: the button was disabled while the
   // change ran, or its row is gone. Once more when the change has ended,
   // for a button that was only disabled.
@@ -493,6 +631,24 @@ export function MemberList(props: {
     );
   };
 
+  // A role chosen from a row: at once where the viewer can change it back,
+  // otherwise asked first.
+  const change = (
+    member: Member,
+    self: boolean,
+    role: Role,
+    from: HTMLElement | null,
+  ) => {
+    if (self) {
+      ask({ kind: "own-role", member, role }, from);
+    } else if (!reversible(viewer, member, role, members)) {
+      ask({ kind: "grant", member, role }, from);
+    } else {
+      opener.current = from;
+      run(member.userId, () => props.onChangeRole(member.userId, role));
+    }
+  };
+
   const kind = asked?.kind ?? "remove";
   return (
     <>
@@ -511,48 +667,69 @@ export function MemberList(props: {
         ) : null}
       </Header>
       {failure ? <Failure>{errorMessage(t, failure)}</Failure> : null}
-      <Table ref={table} tabIndex={-1} aria-busy={busy !== null}>
-        <TableHeader>
-          <TableRow>
-            <TableHead scope="col">{t("app.members.name")}</TableHead>
-            <TableHead scope="col">{t("app.members.role")}</TableHead>
-            <TableHead scope="col">{t("app.members.joined")}</TableHead>
-            <TableHead scope="col">
-              <span className="sr-only">{t("app.members.actions")}</span>
-            </TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
+      {small ? (
+        <ItemGroup
+          ref={table as Ref<HTMLDivElement>}
+          role="list"
+          aria-label={t("app.members.title")}
+          tabIndex={-1}
+          aria-busy={busy !== null}
+        >
           {members.map((member) => {
             const self = member.userId === viewer.userId;
             return (
-              <MemberRow
+              <MemberItem
                 key={member.userId}
                 member={member}
                 self={self}
                 give={rolesToGive(viewer, member, members)}
                 removable={mayRemove(viewer, member, members)}
                 busy={busy !== null}
-                onRole={(role, from) => {
-                  if (self) {
-                    ask({ kind: "own-role", member, role }, from);
-                  } else if (!reversible(viewer, member, role, members)) {
-                    ask({ kind: "grant", member, role }, from);
-                  } else {
-                    opener.current = from;
-                    run(member.userId, () =>
-                      props.onChangeRole(member.userId, role),
-                    );
-                  }
-                }}
+                onRole={(role, from) => change(member, self, role, from)}
                 onRemove={(from) =>
                   ask({ kind: self ? "leave" : "remove", member }, from)
                 }
               />
             );
           })}
-        </TableBody>
-      </Table>
+        </ItemGroup>
+      ) : (
+        <Table
+          ref={table as Ref<HTMLTableElement>}
+          tabIndex={-1}
+          aria-busy={busy !== null}
+        >
+          <TableHeader>
+            <TableRow>
+              <TableHead scope="col">{t("app.members.name")}</TableHead>
+              <TableHead scope="col">{t("app.members.role")}</TableHead>
+              <TableHead scope="col">{t("app.members.joined")}</TableHead>
+              <TableHead scope="col">
+                <span className="sr-only">{t("app.members.actions")}</span>
+              </TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {members.map((member) => {
+              const self = member.userId === viewer.userId;
+              return (
+                <MemberRow
+                  key={member.userId}
+                  member={member}
+                  self={self}
+                  give={rolesToGive(viewer, member, members)}
+                  removable={mayRemove(viewer, member, members)}
+                  busy={busy !== null}
+                  onRole={(role, from) => change(member, self, role, from)}
+                  onRemove={(from) =>
+                    ask({ kind: self ? "leave" : "remove", member }, from)
+                  }
+                />
+              );
+            })}
+          </TableBody>
+        </Table>
+      )}
       {members.length < 2 && invitable.length > 0 ? (
         <p className="text-sm text-muted-foreground">
           {t("app.members.alone")}
@@ -599,10 +776,9 @@ export function MemberList(props: {
         open={inviting.open}
         onOpenChange={(open, { reason }) => {
           if (open || sending) return;
-          // A link shown once is not lost to a stray press or Escape: only
-          // Done, or the close button, closes it.
-          const stray = reason === "outside-press" || reason === "escape-key";
-          if (made?.link !== undefined && stray) return;
+          // A link shown once is not lost to a stray press, Escape, a swipe
+          // or the back gesture: only Done, or the close button, closes it.
+          if (made?.link !== undefined && reason !== "close-press") return;
           setInviting(({ turn }) => ({ open: false, turn }));
         }}
       >

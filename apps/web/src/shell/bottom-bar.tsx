@@ -1,0 +1,423 @@
+// The shell below 1024px (ui-direction-f-small-screens.md, section 2): a
+// floating bottom bar with the first three destinations and "More", which
+// opens a sheet with everything else the rail and the account menu hold.
+import {
+  LOCALES,
+  type Locale,
+  type Role,
+  type SessionUser,
+} from "@mediaapp/shared";
+import {
+  Button,
+  SegmentedControl,
+  SegmentedControlItem,
+  Sheet,
+  SheetClose,
+  SheetContent,
+  SheetDescription,
+  SheetFooter,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+  SlidingIndicator,
+  useLocale,
+} from "@mediaapp/ui";
+import { Link, useLocation } from "@tanstack/react-router";
+import {
+  BlocksIcon,
+  BugIcon,
+  ChevronRightIcon,
+  EllipsisIcon,
+  HouseIcon,
+  LogOutIcon,
+  MessageSquareIcon,
+  UsersIcon,
+} from "lucide-react";
+import { type ReactNode, useId, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { errorMessage } from "../explain.ts";
+import { useChooseLocale } from "../language.ts";
+import { isAdmin } from "../module-admin.ts";
+import type { NavigationItem } from "../navigation.ts";
+import type { Theme } from "../preferences.ts";
+import { Failure } from "../pages/entry.tsx";
+import type { ReportKind } from "./feedback.tsx";
+import { useThemeChoice } from "./theme-choice.ts";
+
+/** How many destinations the bar shows before "More". */
+const IN_BAR = 3;
+
+/** The colour schemes in the order the sheet offers them. */
+const APPEARANCES: readonly Theme[] = ["light", "dark", "system"];
+
+/** A destination of the bar or the sheet: where it leads and its icon. */
+interface Destination {
+  key: string;
+  to: string;
+  label: string;
+  icon: ReactNode;
+  exact?: boolean;
+}
+
+/** Whether the page at `pathname` is `path` or under it. */
+function within(pathname: string, path: string): boolean {
+  return pathname === path || pathname.startsWith(`${path}/`);
+}
+
+const barItem =
+  "relative flex min-block-13 min-inline-0 flex-col items-center justify-center gap-0.5 rounded-full px-1 type-label text-muted-foreground transition-[color,scale] duration-fast ease-out select-none active:scale-92 data-current:text-primary-foreground [&_svg]:block-5.5 [&_svg]:inline-5.5 [&_svg]:shrink-0";
+
+/** The icon of an entry, or its label's first letter when it has none. */
+function entryIcon(item: NavigationItem, label: string): ReactNode {
+  return item.icon ? (
+    <item.icon aria-hidden="true" />
+  ) : (
+    <span aria-hidden="true" className="text-base font-semibold">
+      {Array.from(label)[0]}
+    </span>
+  );
+}
+
+/** A row of a block in the sheet: a link or a button, 52px high. */
+const sheetRow =
+  "relative flex min-block-13 inline-full items-center gap-3 px-3.5 text-start text-sm transition-colors duration-fast ease-out select-none -outline-offset-2 before:absolute before:inset-x-3.5 before:inset-bs-0 before:block-px before:bg-border first:before:hidden active:bg-block aria-[current=page]:font-semibold [&_svg]:block-5 [&_svg]:inline-5 [&_svg]:shrink-0";
+
+/** Rows on the well colour, in one block. */
+function Block({ children }: { children: ReactNode }) {
+  return (
+    <div className="flex flex-col overflow-hidden rounded-group bg-well inset-shadow-rim">
+      {children}
+    </div>
+  );
+}
+
+/** A labelled choice of one, as a full-width segmented control. */
+function Choice<T extends string>(props: {
+  label: string;
+  value: T;
+  options: readonly T[];
+  name: (option: T) => string;
+  lang?: (option: T) => string;
+  onChange: (value: T) => void;
+}) {
+  const id = useId();
+  return (
+    <div className="flex flex-col gap-2">
+      <span id={id} className="ps-1 type-secondary text-muted-foreground">
+        {props.label}
+      </span>
+      <SegmentedControl
+        aria-labelledby={id}
+        value={props.value}
+        onValueChange={(value) => props.onChange(value as T)}
+        className="grid inline-full"
+      >
+        {props.options.map((option) => (
+          <SegmentedControlItem
+            key={option}
+            value={option}
+            {...(props.lang ? { lang: props.lang(option) } : {})}
+          >
+            {props.name(option)}
+          </SegmentedControlItem>
+        ))}
+      </SegmentedControl>
+    </div>
+  );
+}
+
+/**
+ * The "More" sheet: the account with "Sign out", the destinations the bar
+ * has no room for and the organization's pages, the language, the colour
+ * scheme, and the bug report and feedback entries. The two report entries
+ * are always there. A report replaces the sheet's content; it does not
+ * open a second sheet.
+ */
+function MoreSheet(props: {
+  rest: readonly Destination[];
+  current: boolean;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  role: Role;
+  user?: SessionUser;
+  onSignOut?: () => Promise<void>;
+}) {
+  const { t } = useTranslation();
+  const locale = useLocale();
+  const chooseLocale = useChooseLocale();
+  const [theme, chooseTheme] = useThemeChoice();
+  const { open, onOpenChange: setOpen } = props;
+  const [report, setReport] = useState<ReportKind | null>(null);
+  const [languageFailed, setLanguageFailed] = useState(false);
+  const [signOutFailure, setSignOutFailure] = useState<unknown>(null);
+  const { user, onSignOut } = props;
+  const label = t("app.nav.more");
+
+  return (
+    <Sheet
+      open={open}
+      onOpenChange={setOpen}
+      onOpenChangeComplete={(isOpen) => {
+        if (isOpen) return;
+        // It opens again on its first content, with nothing left over.
+        setReport(null);
+        setLanguageFailed(false);
+        setSignOutFailure(null);
+      }}
+    >
+      <SheetTrigger
+        className={barItem}
+        {...(props.current || open ? { "data-current": "" } : {})}
+      >
+        <EllipsisIcon aria-hidden="true" />
+        <span className="max-inline-full truncate">{label}</span>
+      </SheetTrigger>
+      <SheetContent showCloseButton={false}>
+        {report ? (
+          <>
+            <SheetHeader>
+              <SheetTitle>{t(`app.report.${report}`)}</SheetTitle>
+              <SheetDescription>
+                {t(`app.report.${report}.soon`)}
+              </SheetDescription>
+            </SheetHeader>
+            <SheetFooter>
+              <SheetClose render={<Button variant="secondary" />}>
+                {t("app.report.close")}
+              </SheetClose>
+            </SheetFooter>
+          </>
+        ) : (
+          <>
+            <SheetTitle className="sr-only">{label}</SheetTitle>
+            <div className="flex items-center gap-3">
+              <span
+                aria-hidden="true"
+                className="flex block-11 inline-11 shrink-0 items-center justify-center rounded-full bg-accent text-base font-semibold text-accent-foreground inset-shadow-rim"
+              >
+                {user ? Array.from(user.name)[0] : null}
+              </span>
+              <div className="flex min-inline-0 flex-1 flex-col">
+                {user ? (
+                  <bdi className="truncate font-semibold">{user.name}</bdi>
+                ) : null}
+                <span className="truncate type-secondary text-muted-foreground">
+                  {t(`app.role.${props.role}`)}
+                </span>
+              </div>
+              {onSignOut ? (
+                <Button
+                  variant="secondary"
+                  onClick={() => {
+                    setSignOutFailure(null);
+                    onSignOut().catch((error: unknown) =>
+                      setSignOutFailure(error),
+                    );
+                  }}
+                >
+                  <LogOutIcon aria-hidden="true" className="rtl:-scale-x-100" />
+                  {t("app.sign_out")}
+                </Button>
+              ) : null}
+            </div>
+            {signOutFailure === null ? null : (
+              <Failure>
+                <span className="block font-medium">
+                  {t("app.sign_out.failed")}
+                </span>
+                {errorMessage(t, signOutFailure)}
+              </Failure>
+            )}
+            {props.rest.length > 0 ? (
+              <nav aria-label={label}>
+                <Block>
+                  {props.rest.map((destination) => (
+                    <Link
+                      key={destination.key}
+                      // Module paths are not in the route types (see router.tsx).
+                      to={destination.to as never}
+                      activeOptions={{ exact: destination.exact ?? false }}
+                      className={sheetRow}
+                      onClick={() => setOpen(false)}
+                    >
+                      {destination.icon}
+                      <span className="min-inline-0 flex-1 truncate">
+                        {destination.label}
+                      </span>
+                      <ChevronRightIcon
+                        aria-hidden="true"
+                        className="text-muted-foreground rtl:rotate-180"
+                      />
+                    </Link>
+                  ))}
+                </Block>
+              </nav>
+            ) : null}
+            <Choice
+              label={t("app.language.label")}
+              value={locale}
+              options={LOCALES}
+              name={(option) => t(`app.language.${option}`)}
+              lang={(option) => option}
+              onChange={(next: Locale) => {
+                setLanguageFailed(false);
+                void chooseLocale(next).then((changed) =>
+                  setLanguageFailed(!changed),
+                );
+              }}
+            />
+            {languageFailed ? (
+              <Failure>{t("app.language.failed")}</Failure>
+            ) : null}
+            <Choice
+              label={t("app.theme.label")}
+              value={theme}
+              options={APPEARANCES}
+              name={(option) => t(`app.theme.${option}`)}
+              onChange={chooseTheme}
+            />
+            <Block>
+              <button
+                type="button"
+                className={sheetRow}
+                onClick={() => setReport("bug")}
+              >
+                <BugIcon aria-hidden="true" />
+                {t("app.report.bug")}
+              </button>
+              <button
+                type="button"
+                className={sheetRow}
+                onClick={() => setReport("feedback")}
+              >
+                <MessageSquareIcon aria-hidden="true" />
+                {t("app.report.feedback")}
+              </button>
+            </Block>
+            {/* For keyboards and screen readers; a finger drags or taps
+                outside. Seen only while it has the focus. */}
+            <SheetClose
+              render={
+                <Button
+                  variant="secondary"
+                  className="sr-only focus-visible:not-sr-only"
+                />
+              }
+            >
+              {t("app.report.close")}
+            </SheetClose>
+          </>
+        )}
+      </SheetContent>
+    </Sheet>
+  );
+}
+
+/**
+ * The bottom bar: a floating pill with the first three destinations, in the
+ * rail's order, and "More". The current one has the sliding indicator;
+ * "More" has it for the pages inside it and while its sheet is open.
+ */
+export function BottomBar(props: {
+  navigation: readonly NavigationItem[];
+  role: Role;
+  user?: SessionUser;
+  onSignOut?: () => Promise<void>;
+}) {
+  const { t } = useTranslation();
+  const pathname = useLocation({ select: (location) => location.pathname });
+  // While the sheet is open the indicator is on "More", and the current
+  // page's entry looks like the others.
+  const [open, setOpen] = useState(false);
+  const destinations: Destination[] = [
+    {
+      key: "home",
+      to: "/",
+      exact: true,
+      label: t("app.nav.home"),
+      icon: <HouseIcon aria-hidden="true" />,
+    },
+    ...props.navigation.map((item) => {
+      const label = t(item.key, { ns: item.moduleId });
+      return {
+        key: item.key,
+        to: item.path,
+        label,
+        icon: entryIcon(item, label),
+      };
+    }),
+  ];
+  const organization: Destination[] = isAdmin(props.role)
+    ? [
+        {
+          key: "members",
+          to: "/settings/members",
+          label: t("app.members.title"),
+          icon: <UsersIcon aria-hidden="true" />,
+        },
+        {
+          key: "modules",
+          to: "/settings/modules",
+          label: t("app.modules.title"),
+          icon: <BlocksIcon aria-hidden="true" />,
+        },
+      ]
+    : [];
+  const bar = destinations.slice(0, IN_BAR);
+  const rest = [...destinations.slice(IN_BAR), ...organization];
+  // One destination is current: the longest path the page is within, so a
+  // page under another destination's path marks only its own.
+  const current = [...destinations, ...organization]
+    .filter((destination) =>
+      destination.exact
+        ? pathname === destination.to
+        : within(pathname, destination.to),
+    )
+    .sort((a, b) => b.to.length - a.to.length)[0];
+  const inMore = current !== undefined && rest.includes(current);
+  return (
+    <>
+      {/* The page fades out behind the bar. */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-x-0 inset-be-0 z-30 block-37.5 bg-linear-to-b from-transparent to-background to-62%"
+      />
+      <div className="fixed inset-x-4 inset-be-[calc(1.125rem+env(safe-area-inset-bottom))] z-40">
+        <nav aria-label={t("app.nav.label")} className="mx-auto max-inline-180">
+          <div className="relative isolate grid auto-cols-fr grid-flow-col rounded-full bg-card p-1.5 shadow-lift inset-shadow-rim">
+            {bar.map((destination) => (
+              <Link
+                key={destination.key}
+                // Module paths are not in the route types (see router.tsx).
+                to={destination.to as never}
+                activeOptions={{ exact: destination.exact ?? false }}
+                className={barItem}
+                {...(!open && destination === current
+                  ? { "data-current": "" }
+                  : {})}
+              >
+                {destination.icon}
+                <span className="max-inline-full truncate">
+                  {destination.label}
+                </span>
+              </Link>
+            ))}
+            <MoreSheet
+              rest={rest}
+              current={inMore}
+              open={open}
+              onOpenChange={setOpen}
+              role={props.role}
+              {...(props.user ? { user: props.user } : {})}
+              {...(props.onSignOut ? { onSignOut: props.onSignOut } : {})}
+            />
+            <SlidingIndicator
+              selector="[data-current]"
+              className="rounded-full bg-primary"
+            />
+          </div>
+        </nav>
+      </div>
+    </>
+  );
+}

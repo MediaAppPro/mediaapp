@@ -79,6 +79,8 @@
   --accent: light-dark(#00697d, #46c2d4);
   --accent-foreground: light-dark(#ffffff, #06222a);
   --ring: var(--accent);
+  /* Behind a bottom sheet (ui-direction-f-small-screens.md). */
+  --scrim: light-dark(rgb(27 26 30 / 0.42), rgb(0 0 0 / 0.6));
   --destructive: light-dark(
     oklch(0.577 0.245 27.325),
     oklch(0.704 0.191 22.216)
@@ -123,6 +125,7 @@
   --color-tint: var(--tint);
   --color-block: var(--block);
   --color-dot-off: var(--dot-off);
+  --color-scrim: var(--scrim);
   --color-stage-script: var(--stage-script);
   --color-stage-shoot: var(--stage-shoot);
   --color-stage-edit: var(--stage-edit);
@@ -143,6 +146,7 @@
   --radius-md: 0.75rem; /* 12: icon chip */
   --radius-lg: 0.875rem; /* 14: timeline block, menu item */
   --radius-xl: 1rem; /* 16: row, logo tile */
+  --radius-group: 1.125rem; /* 18: grouped list block, small screens */
   --radius-2xl: 1.25rem; /* 20: card, menu, popover */
   --radius-3xl: 1.75rem; /* 28: sheet, dialog */
 
@@ -170,6 +174,8 @@
   --transition-duration-base: 200ms; /* colour, hover, lift */
   --transition-duration-glide: 280ms; /* sliding indicator */
   --transition-duration-enter: 500ms; /* page entrance */
+  --transition-duration-sheet: 420ms; /* bottom sheet opening */
+  --transition-duration-scrim: 250ms; /* the scrim behind it */
 
   /* The dot of the "now" marker. */
   --animate-ping-slow: ping-slow 1.6s cubic-bezier(0, 0, 0.2, 1) infinite;
@@ -194,6 +200,37 @@
   line-height: 1;
   font-weight: 500;
   letter-spacing: -0.02em;
+}
+
+/*
+ * Small screens (below 1024px, ui-direction-f-small-screens.md, section 4):
+ * body text and controls 15, page title 20, big number 30. A secondary line
+ * takes `type-secondary` (13) where it sits under a title.
+ */
+@utility type-secondary {
+  font-size: 0.8125rem;
+  line-height: 1.35;
+}
+
+/* 11: the label under an icon in the bottom bar. */
+@utility type-label {
+  font-size: 0.6875rem;
+  line-height: 1.2;
+  font-weight: 500;
+}
+
+@media (width < 64rem) {
+  :root {
+    --text-sm: 0.9375rem;
+    --text-sm--line-height: 1.35;
+  }
+  .type-title {
+    font-size: 1.25rem;
+  }
+  .type-figure {
+    font-size: 1.875rem;
+    line-height: 1.1;
+  }
 }
 
 @keyframes rise {

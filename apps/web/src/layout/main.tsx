@@ -1,0 +1,196 @@
+// A development-only page that shows each page of the app with made-up data
+// and no server: /layout.html?page=members&lng=ar&theme=dark. The layout
+// test (layout.test.ts) opens it at several widths; it is also the quickest
+// way to look at a page on a small screen by hand. It is not part of the
+// production build, which starts from index.html.
+import "../app.css";
+import {
+  type Bootstrap,
+  LOCALES,
+  type SessionUser,
+  accountRoutes,
+  moduleAdminRoutes,
+} from "@mediaapp/shared";
+import { createMemoryHistory } from "@tanstack/react-router";
+import { StrictMode } from "react";
+import { createRoot } from "react-dom/client";
+import { type Api, ApiError } from "../api.ts";
+import { App, Session } from "../app.tsx";
+import billing from "../fixtures/billing/index.ts";
+import notes from "../fixtures/notes/index.ts";
+import { createI18n, loadModuleMessages } from "../i18n.ts";
+import { directionOf } from "../locale.ts";
+import type { Member } from "../member-admin.ts";
+import type { ModuleState } from "../module-admin.ts";
+import { applyTheme } from "../preferences.ts";
+import { createAppRouter } from "../router.tsx";
+import type { SessionState } from "../session.ts";
+import { studio } from "./studio.tsx";
+import { LAYOUT_PAGES, type LayoutPage } from "./pages.ts";
+
+const params = new URLSearchParams(location.search);
+const page: LayoutPage =
+  LAYOUT_PAGES.find((name) => name === params.get("page")) ?? "home";
+const locale = LOCALES.find((name) => name === params.get("lng")) ?? "en";
+document.documentElement.lang = locale;
+document.documentElement.dir = directionOf(locale);
+const theme = params.get("theme");
+if (theme === "light" || theme === "dark") {
+  applyTheme(document.documentElement, theme);
+}
+
+const installed = [studio, notes, billing];
+
+const user: SessionUser = {
+  id: "0198f2c4-7b8e-7a51-9b3c-2f4d6e8a0c10",
+  name: "Sara Karimzadeh-Haddad",
+  email: "sara.karimzadeh-haddad@north-studio.example",
+};
+
+/** Long names and addresses, so that the narrowest screens are tried. */
+const members: Member[] = [
+  [
+    "Hassan Abdelrahman Al-Mansouri",
+    "hassan.al-mansouri@north-studio.example",
+    "admin",
+  ],
+  ["Zainab Mostafavi", "zainab@north-studio.example", "admin"],
+  ["Omar Saleh", "omar@north-studio.example", "member"],
+  ["نور الهدى حسيني", "noor@north-studio.example", "member"],
+  [user.name, user.email, "owner"],
+].map(([name = "", email = "", role], index) => ({
+  userId: index === 4 ? user.id : `0198f2c4-7b8e-7a51-9b3c-2f4d6e8a0c2${index}`,
+  name,
+  email,
+  role: role as Member["role"],
+  joinedAt: "2026-12-09T12:00:00.000Z",
+}));
+
+const moduleStates: ModuleState[] = [
+  { id: "studio", enabled: true, parked: { expire: 0, resume: 0, hold: 3 } },
+  { id: "notes", enabled: true, parked: { expire: 0, resume: 0, hold: 0 } },
+  { id: "billing", enabled: false, parked: { expire: 2, resume: 5, hold: 0 } },
+];
+
+/** The server, made up: it answers, never answers, or refuses. */
+function fakeApi(mode: "answer" | "wait" | "fail"): Api {
+  return (async (route: unknown) => {
+    if (mode === "wait") return new Promise(() => {});
+    if (mode === "fail") throw new ApiError(503, "error.service.unavailable");
+    if (route === accountRoutes.listMembers) return { members };
+    if (route === moduleAdminRoutes.listModules) {
+      return { modules: page === "modules-empty" ? [] : moduleStates };
+    }
+    throw new ApiError(404, "error.request.invalid");
+  }) as Api;
+}
+
+/** A page of the app itself, after sign-in. */
+interface Inside {
+  path: string;
+  bootstrap: Bootstrap;
+  api: "answer" | "wait" | "fail";
+}
+
+const owner = (modules: string[]): Bootstrap => ({
+  orgId: "0198f2c4-7b8e-7a51-9b3c-2f4d6e8a0c12",
+  role: "owner",
+  modules,
+  permissions: [],
+});
+
+const ALL = ["studio", "notes"];
+
+const inside: Partial<Record<LayoutPage, Inside>> = {
+  home: { path: "/", bootstrap: owner(ALL), api: "answer" },
+  "home-empty": { path: "/", bootstrap: owner([]), api: "answer" },
+  members: { path: "/settings/members", bootstrap: owner(ALL), api: "answer" },
+  modules: { path: "/settings/modules", bootstrap: owner(ALL), api: "answer" },
+  "modules-empty": {
+    path: "/settings/modules",
+    bootstrap: owner(ALL),
+    api: "answer",
+  },
+  loading: { path: "/settings/members", bootstrap: owner(ALL), api: "wait" },
+  failed: { path: "/settings/members", bootstrap: owner(ALL), api: "fail" },
+  "not-found": { path: "/nowhere", bootstrap: owner(ALL), api: "answer" },
+  module: { path: "/studio/today", bootstrap: owner(ALL), api: "answer" },
+};
+
+/** A page before the app: the steps of the session. */
+const before: Partial<Record<LayoutPage, SessionState | "failed">> = {
+  "sign-in": { status: "signed-out" },
+  setup: { status: "setup" },
+  invitation: {
+    status: "invitation",
+    link: { org: "north-studio", token: "made-up" },
+    invitation: {
+      email: "new.colleague.with.a.long.address@north-studio.example",
+      role: "member",
+      organizationName: "North Studio Productions",
+    },
+    user: null,
+  },
+  organizations: {
+    status: "organizations",
+    user,
+    organizations: [
+      {
+        orgId: "0198f2c4-7b8e-7a51-9b3c-2f4d6e8a0c12",
+        slug: "north-studio",
+        name: "North Studio Productions",
+        role: "owner",
+      },
+      {
+        orgId: "0198f2c4-7b8e-7a51-9b3c-2f4d6e8a0c13",
+        slug: "south",
+        name: "South",
+        role: "member",
+      },
+    ],
+  },
+  "load-failed": "failed",
+};
+
+const i18n = await createI18n(locale, installed);
+const root = document.getElementById("root");
+const app = inside[page];
+
+if (root && app) {
+  await loadModuleMessages(
+    i18n,
+    installed.map((module) => module.id),
+  );
+  const router = createAppRouter({
+    modules: installed,
+    bootstrap: app.bootstrap,
+    user,
+    signOut: async () => {},
+    api: fakeApi(app.api),
+    loadModuleNames: async () => {},
+    history: createMemoryHistory({ initialEntries: [app.path] }),
+  });
+  createRoot(root).render(
+    <StrictMode>
+      <App i18n={i18n} router={router} />
+    </StrictMode>,
+  );
+} else if (root) {
+  const state = before[page] ?? "failed";
+  createRoot(root).render(
+    <StrictMode>
+      <Session
+        i18n={i18n}
+        modules={installed}
+        api={fakeApi("answer")}
+        initial={{
+          state,
+          router: null,
+          ...(state === "failed"
+            ? { error: new ApiError(503, "error.service.unavailable") }
+            : {}),
+        }}
+      />
+    </StrictMode>,
+  );
+}

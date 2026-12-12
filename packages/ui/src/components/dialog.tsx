@@ -7,21 +7,75 @@ import { XIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { overlayMotion, overlaySurface } from "../lib/motion.ts";
+import { useSheetMode } from "../lib/screen.ts";
 import { UI_NAMESPACE } from "../messages.ts";
+import {
+  Sheet,
+  SheetClose,
+  SheetContent,
+  SheetDescription,
+  SheetFooter,
+  SheetHeader,
+  SheetOverlay,
+  SheetPortal,
+  SheetTitle,
+  SheetTrigger,
+} from "./sheet.tsx";
+
+/*
+ * Below 1024px a dialog opens as the bottom sheet. The root decides once
+ * for all its parts, which take the sheet's parts in their place. The
+ * sheet's props and events are the dialog's, with one more reason to close:
+ * `swipe`, a drag down.
+ */
+const AsSheet = React.createContext(false);
 
 function Dialog({ ...props }: DialogPrimitive.Root.Props) {
-  return <DialogPrimitive.Root data-slot="dialog" {...props} />;
+  const [small, onOpenChange] = useSheetMode(props);
+  return (
+    <AsSheet.Provider value={small}>
+      {small ? (
+        <Sheet
+          {...(props as React.ComponentProps<typeof Sheet>)}
+          onOpenChange={
+            onOpenChange as React.ComponentProps<typeof Sheet>["onOpenChange"]
+          }
+        />
+      ) : (
+        <DialogPrimitive.Root
+          data-slot="dialog"
+          {...props}
+          onOpenChange={onOpenChange}
+        />
+      )}
+    </AsSheet.Provider>
+  );
 }
 
 function DialogTrigger({ ...props }: DialogPrimitive.Trigger.Props) {
+  if (React.useContext(AsSheet)) {
+    return (
+      <SheetTrigger {...(props as React.ComponentProps<typeof SheetTrigger>)} />
+    );
+  }
   return <DialogPrimitive.Trigger data-slot="dialog-trigger" {...props} />;
 }
 
 function DialogPortal({ ...props }: DialogPrimitive.Portal.Props) {
+  if (React.useContext(AsSheet)) {
+    return (
+      <SheetPortal {...(props as React.ComponentProps<typeof SheetPortal>)} />
+    );
+  }
   return <DialogPrimitive.Portal data-slot="dialog-portal" {...props} />;
 }
 
 function DialogClose({ ...props }: DialogPrimitive.Close.Props) {
+  if (React.useContext(AsSheet)) {
+    return (
+      <SheetClose {...(props as React.ComponentProps<typeof SheetClose>)} />
+    );
+  }
   return <DialogPrimitive.Close data-slot="dialog-close" {...props} />;
 }
 
@@ -29,6 +83,14 @@ function DialogOverlay({
   className,
   ...props
 }: DialogPrimitive.Backdrop.Props) {
+  if (React.useContext(AsSheet)) {
+    return (
+      <SheetOverlay
+        className={className}
+        {...(props as React.ComponentProps<typeof SheetOverlay>)}
+      />
+    );
+  }
   return (
     <DialogPrimitive.Backdrop
       data-slot="dialog-overlay"
@@ -50,6 +112,17 @@ function DialogContent({
   showCloseButton?: boolean;
 }) {
   const { t } = useTranslation(UI_NAMESPACE);
+  if (React.useContext(AsSheet)) {
+    return (
+      <SheetContent
+        className={className as string}
+        showCloseButton={showCloseButton}
+        {...(props as React.ComponentProps<typeof SheetContent>)}
+      >
+        {children}
+      </SheetContent>
+    );
+  }
   return (
     <DialogPortal>
       <DialogOverlay />
@@ -85,6 +158,9 @@ function DialogContent({
 }
 
 function DialogHeader({ className, ...props }: React.ComponentProps<"div">) {
+  if (React.useContext(AsSheet)) {
+    return <SheetHeader className={className} {...props} />;
+  }
   return (
     <div
       data-slot="dialog-header"
@@ -103,6 +179,18 @@ function DialogFooter({
   showCloseButton?: boolean;
 }) {
   const { t } = useTranslation(UI_NAMESPACE);
+  if (React.useContext(AsSheet)) {
+    return (
+      <SheetFooter className={className} {...props}>
+        {children}
+        {showCloseButton && (
+          <SheetClose render={<Button variant="secondary" />}>
+            {t("ui.dialog.close")}
+          </SheetClose>
+        )}
+      </SheetFooter>
+    );
+  }
   return (
     <div
       data-slot="dialog-footer"
@@ -123,6 +211,9 @@ function DialogFooter({
 }
 
 function DialogTitle({ className, ...props }: DialogPrimitive.Title.Props) {
+  if (React.useContext(AsSheet)) {
+    return <SheetTitle className={className} {...props} />;
+  }
   return (
     <DialogPrimitive.Title
       data-slot="dialog-title"
@@ -136,6 +227,9 @@ function DialogDescription({
   className,
   ...props
 }: DialogPrimitive.Description.Props) {
+  if (React.useContext(AsSheet)) {
+    return <SheetDescription className={className} {...props} />;
+  }
   return (
     <DialogPrimitive.Description
       data-slot="dialog-description"

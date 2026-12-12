@@ -76,6 +76,10 @@ bunx --bun shadcn@latest add <name> -c packages/ui   # add a shadcn/ui component
 
 The API also applies core migrations when it starts.
 
+`apps/web/layout.html` shows each page with made-up data
+(`?page=members&lng=ar&theme=dark`). The layout test opens it in the Chrome
+installed on the machine, at 320, 390, 768 and 1280 wide.
+
 After adding a component, make it fit the repository: import its neighbours
 by relative path, run `bunx eslint --fix packages/ui` and `bun run format`,
 move every string it shows into `packages/ui/src/messages` in both languages,

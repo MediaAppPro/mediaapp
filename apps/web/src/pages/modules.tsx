@@ -35,7 +35,7 @@ import {
 } from "../module-admin.ts";
 import { SessionRefresh } from "../refresh.ts";
 import { Failure } from "./entry.tsx";
-import { SettingsNav } from "./settings-nav.tsx";
+import { SettingsHeader } from "./settings-nav.tsx";
 import { Failed, Loading } from "./states.tsx";
 
 const route = getRouteApi("/settings/modules");
@@ -43,13 +43,14 @@ const route = getRouteApi("/settings/modules");
 function Header() {
   const { t } = useTranslation();
   return (
-    <>
-      <SettingsNav />
-      <PageHeader
-        title={t("app.modules.title")}
-        description={t("app.modules.description")}
-      />
-    </>
+    <SettingsHeader
+      header={() => (
+        <PageHeader
+          title={t("app.modules.title")}
+          description={t("app.modules.description")}
+        />
+      )}
+    />
   );
 }
 

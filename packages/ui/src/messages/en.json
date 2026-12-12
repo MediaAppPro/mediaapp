@@ -1,5 +1,6 @@
 {
   "ui.dialog.close": "Close",
   "ui.password.show": "Show password",
-  "ui.password.hide": "Hide password"
+  "ui.password.hide": "Hide password",
+  "ui.menu.back": "Back"
 }
