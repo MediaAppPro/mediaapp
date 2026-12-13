@@ -29,7 +29,7 @@ import {
   MailIcon,
   SettingsIcon,
 } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { Api } from "../api.ts";
 import { errorMessage } from "../explain.ts";
@@ -41,6 +41,7 @@ import {
   dayName,
   groupByDay,
   loadNotifications,
+  withNextPage,
 } from "./data.ts";
 import { useUnreadCount } from "./count.ts";
 import type { NotificationKinds } from "./kinds.ts";
@@ -193,7 +194,14 @@ export function Inbox(props: {
     read: new Map<string, string | null>(),
     muted: new Set<string>(),
   });
-  const [loading, setLoading] = useState(false);
+  // The first page whose next page is on its way: under another one, as
+  // after the filter changed, nothing is.
+  const [loadingFor, setLoadingFor] = useState<InboxData | null>(null);
+  const loading = loadingFor === data;
+  const shown = useRef(data);
+  useEffect(() => {
+    shown.current = data;
+  }, [data]);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<unknown>(null);
   const [said, setSaid] = useState<string | null>(null);
@@ -370,18 +378,23 @@ export function Inbox(props: {
             onClick={() => {
               const cursor = state.cursor;
               if (!cursor) return;
-              setLoading(true);
+              // The list this page belongs to: once the filter changes, its
+              // answer, or its failure, is about another list.
+              const from = data;
+              setLoadingFor(from);
               setFailure(null);
               loadNotifications(api, props.kinds, props.filter, cursor)
                 .then((page) =>
-                  setState((current) => ({
-                    ...current,
-                    more: [...current.more, ...page.notifications],
-                    cursor: page.nextCursor,
-                  })),
+                  setState((current) => withNextPage(current, from, page)),
                 )
-                .catch((error: unknown) => setFailure(error))
-                .finally(() => setLoading(false));
+                .catch((error: unknown) => {
+                  if (from === shown.current) setFailure(error);
+                })
+                .finally(() =>
+                  setLoadingFor((current) =>
+                    current === from ? null : current,
+                  ),
+                );
             }}
           >
             {t(loading ? "app.loading" : "app.inbox.load_more")}

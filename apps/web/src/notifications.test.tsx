@@ -30,6 +30,8 @@ import {
   groupByDay,
   groupByObject,
   openNotifications,
+  withNextPage,
+  withReadAll,
 } from "./notifications/data.ts";
 import {
   notificationKindsFor,
@@ -511,6 +513,51 @@ describe("grouping", () => {
       [id(1), id(2)],
       [id(3)],
     ]);
+  });
+});
+
+describe("answers that come late", () => {
+  const data = (...notifications: Notification[]) => ({
+    notifications,
+    nextCursor: null,
+    people: new Map<string, string>(),
+  });
+  const at = "2026-12-12T10:00:00.000Z";
+
+  it("shows the panel read after Mark all only for loads asked before it", () => {
+    const answer = data(
+      notificationOf(1),
+      notificationOf(2, { createdAt: "2026-12-12T11:00:00.000Z" }),
+    );
+    // No Mark all: the answer as it came.
+    expect(withReadAll(answer, 3, null)).toBe(answer);
+    // Asked before Mark all went through: what came before it is read.
+    expect(
+      withReadAll(answer, 3, { at, through: 3 }).notifications.map(
+        (n) => n.readAt,
+      ),
+    ).toEqual([at, null]);
+    // Asked after: the server's answer is trusted, unread again included.
+    expect(withReadAll(answer, 4, { at, through: 3 })).toBe(answer);
+  });
+
+  it("drops a next page asked for under another first page", () => {
+    const first = data(notificationOf(1));
+    const state = {
+      of: first,
+      more: [notificationOf(2)],
+      cursor: "c1",
+      muted: new Set<string>(),
+    };
+    const page = { notifications: [notificationOf(3)], nextCursor: "c2" };
+    expect(withNextPage(state, first, page)).toEqual({
+      ...state,
+      more: [notificationOf(2), notificationOf(3)],
+      cursor: "c2",
+    });
+    // The filter changed while it was on its way: the new list stays.
+    const unread = { ...state, of: data(notificationOf(4)), more: [] };
+    expect(withNextPage(unread, first, page)).toBe(unread);
   });
 });
 

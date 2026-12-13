@@ -71,6 +71,58 @@ export async function loadInbox(
   };
 }
 
+/**
+ * "Mark all as read" went through `at`, when the latest load asked for was
+ * number `through`.
+ */
+export interface ReadAll {
+  at: string;
+  through: number;
+}
+
+/**
+ * The panel's answer to load number `asked`. One asked for before "Mark all
+ * as read" went through may predate it on the server: what came before it
+ * is shown read. One asked for after is the server's word, a notification
+ * marked unread again included.
+ */
+export function withReadAll(
+  data: InboxData,
+  asked: number,
+  readAll: ReadAll | null,
+): InboxData {
+  if (readAll === null || asked > readAll.through) return data;
+  const { at } = readAll;
+  return {
+    ...data,
+    notifications: data.notifications.map((notification) =>
+      notification.readAt === null && notification.createdAt <= at
+        ? { ...notification, readAt: at }
+        : notification,
+    ),
+  };
+}
+
+/**
+ * The inbox page's next page, added to its list. A page asked for under
+ * another first page (`from`), as before the filter changed, is dropped:
+ * its notifications and cursor belong to that list.
+ */
+export function withNextPage<
+  S extends { of: unknown; more: Notification[]; cursor: string | null },
+>(
+  current: S,
+  from: unknown,
+  page: Pick<InboxData, "notifications" | "nextCursor">,
+): S {
+  if (current.of !== from) return current;
+  return {
+    ...current,
+    more: [...current.more, ...page.notifications],
+    cursor: page.nextCursor,
+  };
+}
+
 /** Notifications about one object: the newest first. */
 export interface NotificationGroup {
   key: string;

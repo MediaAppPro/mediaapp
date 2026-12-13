@@ -25,8 +25,10 @@ import { Failure } from "../pages/entry.tsx";
 import {
   type InboxData,
   PANEL_LIMIT,
+  type ReadAll,
   groupByObject,
   loadInbox,
+  withReadAll,
 } from "./data.ts";
 import {
   CountBadge,
@@ -103,9 +105,9 @@ export function InboxButton(props: { count: number | null }) {
   const [failure, setFailure] = useState<unknown>(null);
   const name = useInboxName(props.count);
   const asking = useRef(0);
-  // When "Mark all as read" went through: an answer asked for before then
-  // still shows those notifications read.
-  const readAllAt = useRef<string | null>(null);
+  // When "Mark all as read" went through, and the loads asked for by then:
+  // their answers still show those notifications read. Later ones do not.
+  const readAll = useRef<ReadAll | null>(null);
 
   const load = () => {
     if (!api) {
@@ -123,20 +125,9 @@ export function InboxButton(props: { count: number | null }) {
     loadInbox(api, notificationKinds, role, "all", PANEL_LIMIT).then(
       (data) => {
         if (asked !== asking.current) return;
-        const at = readAllAt.current;
         setShown({
           status: "ready",
-          data:
-            at === null
-              ? data
-              : {
-                  ...data,
-                  notifications: data.notifications.map((notification) =>
-                    notification.readAt === null && notification.createdAt <= at
-                      ? { ...notification, readAt: at }
-                      : notification,
-                  ),
-                },
+          data: withReadAll(data, asked, readAll.current),
         });
       },
       (error: unknown) => {
@@ -228,7 +219,10 @@ export function InboxButton(props: { count: number | null }) {
               setFailure(null);
               api(notificationRoutes.markAllRead)
                 .then(() => {
-                  readAllAt.current = new Date().toISOString();
+                  readAll.current = {
+                    at: new Date().toISOString(),
+                    through: asking.current,
+                  };
                   markRead("all");
                   void unread?.refresh();
                 })
