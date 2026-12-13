@@ -1,0 +1,875 @@
+// The item page (#91, section 5): the title edited in place, its type,
+// programme, season and episode, what it was made from and what was made
+// from it, the panels of enabled modules, and its history.
+import {
+  EPISODE_MAX,
+  ITEM_TITLE_MAX,
+  type Item,
+  type ItemHistoryEntry,
+  type ItemPatch,
+  type Role,
+  SEASON_MAX,
+  TRASH_DAYS,
+  itemRoutes,
+} from "@mediaapp/shared";
+import {
+  Badge,
+  Button,
+  Card,
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  Input,
+  Item as Row,
+  ItemContent,
+  ItemDescription,
+  ItemGroup,
+  ItemTitle,
+  PageHeader,
+  useLocale,
+} from "@mediaapp/ui";
+import {
+  type ErrorComponentProps,
+  Link,
+  getRouteApi,
+  useRouter,
+} from "@tanstack/react-router";
+import {
+  CopyPlusIcon,
+  PencilIcon,
+  RotateCcwIcon,
+  Trash2Icon,
+} from "lucide-react";
+import type { TFunction } from "i18next";
+import { type ReactNode, useId, useState } from "react";
+import { useTranslation } from "react-i18next";
+import type { Api } from "../api.ts";
+import { Failed, Loading } from "../pages/states.tsx";
+import { Choice, NONE } from "./choice.tsx";
+import {
+  type ItemAbilities,
+  type ItemPageData,
+  entryName,
+  itemAbilities,
+  mayTrash,
+  offered,
+} from "./data.ts";
+import { ItemFailure, type Refusal, explainRefusal } from "./failure.tsx";
+import {
+  formatMoment,
+  kindName,
+  numbering,
+  programmeOf,
+  autoDirection,
+} from "./labels.ts";
+import { WrittenTitle } from "./nav.tsx";
+import { type ItemPanelSlot, ItemPanels } from "./panels.tsx";
+
+const route = getRouteApi("/items/$itemId");
+
+/** A part of the page under a heading of its own. */
+function Section(props: {
+  title: string;
+  children: ReactNode;
+  actions?: ReactNode;
+}) {
+  return (
+    <section className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-base font-semibold">{props.title}</h2>
+        {props.actions}
+      </div>
+      {props.children}
+    </section>
+  );
+}
+
+/** The title, and in its place the field that changes it. */
+function TitleHeader(props: {
+  item: Item;
+  editable: boolean;
+  description: ReactNode;
+  actions: ReactNode;
+  onRename: (title: string) => Promise<void>;
+}) {
+  const { t } = useTranslation();
+  const [editing, setEditing] = useState(false);
+  const [title, setTitle] = useState(props.item.title);
+  const [busy, setBusy] = useState(false);
+  if (editing) {
+    return (
+      <form
+        className="flex flex-wrap items-center gap-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const next = title.trim();
+          if (next === "" || next === props.item.title) {
+            setEditing(false);
+            return;
+          }
+          setBusy(true);
+          props
+            .onRename(next)
+            .then(() => setEditing(false))
+            .catch(() => {})
+            .finally(() => setBusy(false));
+        }}
+      >
+        <Input
+          autoFocus
+          aria-label={t("app.items.title.label")}
+          value={title}
+          {...autoDirection(title)}
+          maxLength={ITEM_TITLE_MAX}
+          onChange={(event) => setTitle(event.currentTarget.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") {
+              setTitle(props.item.title);
+              setEditing(false);
+            }
+          }}
+          className="min-inline-0 flex-1 basis-60 text-base font-semibold"
+        />
+        <Button
+          type="submit"
+          disabled={busy || title.trim() === ""}
+          aria-busy={busy}
+        >
+          {t("app.items.save")}
+        </Button>
+        <Button
+          type="button"
+          variant="secondary"
+          disabled={busy}
+          onClick={() => {
+            setTitle(props.item.title);
+            setEditing(false);
+          }}
+        >
+          {t("app.items.cancel")}
+        </Button>
+      </form>
+    );
+  }
+  return (
+    <PageHeader
+      title={<WrittenTitle text={props.item.title} />}
+      description={props.description}
+    >
+      {props.editable ? (
+        <Button
+          variant="secondary"
+          onClick={() => {
+            setTitle(props.item.title);
+            setEditing(true);
+          }}
+        >
+          <PencilIcon aria-hidden="true" />
+          {t("app.items.rename")}
+        </Button>
+      ) : null}
+      {props.actions}
+    </PageHeader>
+  );
+}
+
+/** A whole number field, empty for none. */
+function NumberField(props: {
+  label: string;
+  value: string;
+  max: number;
+  disabled: boolean;
+  onChange: (value: string) => void;
+}) {
+  const id = useId();
+  return (
+    <div className="flex flex-col gap-1.5">
+      <label htmlFor={id} className="ps-4 text-sm font-medium">
+        {props.label}
+      </label>
+      <Input
+        id={id}
+        inputMode="numeric"
+        value={props.value}
+        disabled={props.disabled}
+        maxLength={String(props.max).length}
+        onChange={(event) => props.onChange(event.currentTarget.value.trim())}
+        className="inline-32"
+      />
+    </div>
+  );
+}
+
+const asNumber = (value: string): number | null =>
+  value === "" ? null : Number(value);
+
+const validNumber = (value: string, max: number) =>
+  value === "" || (/^\d+$/.test(value) && Number(value) <= max);
+
+/** Type, programme, season and episode. */
+function Details(props: {
+  item: Item;
+  data: ItemPageData;
+  editable: boolean;
+  onChange: (patch: ItemPatch) => Promise<void>;
+}) {
+  const { t } = useTranslation();
+  const { item, data } = props;
+  const [season, setSeason] = useState(item.season?.toString() ?? "");
+  const [episode, setEpisode] = useState(item.episode?.toString() ?? "");
+  const [busy, setBusy] = useState(false);
+  const run = (patch: ItemPatch) => {
+    setBusy(true);
+    props
+      .onChange(patch)
+      .catch(() => {})
+      .finally(() => setBusy(false));
+  };
+  // Season and episode belong to an item in a programme that was not made
+  // from another item.
+  const numbered = item.programmeId !== null && item.madeFromId === null;
+  const changed =
+    season !== (item.season?.toString() ?? "") ||
+    episode !== (item.episode?.toString() ?? "");
+  const valid =
+    validNumber(season, SEASON_MAX) && validNumber(episode, EPISODE_MAX);
+  const disabled = !props.editable || busy;
+  return (
+    <Card>
+      <div className="flex flex-wrap items-center gap-2">
+        <Choice
+          label={t("app.items.type")}
+          none={t("app.items.none")}
+          value={item.typeId ?? NONE}
+          disabled={disabled}
+          options={offered(data.types, item.typeId).map((entry) => ({
+            value: entry.id,
+            label: entryName(t, "type", entry),
+          }))}
+          onChange={(value) => run({ typeId: value === NONE ? null : value })}
+        />
+        <Choice
+          label={t("app.items.programme")}
+          none={t("app.items.none")}
+          value={item.programmeId ?? NONE}
+          disabled={disabled}
+          options={offered(data.programmes, item.programmeId).map(
+            (programme) => ({ value: programme.id, label: programme.name }),
+          )}
+          onChange={(value) =>
+            run({ programmeId: value === NONE ? null : value })
+          }
+        />
+      </div>
+      {numbered ? (
+        <form
+          className="flex flex-wrap items-end gap-3"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!changed || !valid) return;
+            run({ season: asNumber(season), episode: asNumber(episode) });
+          }}
+        >
+          <NumberField
+            label={t("app.items.season")}
+            value={season}
+            max={SEASON_MAX}
+            disabled={disabled}
+            onChange={setSeason}
+          />
+          <NumberField
+            label={t("app.items.episode")}
+            value={episode}
+            max={EPISODE_MAX}
+            disabled={disabled}
+            onChange={setEpisode}
+          />
+          {props.editable ? (
+            <Button
+              type="submit"
+              variant="secondary"
+              disabled={busy || !changed || !valid}
+            >
+              {t("app.items.save")}
+            </Button>
+          ) : null}
+        </form>
+      ) : item.programmeId !== null ? (
+        <p className="text-sm text-muted-foreground">
+          {t("app.items.numbering.derived")}
+        </p>
+      ) : null}
+    </Card>
+  );
+}
+
+/** A link to an item by its title, with "in the trash" where it is. */
+function ItemRow(props: { item: Item; meta?: string; children?: ReactNode }) {
+  const { t } = useTranslation();
+  const { item } = props;
+  return (
+    <>
+      <Row render={<Link to="/items/$itemId" params={{ itemId: item.id }} />}>
+        <ItemContent>
+          <ItemTitle className="flex">
+            <bdi className="min-inline-0 truncate">{item.title}</bdi>
+          </ItemTitle>
+          {props.meta ? <ItemDescription>{props.meta}</ItemDescription> : null}
+        </ItemContent>
+        {item.trashedAt ? <Badge>{t("app.items.in_trash")}</Badge> : null}
+      </Row>
+      {props.children}
+    </>
+  );
+}
+
+/** What was made from an item, by kind, each with what was made from it. */
+function Derived(props: {
+  parentId: string;
+  data: ItemPageData;
+  nested?: boolean;
+}) {
+  const { t } = useTranslation();
+  const { data } = props;
+  const children = data.lineage.derived.filter(
+    (item) => item.madeFromId === props.parentId,
+  );
+  if (children.length === 0) return null;
+  const byKind = new Map<string, typeof children>();
+  for (const child of children) {
+    const kind = child.madeFromKindId ?? "";
+    byKind.set(kind, [...(byKind.get(kind) ?? []), child]);
+  }
+  // In the order of the organization's kinds.
+  const order = data.kinds.map((kind) => kind.id);
+  const groups = [...byKind].sort(
+    ([a], [b]) => order.indexOf(a) - order.indexOf(b),
+  );
+  if (props.nested) {
+    return (
+      <div className="flex flex-col border-s ps-3 ms-4">
+        {children.map((child) => (
+          <ItemRow
+            key={child.id}
+            item={child}
+            meta={kindName(t, data.kinds, child.madeFromKindId)}
+          >
+            <Derived parentId={child.id} data={data} nested />
+          </ItemRow>
+        ))}
+      </div>
+    );
+  }
+  return (
+    <div className="flex flex-col gap-4">
+      {groups.map(([kind, items]) => (
+        <div key={kind} className="flex flex-col gap-1">
+          <h3 className="ps-1 text-sm font-medium text-muted-foreground">
+            {kindName(t, data.kinds, kind)}
+          </h3>
+          <ItemGroup>
+            {items.map((child) => (
+              <ItemRow key={child.id} item={child}>
+                <Derived parentId={child.id} data={data} nested />
+              </ItemRow>
+            ))}
+          </ItemGroup>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** "Make a new item from this": a title and how it is made from this one. */
+function MakeFrom(props: {
+  item: Item;
+  data: ItemPageData;
+  onMake: (title: string, kindId: string) => Promise<void>;
+}) {
+  const { t } = useTranslation();
+  const kinds = offered(props.data.kinds);
+  const [open, setOpen] = useState(false);
+  const [title, setTitle] = useState("");
+  const [kind, setKind] = useState(kinds[0]?.id ?? NONE);
+  const [busy, setBusy] = useState(false);
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (busy) return;
+        setOpen(next);
+        if (next) {
+          setTitle("");
+          setKind(kinds[0]?.id ?? NONE);
+        }
+      }}
+    >
+      <Button variant="secondary" onClick={() => setOpen(true)}>
+        <CopyPlusIcon aria-hidden="true" />
+        {t("app.items.make_from")}
+      </Button>
+      <DialogContent>
+        <form
+          className="flex flex-col gap-6"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (title.trim() === "" || kind === NONE) return;
+            setBusy(true);
+            props
+              .onMake(title.trim(), kind)
+              .then(() => setOpen(false))
+              .catch(() => {})
+              .finally(() => setBusy(false));
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle>{t("app.items.make_from")}</DialogTitle>
+            <DialogDescription>
+              {t("app.items.make_from.description", {
+                title: props.item.title,
+              })}
+            </DialogDescription>
+          </DialogHeader>
+          <Input
+            autoFocus
+            aria-label={t("app.items.title.label")}
+            placeholder={t("app.items.title.label")}
+            value={title}
+            {...autoDirection(title)}
+            maxLength={ITEM_TITLE_MAX}
+            onChange={(event) => setTitle(event.currentTarget.value)}
+          />
+          <div>
+            <Choice
+              label={t("app.items.kind")}
+              none={t("app.items.kind.choose")}
+              value={kind}
+              options={kinds.map((entry) => ({
+                value: entry.id,
+                label: entryName(t, "kind", entry),
+              }))}
+              onChange={setKind}
+            />
+          </div>
+          <DialogFooter>
+            <DialogClose
+              disabled={busy}
+              render={<Button type="button" variant="secondary" />}
+            >
+              {t("app.items.cancel")}
+            </DialogClose>
+            <Button
+              type="submit"
+              disabled={busy || title.trim() === "" || kind === NONE}
+              aria-busy={busy}
+            >
+              {t("app.items.create")}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** A change's value in words. */
+function valueText(
+  t: TFunction,
+  data: ItemPageData,
+  field: string,
+  value: string | number | null,
+): string {
+  if (value === null) return t("app.items.none");
+  if (field === "typeId") {
+    return entryName(
+      t,
+      "type",
+      data.types.find((e) => e.id === value),
+    );
+  }
+  if (field === "madeFromKindId") {
+    return entryName(
+      t,
+      "kind",
+      data.kinds.find((e) => e.id === value),
+    );
+  }
+  if (field === "programmeId") {
+    return (
+      programmeOf(data.programmes, String(value))?.name ??
+      t("app.items.deleted")
+    );
+  }
+  if (field === "madeFromId") {
+    const known = [
+      ...data.lineage.sources.map((source) => source.item),
+      ...data.lineage.derived,
+    ].find((item) => item?.id === value);
+    return known?.title ?? t("app.items.another");
+  }
+  return String(value);
+}
+
+const FIELDS = [
+  "title",
+  "typeId",
+  "programmeId",
+  "season",
+  "episode",
+  "madeFromId",
+  "madeFromKindId",
+] as const;
+
+/** Who changed what, and when, latest first. */
+function History(props: {
+  entries: readonly ItemHistoryEntry[];
+  data: ItemPageData;
+  viewerId?: string;
+}) {
+  const { t } = useTranslation();
+  const locale = useLocale();
+  if (props.entries.length === 0) {
+    return (
+      <p className="text-sm text-muted-foreground">
+        {t("app.items.history.none")}
+      </p>
+    );
+  }
+  const who = (actorId: string | null) => {
+    if (actorId === null) return t("app.items.history.nobody");
+    if (actorId === props.viewerId) return t("app.items.history.you");
+    return props.data.people.get(actorId) ?? t("app.items.history.member");
+  };
+  return (
+    <ol className="flex flex-col">
+      {props.entries.map((entry) => {
+        const { changes } = entry;
+        const created = changes["title"]?.old === null;
+        const trashed = changes["trashedAt"];
+        const lines = created
+          ? [t("app.items.history.created")]
+          : [
+              ...(trashed
+                ? [
+                    t(
+                      trashed.new === null
+                        ? "app.items.history.restored"
+                        : "app.items.history.trashed",
+                    ),
+                  ]
+                : []),
+              ...FIELDS.flatMap((field) => {
+                const change = changes[field];
+                if (!change) return [];
+                return [
+                  t("app.items.history.change", {
+                    field: t(`app.items.field.${field}`),
+                    old: valueText(t, props.data, field, change.old),
+                    new: valueText(t, props.data, field, change.new),
+                  }),
+                ];
+              }),
+            ];
+        return (
+          <li
+            key={entry.id}
+            className="flex flex-col gap-0.5 border-be py-3 last:border-be-0"
+          >
+            <span className="text-sm">
+              <bdi className="font-medium">{who(entry.actorId)}</bdi>
+              <span className="text-muted-foreground">
+                {t("app.items.list.separator")}
+                {formatMoment(locale, entry.at)}
+              </span>
+            </span>
+            {lines.map((line, index) => (
+              <bdi key={index} className="block text-sm text-muted-foreground">
+                {line}
+              </bdi>
+            ))}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+/** Asked before an item is removed for good. */
+function RemoveDialog(props: {
+  open: boolean;
+  title: string;
+  onOpenChange: (open: boolean) => void;
+  onConfirm: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <Dialog open={props.open} onOpenChange={props.onOpenChange}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>
+            {t("app.items.remove.title", { title: props.title })}
+          </DialogTitle>
+          <DialogDescription>
+            {t("app.items.remove.description")}
+          </DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <DialogClose render={<Button variant="secondary" />}>
+            {t("app.items.cancel")}
+          </DialogClose>
+          <Button variant="destructive" onClick={props.onConfirm}>
+            {t("app.items.remove")}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export { RemoveDialog };
+
+/**
+ * The page's content. Each handler rejects with what the server answered;
+ * the page shows the refusal.
+ */
+export function ItemView(props: {
+  data: ItemPageData;
+  abilities: ItemAbilities;
+  viewer: { userId?: string; role: Role };
+  panels: readonly ItemPanelSlot[];
+  api?: Api;
+  onUpdate: (patch: ItemPatch) => Promise<void>;
+  onMake: (title: string, kindId: string) => Promise<void>;
+  onTrash: () => Promise<void>;
+  onRestore: () => Promise<void>;
+  onRemove: () => Promise<void>;
+}) {
+  const { t } = useTranslation();
+  const locale = useLocale();
+  const { data, abilities } = props;
+  const { item } = data.lineage;
+  const [failure, setFailure] = useState<Refusal | null>(null);
+  const [removing, setRemoving] = useState(false);
+  const trashed = item.trashedAt !== null;
+  const editable = abilities.update && !trashed;
+  const trashable = mayTrash(abilities, props.viewer, item);
+  const attempt = (step: () => Promise<void>) => async () => {
+    setFailure(null);
+    try {
+      await step();
+    } catch (error) {
+      setFailure(
+        props.api
+          ? await explainRefusal(props.api, error)
+          : { error, items: new Map() },
+      );
+      throw error;
+    }
+  };
+  const programme = programmeOf(data.programmes, item.programmeId);
+  const description = [programme?.name, programme ? numbering(t, item) : ""]
+    .filter(Boolean)
+    .join(t("app.items.list.separator"));
+  const [source] = data.lineage.sources;
+  const actions = trashed ? null : (
+    <>
+      {abilities.create ? (
+        <MakeFrom
+          item={item}
+          data={data}
+          onMake={(title, kind) => attempt(() => props.onMake(title, kind))()}
+        />
+      ) : null}
+      {trashable ? (
+        <Button
+          variant="secondary"
+          onClick={() => void attempt(props.onTrash)().catch(() => {})}
+        >
+          <Trash2Icon aria-hidden="true" />
+          {t("app.items.trash.move")}
+        </Button>
+      ) : null}
+    </>
+  );
+
+  return (
+    <>
+      <div>
+        <Link
+          to="/items"
+          className="text-sm text-muted-foreground hover:text-foreground"
+        >
+          {t("app.items.back")}
+        </Link>
+      </div>
+      <TitleHeader
+        key={item.title}
+        item={item}
+        editable={editable}
+        description={description}
+        actions={actions}
+        onRename={(title) => attempt(() => props.onUpdate({ title }))()}
+      />
+      {trashed ? (
+        <Card>
+          <p className="text-sm">
+            {t("app.items.trashed", {
+              date: formatMoment(locale, item.trashedAt ?? item.updatedAt),
+              count: TRASH_DAYS,
+            })}
+          </p>
+          {trashable || abilities.delete ? (
+            <div className="flex flex-wrap gap-2">
+              {trashable ? (
+                <Button
+                  variant="secondary"
+                  onClick={() =>
+                    void attempt(props.onRestore)().catch(() => {})
+                  }
+                >
+                  <RotateCcwIcon aria-hidden="true" />
+                  {t("app.items.restore")}
+                </Button>
+              ) : null}
+              {abilities.delete ? (
+                <Button variant="destructive" onClick={() => setRemoving(true)}>
+                  {t("app.items.remove")}
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
+        </Card>
+      ) : null}
+      <ItemFailure refusal={failure} />
+      <Details
+        key={`${item.version}`}
+        item={item}
+        data={data}
+        editable={editable}
+        onChange={(patch) => attempt(() => props.onUpdate(patch))()}
+      />
+      <Section title={t("app.items.made_from")}>
+        {source ? (
+          source.item ? (
+            <ItemGroup>
+              <ItemRow
+                item={source.item}
+                meta={kindName(t, data.kinds, source.kindId)}
+              />
+            </ItemGroup>
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              {t("app.items.made_from.deleted", {
+                kind: kindName(t, data.kinds, source.kindId),
+              })}
+            </p>
+          )
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            {t("app.items.made_from.none")}
+          </p>
+        )}
+      </Section>
+      <Section
+        title={t("app.items.made_from_this")}
+        actions={
+          data.lineage.derived.length > 0 ? (
+            <Link
+              to="/items"
+              search={{ madeFrom: item.id }}
+              className="text-sm text-muted-foreground hover:text-foreground"
+            >
+              {t("app.items.made_from_this.list")}
+            </Link>
+          ) : null
+        }
+      >
+        {data.lineage.derived.length > 0 ? (
+          <Derived parentId={item.id} data={data} />
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            {t("app.items.made_from_this.none")}
+          </p>
+        )}
+      </Section>
+      <ItemPanels panels={props.panels} itemId={item.id} />
+      <Section title={t("app.items.history")}>
+        <History
+          entries={data.history}
+          data={data}
+          {...(props.viewer.userId ? { viewerId: props.viewer.userId } : {})}
+        />
+      </Section>
+      <RemoveDialog
+        open={removing}
+        title={item.title}
+        onOpenChange={setRemoving}
+        onConfirm={() => {
+          setRemoving(false);
+          void attempt(props.onRemove)().catch(() => {});
+        }}
+      />
+    </>
+  );
+}
+
+/** The page at `/items/$itemId`, with its changes sent to the server. */
+export function ItemPage() {
+  const data = route.useLoaderData();
+  const { api, permissions, role, user, itemPanels } = route.useRouteContext();
+  const router = useRouter();
+  if (!api) return null;
+  const itemId = data.lineage.item.id;
+  return (
+    <ItemView
+      data={data}
+      api={api}
+      abilities={itemAbilities(permissions)}
+      viewer={{ role, ...(user ? { userId: user.id } : {}) }}
+      panels={itemPanels}
+      onUpdate={async (patch) => {
+        await api(itemRoutes.updateItem, { params: { itemId }, body: patch });
+        await router.invalidate();
+      }}
+      onMake={async (title, madeFromKindId) => {
+        const made = await api(itemRoutes.createItem, {
+          body: { title, madeFromId: itemId, madeFromKindId },
+        });
+        await router.navigate({
+          to: "/items/$itemId",
+          params: { itemId: made.id },
+        });
+      }}
+      onTrash={async () => {
+        await api(itemRoutes.trashItem, { params: { itemId } });
+        await router.invalidate();
+      }}
+      onRestore={async () => {
+        await api(itemRoutes.restoreItem, { params: { itemId } });
+        await router.invalidate();
+      }}
+      onRemove={async () => {
+        await api(itemRoutes.deleteItem, { params: { itemId } });
+        await router.navigate({ to: "/items/trash", replace: true });
+      }}
+    />
+  );
+}
+
+export function ItemLoading() {
+  return <Loading />;
+}
+
+export function ItemFailed({ error }: ErrorComponentProps) {
+  const { t } = useTranslation();
+  return (
+    <>
+      <PageHeader title={t("app.items.item")} />
+      <Failed error={error} />
+    </>
+  );
+}

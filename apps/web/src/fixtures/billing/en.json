@@ -1,5 +1,7 @@
 {
   "billing.nav.list": "Invoices",
   "billing.nav.admin": "Billing settings",
-  "billing.page.title": "All invoices"
+  "billing.page.title": "All invoices",
+  "billing.panel": "Invoices for this item",
+  "billing.panel.body": "No invoices."
 }

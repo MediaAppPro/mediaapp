@@ -30,6 +30,26 @@ export interface NavigationEntry {
   icon?: NavigationIcon;
 }
 
+/** What a panel on the item page is given: the item it is about. */
+export interface ItemPanelProps {
+  itemId: string;
+}
+
+/**
+ * A panel a module adds to the item page (module contract, section 11). The
+ * app draws the page and places the panels. A panel loads its own data from
+ * its module's API, so a slow one does not hold up the page, and its code is
+ * downloaded only when an item page is opened while the module is enabled.
+ */
+export interface ItemPanel {
+  /** Message key of the panel's title, starting with the module id. */
+  key: string;
+  /** Shown only to users who have this permission. */
+  permission?: string;
+  /** Loads the panel, usually `() => import("./item-panel.tsx")`. */
+  load: () => Promise<{ default: ComponentType<ItemPanelProps> }>;
+}
+
 /** A module's web manifest (module contract, section 14). */
 export interface WebModule {
   /** The id of the module's server manifest. */
@@ -43,6 +63,8 @@ export interface WebModule {
    */
   routes?: (parent: AnyRoute) => readonly AnyRoute[];
   navigation?: readonly NavigationEntry[];
+  /** Panels on the item page, in the order given. */
+  itemPanels?: readonly ItemPanel[];
   /** One loader per language; a language is downloaded only when used. */
   messages: Readonly<Record<Locale, MessagesLoader>>;
 }
@@ -83,6 +105,29 @@ export function webModuleProblems(manifest: WebModule): string[] {
       problems.push(
         `${at} navigation permission "${entry.permission}" must start with "${id}."`,
       );
+    }
+  }
+  const panels = new Set<string>();
+  for (const panel of manifest.itemPanels ?? []) {
+    if (!panel.key.startsWith(`${id}.`)) {
+      problems.push(
+        `${at} item panel key "${panel.key}" must start with "${id}."`,
+      );
+    }
+    if (panels.has(panel.key)) {
+      problems.push(`${at} lists item panel key "${panel.key}" twice`);
+    }
+    panels.add(panel.key);
+    if (
+      panel.permission !== undefined &&
+      !panel.permission.startsWith(`${id}.`)
+    ) {
+      problems.push(
+        `${at} item panel permission "${panel.permission}" must start with "${id}."`,
+      );
+    }
+    if (typeof panel.load !== "function") {
+      problems.push(`${at} item panel "${panel.key}" has no loader`);
     }
   }
   for (const locale of LOCALES) {

@@ -9,5 +9,7 @@
   "notes.count_two": "ملاحظتان",
   "notes.count_few": "{{count}} ملاحظات",
   "notes.count_many": "{{count}} ملاحظة",
-  "notes.count_other": "{{count}} ملاحظة"
+  "notes.count_other": "{{count}} ملاحظة",
+  "notes.panel": "ملاحظات على هذا العنصر",
+  "notes.panel.body": "ملاحظتان."
 }

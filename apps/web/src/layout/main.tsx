@@ -6,10 +6,15 @@
 import "../app.css";
 import {
   type Bootstrap,
+  ITEM_PERMISSIONS,
   LOCALES,
   type SessionUser,
   accountRoutes,
+  itemRoutes,
+  itemTypeRoutes,
+  linkKindRoutes,
   moduleAdminRoutes,
+  programmeRoutes,
 } from "@mediaapp/shared";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { StrictMode } from "react";
@@ -25,6 +30,16 @@ import type { ModuleState } from "../module-admin.ts";
 import { applyTheme } from "../preferences.ts";
 import { createAppRouter } from "../router.tsx";
 import type { SessionState } from "../session.ts";
+import {
+  history,
+  item,
+  items,
+  kinds,
+  lineage,
+  programmes,
+  trashed,
+  types,
+} from "./items.ts";
 import { studio } from "./studio.tsx";
 import { LAYOUT_PAGES, type LayoutPage } from "./pages.ts";
 
@@ -74,13 +89,37 @@ const moduleStates: ModuleState[] = [
 
 /** The server, made up: it answers, never answers, or refuses. */
 function fakeApi(mode: "answer" | "wait" | "fail"): Api {
-  return (async (route: unknown) => {
+  return (async (route: unknown, input?: { query?: object }) => {
     if (mode === "wait") return new Promise(() => {});
     if (mode === "fail") throw new ApiError(503, "error.service.unavailable");
     if (route === accountRoutes.listMembers) return { members };
     if (route === moduleAdminRoutes.listModules) {
       return { modules: page === "modules-empty" ? [] : moduleStates };
     }
+    if (route === itemRoutes.listItems) {
+      const { programmeId } = (input?.query ?? {}) as { programmeId?: string };
+      const listed = programmeId
+        ? items.filter((one) => one.programmeId === programmeId)
+        : items;
+      return {
+        items: page === "items-empty" ? [] : listed,
+        nextCursor: programmeId ? null : "more",
+      };
+    }
+    if (route === itemRoutes.getItems) {
+      return { items: [...items, ...trashed], missing: [] };
+    }
+    if (route === itemRoutes.getItemLineage) return lineage;
+    if (route === itemRoutes.listItemHistory) {
+      return { entries: history, nextCursor: null };
+    }
+    if (route === itemRoutes.listTrash) {
+      return { items: trashed, nextCursor: "more" };
+    }
+    if (route === itemTypeRoutes.list) return { entries: types };
+    if (route === linkKindRoutes.list) return { entries: kinds };
+    if (route === programmeRoutes.listProgrammes) return { programmes };
+    if (route === programmeRoutes.getProgramme) return programmes[0];
     throw new ApiError(404, "error.request.invalid");
   }) as Api;
 }
@@ -96,7 +135,7 @@ const owner = (modules: string[]): Bootstrap => ({
   orgId: "0198f2c4-7b8e-7a51-9b3c-2f4d6e8a0c12",
   role: "owner",
   modules,
-  permissions: [],
+  permissions: Object.values(ITEM_PERMISSIONS),
 });
 
 const ALL = ["studio", "notes"];
@@ -115,6 +154,20 @@ const inside: Partial<Record<LayoutPage, Inside>> = {
   failed: { path: "/settings/members", bootstrap: owner(ALL), api: "fail" },
   "not-found": { path: "/nowhere", bootstrap: owner(ALL), api: "answer" },
   module: { path: "/studio/today", bootstrap: owner(ALL), api: "answer" },
+  items: { path: "/items", bootstrap: owner(ALL), api: "answer" },
+  "items-empty": { path: "/items", bootstrap: owner(ALL), api: "answer" },
+  item: { path: `/items/${item.id}`, bootstrap: owner(ALL), api: "answer" },
+  programmes: {
+    path: "/items/programmes",
+    bootstrap: owner(ALL),
+    api: "answer",
+  },
+  programme: {
+    path: `/items/programmes/${programmes[0]?.id ?? ""}`,
+    bootstrap: owner(ALL),
+    api: "answer",
+  },
+  trash: { path: "/items/trash", bootstrap: owner(ALL), api: "answer" },
 };
 
 /** A page before the app: the steps of the session. */

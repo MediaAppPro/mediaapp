@@ -1,5 +1,7 @@
 {
   "billing.nav.list": "الفواتير",
   "billing.nav.admin": "إعدادات الفوترة",
-  "billing.page.title": "كل الفواتير"
+  "billing.page.title": "كل الفواتير",
+  "billing.panel": "فواتير هذا العنصر",
+  "billing.panel.body": "لا فواتير."
 }

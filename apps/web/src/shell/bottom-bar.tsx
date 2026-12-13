@@ -29,6 +29,7 @@ import {
   ChevronRightIcon,
   EllipsisIcon,
   HouseIcon,
+  LayersIcon,
   LogOutIcon,
   MessageSquareIcon,
   UsersIcon,
@@ -321,6 +322,8 @@ function MoreSheet(props: {
 export function BottomBar(props: {
   navigation: readonly NavigationItem[];
   role: Role;
+  /** Whether the user reads items: the "Items" entry, after Home. */
+  items: boolean;
   user?: SessionUser;
   onSignOut?: () => Promise<void>;
 }) {
@@ -337,6 +340,16 @@ export function BottomBar(props: {
       label: t("app.nav.home"),
       icon: <HouseIcon aria-hidden="true" />,
     },
+    ...(props.items
+      ? [
+          {
+            key: "items",
+            to: "/items",
+            label: t("app.nav.items"),
+            icon: <LayersIcon aria-hidden="true" />,
+          },
+        ]
+      : []),
     ...props.navigation.map((item) => {
       const label = t(item.key, { ns: item.moduleId });
       return {
