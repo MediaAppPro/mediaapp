@@ -29,9 +29,6 @@ export const CORE_SEARCH_OWNERS: readonly string[] = ["core", "items"];
 /** Parts of words shorter than this match only the start of a word. */
 const TRIGRAM_MIN = 3;
 
-/** A word of a query: letters, digits and the marks that belong to them. */
-const WORD = /[\p{L}\p{N}\p{M}]+/gu;
-
 /** Whether `caller` may index and remove documents of `source`. */
 function mayWrite(caller: CapabilityCaller, source: string): boolean {
   const owner = searchSourceOwner(source);
@@ -166,41 +163,46 @@ export function createPostgresSearch(
       const after =
         query.cursor === undefined ? undefined : decodeCursor(query.cursor);
       checkNoTransaction(ctx);
-      const words = [
-        ...new Set(normalizeSearchText(query.text).match(WORD) ?? []),
-      ];
-      if (words.length === 0) return { hits: [], nextCursor: null };
-
-      // Every word must match: as a word start through full-text search, or,
-      // from three characters on, anywhere in a word through the trigram index.
-      const matches = words.map((word) => {
-        const start = sql`d.tsv @@ to_tsquery('simple', ${prefixTerm(word)})`;
-        return [...word].length >= TRIGRAM_MIN
-          ? sql`(${start} or d.text ilike ${containsPattern(word)})`
-          : start;
-      });
-      const conditions: SQL[] = [sql`d.org_id = ${ctx.org.id}`, ...matches];
-      if (query.sources) {
-        conditions.push(
-          sql`d.source in (${sql.join(
-            query.sources.map((source) => sql`${source}`),
-            sql`, `,
-          )})`,
-        );
-      }
-      if (query.filters && Object.keys(query.filters).length > 0) {
-        conditions.push(
-          sql`d.attributes @> ${JSON.stringify(query.filters)}::jsonb`,
-        );
-      }
-      const anyWord = words.map(prefixTerm).join(" | ");
-      const page = after
-        ? sql`where m.rank < ${after[0]}::float8
-            or (m.rank = ${after[0]}::float8 and (m.sim < ${after[1]}::float8
-              or (m.sim = ${after[1]}::float8 and (m.source, m.id) > (${after[2]}, ${after[3]}))))`
-        : sql``;
+      const text = normalizeSearchText(query.text.replaceAll("\u0000", ""));
 
       const rows = await ctx.db.tx(async (tx) => {
+        // PostgreSQL's parser splits the query as it splits documents, so
+        // "1.2" and "example.tv" are one word on both sides.
+        const parsed = await tx.execute<{ word: string }>(
+          sql`select lexeme as word from unnest(to_tsvector('simple', ${text})) order by positions[1]`,
+        );
+        const words = parsed.rows.map((row) => row.word);
+        if (words.length === 0) return [];
+
+        // Every word must match: as a word start through full-text search, or,
+        // from three characters on, anywhere in a word through the trigram index.
+        const matches = words.map((word) => {
+          const start = sql`d.tsv @@ to_tsquery('simple', ${prefixTerm(word)})`;
+          return [...word].length >= TRIGRAM_MIN
+            ? sql`(${start} or d.text ilike ${containsPattern(word)})`
+            : start;
+        });
+        const conditions: SQL[] = [sql`d.org_id = ${ctx.org.id}`, ...matches];
+        if (query.sources) {
+          conditions.push(
+            sql`d.source in (${sql.join(
+              query.sources.map((source) => sql`${source}`),
+              sql`, `,
+            )})`,
+          );
+        }
+        if (query.filters && Object.keys(query.filters).length > 0) {
+          conditions.push(
+            sql`d.attributes @> ${JSON.stringify(query.filters)}::jsonb`,
+          );
+        }
+        const anyWord = words.map(prefixTerm).join(" | ");
+        const page = after
+          ? sql`where m.rank < ${after[0]}::float8
+              or (m.rank = ${after[0]}::float8 and (m.sim < ${after[1]}::float8
+                or (m.sim = ${after[1]}::float8 and (m.source, m.id) > (${after[2]}, ${after[3]}))))`
+          : sql``;
+
         const result = await tx.execute<{
           source: string;
           id: string;
