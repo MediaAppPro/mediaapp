@@ -1,0 +1,217 @@
+---
+title: Items
+description: Items, programmes and episode numbers, "made from", the trash, permissions and search.
+---
+
+<Callout>
+  Items have no web pages yet. Until they do, everything on this page is
+  available through the API routes listed at the end, and to modules through the
+  `items` capability.
+</Callout>
+
+## What an item is
+
+An **item** is one thing your organization makes and publishes: an episode,
+a reel, a promo, a podcast. Core keeps a small record for each one:
+
+- a **title** (required, up to 500 characters);
+- a **type**, such as episode or clip;
+- a **programme**, with an optional **season** and **episode** number;
+- what it was **made from**, and how.
+
+Modules attach their own data to an item by its id. Every item belongs to one
+organization and is never shown to another.
+
+## Programmes, seasons and episodes
+
+A **programme** groups items, one level deep: a programme has items, not
+other programmes. An item may have a season and an episode number only when
+it has a programme and is not made from another item. Setting a source, or
+removing the programme, clears both. Seasons go from 0 to 9999 and episodes
+from 0 to 99999. An item may have a season without an episode.
+
+Each programme numbers its episodes in one of two ways:
+
+| Setting          | An episode number is unique                                                                   |
+| ---------------- | --------------------------------------------------------------------------------------------- |
+| `per_season`     | Within its season. Season 4 and season 5 can each have episode 45. This is the default.       |
+| `across_seasons` | Within the whole programme. Once season 4 has episode 45, no other season of it can have one. |
+
+Under `per_season`, episodes without a season are numbered among themselves.
+
+Giving an item a number another item of the same programme already holds is
+refused with `error.item.episode_taken`. Its parameters name the number and
+the item that holds it:
+
+```json
+{
+  "code": "error.item.episode_taken",
+  "params": { "episode": 45, "itemId": "…" }
+}
+```
+
+When several people take the same number at the same moment, one of them
+gets it and the others get this answer.
+
+Owners and admins can change a programme's setting at any time. The items
+are renumbered by the new setting in the same step. If two of them would then
+hold the same number, the change is refused with
+`error.programme.numbering_clash`, and nothing changes. Its `clashes`
+parameter lists up to 20 clashing numbers, each with the items that hold it,
+oldest first:
+
+```json
+{
+  "code": "error.programme.numbering_clash",
+  "params": { "clashes": [{ "episode": 45, "itemIds": ["…", "…"] }] }
+}
+```
+
+Programme names are unique within the organization. Case, spacing and the
+Arabic letter forms listed under [Search](#search) do not make two names
+different; a taken name is refused with `error.programme.name_taken`. A
+programme is never deleted. An archived programme stays on its items but
+cannot be given to an item (`error.item.programme_archived`); restoring it
+makes it available again.
+
+## Made from
+
+An item can be **made from** another item: a cut of an episode, a teaser, a
+translation. The link always has a **kind**, which says how:
+
+- a source needs a kind (`error.item.kind_required`), and a kind needs a
+  source (`error.item.kind_without_source`);
+- the source must be in the same organization and not in the trash
+  (`error.item.source_not_found`, `error.item.source_trashed`);
+- an item cannot be made from itself or from anything made from it, at any
+  depth. Making B from A while A is made from B is refused with
+  `error.item.cycle`, also when both changes are made at the same moment.
+
+An item's **lineage** shows its source, the source's source and so on, and
+everything made from it at every depth, nearest first. When a source is
+removed for good, items made from it keep its id, and the lineage shows it as
+deleted.
+
+## Types and kinds
+
+Every organization starts with these lists, in this order:
+
+| List  | Entries                                       |
+| ----- | --------------------------------------------- |
+| Types | episode, video, reel, podcast, promo, clip    |
+| Kinds | cut, version, teaser, translation, correction |
+
+Owners and admins can add entries (up to 200 per list, names up to 100
+characters), rename, reorder, archive and restore them. A renamed default
+entry keeps its meaning and shows its new name. Names are unique in each list
+in the same way as programme names (`error.item_type.name_taken`,
+`error.link_kind.name_taken`). Entries are never deleted: items keep the ones
+they have. An archived entry cannot be given to an item
+(`error.item.type_archived`, `error.item.kind_archived`).
+
+## Permissions
+
+| Permission     | Allows                                          | Roles                |
+| -------------- | ----------------------------------------------- | -------------------- |
+| `items.read`   | See items, their lineage, history and the trash | owner, admin, member |
+| `items.create` | Create items                                    | owner, admin, member |
+| `items.update` | Change items                                    | owner, admin, member |
+| `items.trash`  | Move items to the trash and restore them        | owner, admin, member |
+| `items.delete` | Remove items in the trash for good              | owner, admin         |
+| `items.manage` | Manage programmes, types and kinds              | owner, admin         |
+
+Members trash and restore only the items they created; owners and admins any
+item. Anything else is refused with `error.permission.denied`. Every change
+to an item is recorded in its history, with who made it and each field's old
+and new value.
+
+## The trash
+
+Trashing an item hides it from lists and search; it can still be opened by
+id.
+
+- An item stays in the trash for **30 days**. A daily job then removes it for
+  good, with its history.
+- A trashed item does not hold its episode number: another item can take the
+  number meanwhile.
+- Restoring an item while another item holds its number is refused with
+  `error.item.episode_taken`, naming that item. Free the number, then
+  restore.
+- A trashed item cannot be changed (`error.item.trashed`) or used as a
+  source.
+- Owners and admins can remove an item in the trash for good before the 30
+  days are up. Only items in the trash can be removed
+  (`error.item.not_trashed`).
+
+## Search
+
+The list of items takes a `text` filter, matched against titles. Results come
+best match first.
+
+- **Every word must match.** A word matches the start of a word in the title,
+  or, from three characters on, any part of a word: `orn` finds "Morning".
+- **Short words match only word starts.** `mo` finds "Morning", not "Promo".
+- **Arabic is normalized** on both sides: أ إ آ ٱ count as ا, ى as ي and ة as
+  ه, and tashkeel and tatweel are ignored. `اعلان` finds "إعلان".
+- **Digits:** Arabic-Indic digits count as 0 to 9, so `٤٥` finds "45" and the
+  other way round.
+- Case does not matter. Items in the trash are never found.
+
+The search index is updated shortly after each change. The other filters are
+checked against the items themselves, so a result always matches them.
+
+## For module authors
+
+Modules read and write items through the `items` capability, which core
+provides and which is always present, and receive `items.item.*` events. The
+[module contract](/docs/module-contract) describes the capability, its events
+and the rules for modules.
+
+## API routes
+
+| Route                                      | Purpose                                                         |
+| ------------------------------------------ | --------------------------------------------------------------- |
+| `GET /api/items`                           | List items, filtered, a page at a time                          |
+| `POST /api/items`                          | Create an item                                                  |
+| `POST /api/items/batch`                    | Create up to 500 items: all of them, or none                    |
+| `POST /api/items/get`                      | Up to 500 items by id, with the ids not found                   |
+| `GET /api/items/:itemId`                   | One item                                                        |
+| `PATCH /api/items/:itemId`                 | Change an item; a field left out stays, `null` clears it        |
+| `GET /api/items/:itemId/lineage`           | What the item was made from, and everything made from it        |
+| `GET /api/items/:itemId/history`           | The item's changes, newest first                                |
+| `POST /api/items/:itemId/trash`            | Move an item to the trash                                       |
+| `POST /api/items/:itemId/restore`          | Restore an item from the trash                                  |
+| `DELETE /api/items/:itemId`                | Remove an item in the trash for good                            |
+| `GET /api/items/trash`                     | Items in the trash, most recently trashed first                 |
+| `GET /api/items/programmes`                | Every programme, archived ones too, by name                     |
+| `POST /api/items/programmes`               | Create a programme                                              |
+| `GET /api/items/programmes/:programmeId`   | One programme                                                   |
+| `PATCH /api/items/programmes/:programmeId` | Rename, archive or restore a programme, or change its numbering |
+| `GET /api/items/types`                     | The types, archived ones too, in order                          |
+| `POST /api/items/types`                    | Add a type                                                      |
+| `PATCH /api/items/types/:typeId`           | Rename, archive or restore a type                               |
+| `PUT /api/items/types/order`               | Put every type in a new order                                   |
+| `GET /api/items/kinds`                     | The kinds, archived ones too, in order                          |
+| `POST /api/items/kinds`                    | Add a kind                                                      |
+| `PATCH /api/items/kinds/:kindId`           | Rename, archive or restore a kind                               |
+| `PUT /api/items/kinds/order`               | Put every kind in a new order                                   |
+
+`GET /api/items` takes `text`, `typeId`, `programmeId`, `season`,
+`madeFromKindId`, `hasNoSource`, `madeFromId` (everything made from that
+item, at every depth), `limit` (up to 100, 50 by default) and `cursor`.
+Without `text`, items come by last change, newest first. Pass a page's
+`nextCursor` back as `cursor` for the next page.
+
+For example, a new programme and its first episode:
+
+```json
+POST /api/items/programmes
+{ "name": "The Evening Table", "episodeNumbering": "per_season" }
+
+POST /api/items
+{ "title": "The Evening Table, S1E1", "programmeId": "…", "season": 1, "episode": 1 }
+```
+
+When one item of a batch is refused, nothing is created, and the refusal
+gives that item's `index`. When two items of the batch claim the same number,
+`otherIndex` names the earlier one.
