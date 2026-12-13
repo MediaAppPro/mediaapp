@@ -109,7 +109,7 @@ export async function migrateModules(
       const problems = await schemaProblems(connection, schema);
       if (problems.length > 0) {
         throw new ModuleMigrationError(
-          `module "${id}" breaks the data rules (module contract, section 11):\n${problems.join("\n")}`,
+          `module "${id}" breaks the data rules (module contract, section 12):\n${problems.join("\n")}`,
         );
       }
     }

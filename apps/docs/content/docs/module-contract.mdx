@@ -3,7 +3,7 @@ title: Module contract
 description: What a module is, what it may touch, and how modules cooperate without depending on each other.
 ---
 
-Status: **approved v0.4.** All decisions so far are recorded in section 16. Code samples show intent, not final signatures.
+Status: **approved v0.5.** All decisions so far are recorded in section 17. Code samples show intent, not final signatures.
 
 ## 1. Purpose
 
@@ -28,7 +28,7 @@ The contract exists to keep three promises:
 
 | Term           | Meaning                                                                                                                            |
 | -------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| **Core**       | Auth, organizations, permissions, settings, events, workflows, the module registry. Always present.                                |
+| **Core**       | Auth, organizations, permissions, settings, events, workflows, items, search, the module registry. Always present.                 |
 | **Module**     | A unit of product functionality, such as Projects or Review.                                                                       |
 | **Capability** | A named interface that a module or core provides and others may use, such as `work-items`. A capability is not tied to one module. |
 | **Provider**   | The module (or core default) that implements a capability in this build. An optional capability may have none.                     |
@@ -141,8 +141,8 @@ Rules:
 - **A module subscribes only to events it may know about:** events of a
   capability listed under its `uses`, of a capability it provides, or of a
   capability core declares.
-- **Reserved for later, not in the first version:** MCP tools, search
-  providers, dashboard widgets, notification types.
+- **Reserved for later, not in the first version:** MCP tools, dashboard
+  widgets, notification types.
 
 ## 5. The module context
 
@@ -349,9 +349,118 @@ and response schemas live in the contract.
 - Foreign keys between modules.
 - Importing another module's code or types. Shared types live in the contract.
 
-Foreign keys to core tables (organizations, users) are allowed.
+Foreign keys to core's organization and user tables are allowed. Core's items
+table is the exception: no foreign key points into it (section 11).
 
-## 11. Data and tenancy
+## 11. Items
+
+An **item** is one thing that is made and published: an episode, a standalone
+video, a reel, a podcast, a promo, a clip. It is the unit the product is built
+around. Items live in core, so every module can work on the same items with
+any other module disabled.
+
+**What core holds.** The thin record: title, type, programme with season and
+episode, what the item was made from and how, who created it, when, and the
+history of its changes. Core owns these fields and is the only writer of its
+tables.
+
+**The `items` capability.** Core declares and provides it. It is always
+present; modules use it without listing it under `uses`. It offers:
+
+| Call                                   | Purpose                                                                    |
+| -------------------------------------- | -------------------------------------------------------------------------- |
+| `get(ids)`                             | Up to 500 items by id; missing and deleted ids are reported, not thrown    |
+| `list(filter, cursor)`                 | Items by text, type, programme, season, made-from kind, "made from item X" |
+| `create(input)` / `createMany(inputs)` | Create items as the current user, checked against their permissions        |
+| `update(id, patch)`                    | Change core fields as the current user                                     |
+| `lineage(id)`                          | What the item was made from, and everything made from it, at every depth   |
+
+Its HTTP side is the capability route `/api/items/...`, registered by core.
+
+**Events.** Core emits, through the outbox, in the same transaction as the
+change:
+
+| Event                 | When                                               |
+| --------------------- | -------------------------------------------------- |
+| `items.item.created`  | An item is created                                 |
+| `items.item.updated`  | A core field changes; the payload names the fields |
+| `items.item.trashed`  | An item is moved to the trash                      |
+| `items.item.restored` | An item comes back from the trash                  |
+| `items.item.deleted`  | An item is removed for good                        |
+
+Every payload carries the item's id, its programme and season, and its
+`version`, a number that grows with each change, so a handler can ignore an
+event older than what it has (section 10).
+
+**Attaching data to an item.** A module keeps its own data about an item in
+its own schema, in a table with an `item_id` column that holds the item's id
+as a plain value. There is no foreign key to core's items table, and none to
+another module's tables. The usual shape is one table keyed by (`org_id`,
+`item_id`), or a child table with an index on (`org_id`, `item_id`). The
+module reads core fields through the capability when it shows them, and
+handles "not found" (section 9, rule 1). A module that keeps a copy of a core
+field, such as a title for sorting, rebuilds it in `onEnable` (section 9,
+rule 2).
+
+Foreign keys to core's organization and user tables stay allowed. Items are
+the exception, for three reasons: a delete in core must never be blocked or
+slowed by a module's rows, a trashed item must keep its module data so it can
+be restored, and every module must behave the same whether or not it was
+enabled when the item changed.
+
+**When an item is deleted.** Moving an item to the trash changes nothing in
+the modules: their data stays, and they hide the item where they list it (they
+learn of it from `items.item.trashed`, or from `get` when they read it).
+Restoring brings everything back. When the item is removed for good, each
+module deletes its own data for that item on `items.item.deleted`; the handler
+is idempotent. A module that was disabled at that moment does not receive the
+event, so in `onEnable` it asks the capability which of the item ids it holds
+still exist, and deletes the rest. Items made from a deleted item are not
+deleted: they keep the id of what they were made from, and the item page shows
+the source as deleted.
+
+**The web side.** A module's web package may add a panel to the item page
+with `itemPanels` in its web manifest (section 15). The panel loads its own
+data from the module's API. It is not shown while the module is disabled.
+
+### The `search` capability
+
+`search` is a required capability declared by core (section 16). Core's
+default provider is PostgreSQL: full-text search, plus `pg_trgm` for parts of
+words. A provider indexes documents and answers queries; it knows nothing
+about items.
+
+| Call                                        | Purpose                                                                                                                                                 |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `index(documents)`                          | Add or replace documents: `source` (for example `items.item`), `id`, text fields, and attributes to filter on (type, programme, season, made-from kind) |
+| `remove(source, ids)`                       | Remove documents                                                                                                                                        |
+| `query({ text, sources, filters, cursor })` | Matching ids, best first                                                                                                                                |
+
+Documents are kept current through jobs, never by a capability call inside a
+transaction (section 6). Core keeps the items' documents current this way,
+from the items events.
+
+**Normalization.** Every provider applies one function, `normalizeSearchText`
+in `packages/shared`, to documents and to queries alike, so that the same text
+finds the same results whichever provider answers:
+
+- Unicode NFKC, then lower case.
+- Alef forms أ إ آ ٱ become ا.
+- ى becomes ي; ة becomes ه.
+- Tashkeel (U+064B to U+065F, U+0670) and tatweel (U+0640) are removed.
+- Arabic-Indic digits (U+0660 to U+0669) and extended Arabic-Indic digits
+  (U+06F0 to U+06F9) become 0 to 9.
+
+Searching "اعلان" finds "إعلان", and a part of a word finds the word. A part
+of one or two characters matches only the start of a word.
+
+A module may provide `search` in place of core's default, as for any required
+capability. A module provider that falls back to core's default when its own
+service is unavailable, as a later OpenSearch module would, needs a change to
+this contract first, since section 16 (D9) allows one provider per
+capability. Nothing is built for it now.
+
+## 12. Data and tenancy
 
 - Each module owns a PostgreSQL schema named after its `id`
   (`projects.tasks`).
@@ -367,7 +476,7 @@ Verified in issue #9 on Bun and Node.js: several hundred concurrent requests
 for four organizations on a five-connection pool, with no row seen across
 organizations and no rows visible outside a transaction.
 
-## 12. Permissions
+## 13. Permissions
 
 - A module declares permission keys, namespaced by its `id`, with default
   roles.
@@ -376,7 +485,7 @@ organizations and no rows visible outside a transaction.
 - When a module is disabled, its permissions disappear from the admin UI but
   stay stored.
 
-## 13. Workflows and the disable check
+## 14. Workflows and the disable check
 
 - The workflow engine is part of core.
 - A module offers step types through `workflowSteps`. A step type's full name
@@ -409,7 +518,7 @@ references the module.
 The guarantee is fixed here; it is implemented together with the workflow
 engine.
 
-## 14. The web side
+## 15. The web side
 
 A module's web package exports one web manifest:
 
@@ -455,8 +564,12 @@ export default defineWebModule({
   module without a name is shown by its id.
 - A module's web package shows another capability's data only by calling the
   API; it never imports another module's components.
+- A module may add a panel to the item page with `itemPanels` (section 11).
+  The app draws the page and places the panels; each panel loads its own data
+  from its module's API, so a slow panel does not hold up the page. A panel is
+  not shown while its module is disabled.
 
-## 15. At most one provider per capability
+## 16. At most one provider per capability
 
 In one build, a capability never has two providers. How many it must have
 depends on its kind:
@@ -486,24 +599,26 @@ This is different from configuration inside a provider. Which storage backend
 or which AI vendor an organization uses is a setting of the provider, stored
 per organization and changed in the admin panel.
 
-## 16. Decisions
+## 17. Decisions
 
-| #   | Decision                                             | Outcome                                                                                                                                                                                                              |
-| --- | ---------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| D1  | Where capability contracts live                      | `shared/contracts`                                                                                                                                                                                                   |
-| D2  | Separate server and web packages, plus `packages/ui` | Yes; the web package is optional                                                                                                                                                                                     |
-| D3  | No module may require another module                 | Yes                                                                                                                                                                                                                  |
-| D4  | Disabling keeps data                                 | Yes                                                                                                                                                                                                                  |
-| D5  | Migrations run for all installed modules             | Yes                                                                                                                                                                                                                  |
-| D6  | One PostgreSQL schema per module                     | Yes                                                                                                                                                                                                                  |
-| D7  | Routes                                               | `/api/m/<module-id>` for module routes; fixed `/api/<capability>` routes owned by the contract                                                                                                                       |
-| D8  | Jobs of a disabled module                            | Per-job policy: `expire`, `resume` or `hold`. Required on every job, no default. `resume` continues authorized work automatically; `hold` needs an explicit user decision                                            |
-| D9  | Provider selection                                   | Never two providers. Required capabilities have exactly one; optional ones have zero or one. No priorities, no per-organization choice                                                                               |
-| D10 | Transactions                                         | Short and explicit; no external I/O or capability calls inside                                                                                                                                                       |
-| D11 | Stale data after disabling                           | References resolved on read; derived data reconciled in `onEnable`. The module is usable during reconciliation, unreconciled data is read from source or shown as updating, and newer events win over reconciliation |
-| D12 | Workflow concurrency                                 | Shared lock and versioned definitions; guarantee fixed now, built with the engine                                                                                                                                    |
+| #   | Decision                                             | Outcome                                                                                                                                                                                                                                                                                                                                                      |
+| --- | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| D1  | Where capability contracts live                      | `shared/contracts`                                                                                                                                                                                                                                                                                                                                           |
+| D2  | Separate server and web packages, plus `packages/ui` | Yes; the web package is optional                                                                                                                                                                                                                                                                                                                             |
+| D3  | No module may require another module                 | Yes                                                                                                                                                                                                                                                                                                                                                          |
+| D4  | Disabling keeps data                                 | Yes                                                                                                                                                                                                                                                                                                                                                          |
+| D5  | Migrations run for all installed modules             | Yes                                                                                                                                                                                                                                                                                                                                                          |
+| D6  | One PostgreSQL schema per module                     | Yes                                                                                                                                                                                                                                                                                                                                                          |
+| D7  | Routes                                               | `/api/m/<module-id>` for module routes; fixed `/api/<capability>` routes owned by the contract                                                                                                                                                                                                                                                               |
+| D8  | Jobs of a disabled module                            | Per-job policy: `expire`, `resume` or `hold`. Required on every job, no default. `resume` continues authorized work automatically; `hold` needs an explicit user decision                                                                                                                                                                                    |
+| D9  | Provider selection                                   | Never two providers. Required capabilities have exactly one; optional ones have zero or one. No priorities, no per-organization choice                                                                                                                                                                                                                       |
+| D10 | Transactions                                         | Short and explicit; no external I/O or capability calls inside                                                                                                                                                                                                                                                                                               |
+| D11 | Stale data after disabling                           | References resolved on read; derived data reconciled in `onEnable`. The module is usable during reconciliation, unreconciled data is read from source or shown as updating, and newer events win over reconciliation                                                                                                                                         |
+| D12 | Workflow concurrency                                 | Shared lock and versioned definitions; guarantee fixed now, built with the engine                                                                                                                                                                                                                                                                            |
+| D13 | Items                                                | In core, with the `items` capability and its events. Modules attach data by `item_id` as a plain value, with no foreign key into core's items table. The trash changes nothing in modules; on removal for good each module deletes its own data on `items.item.deleted`, or in `onEnable` if it was disabled. Items made from a deleted item are not deleted |
+| D14 | Search                                               | A required `search` capability declared by core, with PostgreSQL as the default provider. Documents are kept current through jobs. Every provider uses the one shared `normalizeSearchText` from `packages/shared` on documents and queries                                                                                                                  |
 
-## 17. Adding a module: checklist
+## 18. Adding a module: checklist
 
 1. Add the capability interfaces and event schemas to `shared/contracts`.
 2. Create the server package, and the web package if the module has a user
@@ -526,12 +641,12 @@ Tests every module must have:
 - The module works in a build where an optional capability it uses has no
   provider at all.
 
-## 18. First implementation slice
+## 19. First implementation slice
 
 Enough to build the first module on, and no more:
 
 1. `defineModule`, the installed list, manifest validation and the startup
-   checks from section 15 (no duplicate providers, every required capability
+   checks from section 16 (no duplicate providers, every required capability
    has one, every job declares `whenDisabled`).
 2. The enabled table, its cache and the route guard.
 3. `ctx` with `db.tx`, `log`, `org`, `user`, `can`, and the transaction
