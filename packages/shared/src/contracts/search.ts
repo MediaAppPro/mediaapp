@@ -23,6 +23,9 @@ export const SEARCH_ATTRIBUTES_MAX = 32;
 
 const kebab = "[a-z][a-z0-9]*(?:-[a-z0-9]+)*";
 
+/** PostgreSQL text and jsonb cannot hold U+0000. */
+const noNul = (value: string) => !value.includes("\u0000");
+
 /**
  * Where a document comes from: its owner's id, a dot, then what it is, such
  * as `items.item` or `projects.task`. A module indexes and removes only
@@ -39,11 +42,11 @@ export function searchSourceOwner(source: string): string {
 }
 
 /** A document's id within its source, as its owner chose it. */
-export const searchDocumentId = z.string().min(1).max(200);
+export const searchDocumentId = z.string().min(1).max(200).refine(noNul);
 
 /** A value to filter on. Filters compare for equality only. */
 export const searchAttributeValue = z.union([
-  z.string().max(500),
+  z.string().max(500).refine(noNul),
   z.number(),
   z.null(),
 ]);
@@ -65,7 +68,10 @@ export const searchAttributes = z
 export const searchDocument = z.strictObject({
   source: searchSource,
   id: searchDocumentId,
-  /** Everything to search, such as a title and a description joined. */
+  /**
+   * Everything to search, such as a title and a description joined. U+0000,
+   * which PostgreSQL cannot store, is dropped.
+   */
   text: z.string().max(SEARCH_TEXT_MAX),
   attributes: searchAttributes.default({}),
 });

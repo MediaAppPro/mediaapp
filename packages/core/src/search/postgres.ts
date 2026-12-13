@@ -123,7 +123,7 @@ export function createPostgresSearch(
               orgId: ctx.org.id,
               source: document.source,
               id: document.id,
-              text: normalizeSearchText(document.text),
+              text: normalizeSearchText(document.text.replaceAll("\u0000", "")),
               attributes: document.attributes,
             })),
           )

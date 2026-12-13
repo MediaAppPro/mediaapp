@@ -94,6 +94,25 @@ describe("search", () => {
     expect(await searchFor("news", orgA)).toBeDefined();
   });
 
+  it("stays usable without `uses` when a module replaces core's provider", async () => {
+    const replaced = createModuleRegistry([
+      news,
+      defineModule({ id: "other-search", provides: { search: () => ({}) } }),
+    ]);
+    for (const moduleId of ["news", "core"]) {
+      const ctx = createModuleContext({
+        services: { db: database.client.db, cache },
+        registry: replaced,
+        moduleId,
+        orgId: orgA,
+        log: quietLog,
+      });
+      // The replacement is not enabled for the organization, so undefined;
+      // the point is that asking is allowed.
+      expect(await ctx.capability("search")).toBeUndefined();
+    }
+  });
+
   it("finds Arabic text whatever form of alef was typed", async () => {
     const search = await searchFor("news", orgA);
     await search.index([doc("ad-1", "إعلان جديد")]);
@@ -303,6 +322,19 @@ describe("search", () => {
       hits: [],
       nextCursor: null,
     });
+  });
+
+  it("drops U+0000 from text and refuses it where it cannot be dropped", async () => {
+    const search = await searchFor("news", orgA);
+    await search.index([doc("nul-1", "Clip\u0000board")]);
+    expect(await ids(search, "clipboard")).toEqual(["nul-1"]);
+    await expect(search.index([doc("nul\u0000", "Clip")])).rejects.toThrow();
+    await expect(
+      search.index([doc("nul-2", "Clip", { type: "a\u0000" })]),
+    ).rejects.toThrow();
+    await expect(
+      search.query({ text: "clip", filters: { type: "a\u0000" } }),
+    ).rejects.toThrow();
   });
 
   it("refuses input beyond its bounds", async () => {

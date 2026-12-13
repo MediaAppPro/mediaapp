@@ -46,6 +46,12 @@ export interface ModuleRegistry {
    * an organization is decided elsewhere.
    */
   provider(capability: string): CapabilityProvider | undefined;
+  /**
+   * Whether core requires the capability. Like a capability core provides,
+   * it is always present, so modules use it without listing it under `uses`,
+   * whoever provides it.
+   */
+  isRequired(capability: string): boolean;
 }
 
 /** Thrown when the installed modules cannot run together. */
@@ -141,5 +147,6 @@ export function createModuleRegistry(
     modules: [...modules.values()],
     module: (id) => modules.get(id),
     provider: (capability) => providers.get(capability),
+    isRequired: (capability) => requiredNames.has(capability),
   };
 }
