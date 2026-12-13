@@ -478,6 +478,12 @@ describe("grouping", () => {
       notificationOf(3, { groupKey: "a", readAt: "2026-12-12T10:00:00Z" }),
       notificationOf(4, { groupKey: null }),
       notificationOf(5, { groupKey: null }),
+      // Another module's object with the same key is another object.
+      notificationOf(6, {
+        groupKey: "a",
+        type: "billing.invoice_paid",
+        moduleId: "billing",
+      }),
     ]);
     expect(
       groups.map((group) => [
@@ -489,6 +495,7 @@ describe("grouping", () => {
       [[id(2)], false],
       [[id(4)], true],
       [[id(5)], true],
+      [[id(6)], true],
     ]);
   });
 

@@ -79,18 +79,19 @@ export interface NotificationGroup {
 }
 
 /**
- * Groups notifications about the same object (`groupKey`) into one, at the
- * place of its newest. One without a key is a group of its own.
+ * Groups notifications about the same object (`groupKey`, from the same
+ * module) into one, at the place of its newest. One without a key is a group of its own.
  */
 export function groupByObject(
   notifications: readonly Notification[],
 ): NotificationGroup[] {
   const groups = new Map<string, NotificationGroup>();
   for (const notification of notifications) {
+    // Two modules may use the same key for different things.
     const key =
       notification.groupKey === null
         ? `id:${notification.id}`
-        : `group:${notification.groupKey}`;
+        : `group:${notification.moduleId}:${notification.groupKey}`;
     const group = groups.get(key);
     const unread = notification.readAt === null;
     if (group) {

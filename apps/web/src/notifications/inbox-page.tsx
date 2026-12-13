@@ -42,6 +42,7 @@ import {
   groupByDay,
   loadNotifications,
 } from "./data.ts";
+import { useUnreadCount } from "./count.ts";
 import type { NotificationKinds } from "./kinds.ts";
 import {
   NotificationRow,
@@ -174,6 +175,8 @@ export function Inbox(props: {
   filter: InboxFilter;
   api: Api;
   kinds: NotificationKinds;
+  /** The unread count in the shell, when known. */
+  unreadCount?: number | null;
   onCountChange?: () => void;
 }) {
   const { t } = useTranslation();
@@ -210,7 +213,11 @@ export function Inbox(props: {
   ].map((n) =>
     state.read.has(n.id) ? { ...n, readAt: state.read.get(n.id) ?? null } : n,
   );
-  const anyUnread = notifications.some((n) => n.readAt === null);
+  // The count also covers what the page does not show: later pages, and
+  // types this app has no words for. "Mark all as read" clears them too.
+  const anyUnread =
+    (props.unreadCount ?? 0) > 0 ||
+    notifications.some((n) => n.readAt === null);
 
   const setRead = (ids: readonly string[], readAt: string | null) =>
     setState((current) => {
@@ -390,6 +397,7 @@ export function InboxPage() {
   const data = route.useLoaderData();
   const search = route.useSearch();
   const { api, notificationKinds, unread } = route.useRouteContext();
+  const unreadCount = useUnreadCount(unread);
   if (!api) return null;
   return (
     <Inbox
@@ -397,6 +405,7 @@ export function InboxPage() {
       filter={search.filter ?? "all"}
       api={api}
       kinds={notificationKinds}
+      unreadCount={unreadCount}
       onCountChange={() => void unread?.refresh()}
     />
   );

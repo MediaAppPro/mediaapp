@@ -18,7 +18,7 @@ import {
 } from "@mediaapp/ui";
 import { Link, useRouteContext } from "@tanstack/react-router";
 import { InboxIcon } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorMessage } from "../explain.ts";
 import { Failure } from "../pages/entry.tsx";
@@ -102,6 +102,10 @@ export function InboxButton(props: { count: number | null }) {
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<unknown>(null);
   const name = useInboxName(props.count);
+  const asking = useRef(0);
+  // When "Mark all as read" went through: an answer asked for before then
+  // still shows those notifications read.
+  const readAllAt = useRef<string | null>(null);
 
   const load = () => {
     if (!api) {
@@ -113,9 +117,31 @@ export function InboxButton(props: { count: number | null }) {
       return;
     }
     setShown({ status: "loading" });
+    // Only the latest question's answer is shown: an older one that comes
+    // late would undo what was marked read since.
+    const asked = ++asking.current;
     loadInbox(api, notificationKinds, role, "all", PANEL_LIMIT).then(
-      (data) => setShown({ status: "ready", data }),
-      (error: unknown) => setShown({ status: "failed", error }),
+      (data) => {
+        if (asked !== asking.current) return;
+        const at = readAllAt.current;
+        setShown({
+          status: "ready",
+          data:
+            at === null
+              ? data
+              : {
+                  ...data,
+                  notifications: data.notifications.map((notification) =>
+                    notification.readAt === null && notification.createdAt <= at
+                      ? { ...notification, readAt: at }
+                      : notification,
+                  ),
+                },
+        });
+      },
+      (error: unknown) => {
+        if (asked === asking.current) setShown({ status: "failed", error });
+      },
     );
   };
   // Marked read here or by opening: the rows say so at once.
@@ -136,11 +162,14 @@ export function InboxButton(props: { count: number | null }) {
       };
     });
   };
+  // The count also covers what the panel does not show: older ones, and
+  // types this app has no words for. "Mark all as read" clears them too.
   const anyUnread =
-    shown.status === "ready" &&
-    shown.data.notifications.some(
-      (notification) => notification.readAt === null,
-    );
+    (props.count ?? 0) > 0 ||
+    (shown.status === "ready" &&
+      shown.data.notifications.some(
+        (notification) => notification.readAt === null,
+      ));
 
   return (
     <Popover
@@ -199,6 +228,7 @@ export function InboxButton(props: { count: number | null }) {
               setFailure(null);
               api(notificationRoutes.markAllRead)
                 .then(() => {
+                  readAllAt.current = new Date().toISOString();
                   markRead("all");
                   void unread?.refresh();
                 })

@@ -76,6 +76,9 @@ describe("validateManifest", () => {
       "drizzle",
       "information-schema",
       "pg-stats",
+      // Core's own pages in the web app.
+      "inbox",
+      "account",
     ];
     for (const id of invalid) {
       it(`rejects ${JSON.stringify(id)}`, () => {
