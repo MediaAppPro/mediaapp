@@ -609,6 +609,33 @@ describe("items", () => {
       expect(unchanged.json().episodeNumbering).toBe("per_season");
     });
 
+    it("changes the numbering while its items are edited, without a deadlock", async () => {
+      const programmeId = await createProgramme("Busy");
+      const items = await asOwner();
+      const numbered = await Promise.all(
+        [1, 2, 3].map((episode) =>
+          create({ title: `Busy ${episode}`, programmeId, season: 1, episode }),
+        ),
+      );
+      for (const [round, numbering] of [
+        "across_seasons",
+        "per_season",
+        "across_seasons",
+        "per_season",
+      ].entries()) {
+        const [setting, ...edits] = await Promise.all([
+          call(owner.cookie, "PATCH", `/api/items/programmes/${programmeId}`, {
+            episodeNumbering: numbering,
+          }),
+          ...numbered.map((item) =>
+            items.update(item.id, { title: `${item.title} ${round}` }),
+          ),
+        ]);
+        expect(setting.statusCode).toBe(200);
+        expect(edits).toHaveLength(numbered.length);
+      }
+    });
+
     it("allows the change when nothing clashes, and numbers by the new setting", async () => {
       const programmeId = await createProgramme("Switching");
       await create({ title: "S1E1", programmeId, season: 1, episode: 1 });
@@ -1074,6 +1101,44 @@ describe("items", () => {
       await eventually(
         async () => (await items.list({ text: "اعلان" })).items.length === 0,
       );
+    });
+
+    it("checks the filters on the items too, when the index is behind", async () => {
+      const item = await create({
+        title: "Behind the index",
+        typeId: types["video"],
+      });
+      const items = await asOwner();
+      await eventually(
+        async () =>
+          (await items.list({ text: "behind", typeId: types["video"] })).items
+            .length === 1,
+      );
+      // Changed without a job, as if its index job had not run yet.
+      await withOrgContext(database.client.db, orgA, (tx) =>
+        tx.execute(
+          sql`update core.items set type_id = ${types["reel"]}::uuid where id = ${item.id}::uuid`,
+        ),
+      );
+      expect(
+        (await items.list({ text: "behind", typeId: types["video"] })).items,
+      ).toEqual([]);
+    });
+
+    it("refuses U+0000 in titles and names", async () => {
+      const items = await asOwner();
+      expect((await refusal(items.create({ title: "a\u0000b" }))).code).toBe(
+        "error.request.invalid",
+      );
+      const response = await call(
+        owner.cookie,
+        "POST",
+        "/api/items/programmes",
+        {
+          name: "a\u0000b",
+        },
+      );
+      expect(response.statusCode).toBe(400);
     });
   });
 });

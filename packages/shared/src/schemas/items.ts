@@ -20,6 +20,7 @@ import {
   itemsFound,
   season,
 } from "../contracts/items.ts";
+import { noNul } from "../contracts/search.ts";
 import { id, timestamp } from "./common.ts";
 import { defineRoutes } from "./routes.ts";
 
@@ -195,7 +196,12 @@ export const programme = z.object({
 });
 export type Programme = z.infer<typeof programme>;
 
-const programmeName = z.string().trim().min(1).max(PROGRAMME_NAME_MAX);
+const programmeName = z
+  .string()
+  .trim()
+  .min(1)
+  .max(PROGRAMME_NAME_MAX)
+  .refine(noNul);
 const programmeParams = z.strictObject({ programmeId: id });
 
 export const programmeRoutes = defineRoutes({
@@ -263,7 +269,7 @@ export const itemListEntry = z.object({
 });
 export type ItemListEntry = z.infer<typeof itemListEntry>;
 
-const listName = z.string().trim().min(1).max(ITEM_LIST_NAME_MAX);
+const listName = z.string().trim().min(1).max(ITEM_LIST_NAME_MAX).refine(noNul);
 
 /** The routes of one of the two lists, under `/api/items/<path>`. */
 function listRoutes<const P extends "types" | "kinds">(path: P, param: string) {

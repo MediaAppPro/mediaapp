@@ -311,6 +311,17 @@ export function itemCatalog(ctx: ModuleContext) {
       const id = parseInput(idSchema, idInput);
       return nameTaken(() =>
         ctx.db.tx(async (tx) => {
+          // The programme's items first, in id order, then the programme:
+          // the order in which changing an item takes the same locks, so
+          // the two never wait on each other.
+          if (change.episodeNumbering) {
+            await tx.execute(sql`
+              select id from core.items
+              where org_id = ${orgId} and programme_id = ${id}::uuid
+                and episode is not null
+              order by id
+              for update`);
+          }
           // Locked, so no item takes a number under the old setting meanwhile:
           // writing an item locks its programme for share.
           const [row] = await tx

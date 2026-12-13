@@ -23,11 +23,16 @@ function jobIds(data: unknown): string[] {
     : [];
 }
 
+/** Rounds of re-reading before a job leaves the rest to the next job. */
+const INDEX_ROUNDS = 5;
+
 /**
  * Brings the search documents of some items up to date, from what the items
- * table holds now, so jobs that run late or twice do no harm. Items in the
- * trash and items removed for good leave the index. Runs with no
- * transaction open around the capability calls.
+ * table holds now. Items in the trash and items removed for good leave the
+ * index. Two jobs for the same item can run at once, and the one that read
+ * first may write last; so after writing, a job reads the items again and
+ * writes once more any that changed meanwhile. Runs with no transaction open
+ * around the capability calls.
  */
 export async function indexItems(
   ctx: ModuleContext,
@@ -39,41 +44,68 @@ export async function indexItems(
   if (!search) return;
   const ids = jobIds(data);
   for (let start = 0; start < ids.length; start += ITEMS_BATCH_MAX) {
-    const batch = ids.slice(start, start + ITEMS_BATCH_MAX);
-    const rows = await ctx.db.tx((tx) =>
-      tx
-        .select({
-          id: items.id,
-          title: items.title,
-          typeId: items.typeId,
-          programmeId: items.programmeId,
-          season: items.season,
-          madeFromKindId: items.madeFromKindId,
-          trashedAt: items.trashedAt,
-        })
-        .from(items)
-        .where(and(eq(items.orgId, ctx.org.id), inArray(items.id, batch))),
-    );
-    const live = rows.filter((row) => row.trashedAt === null);
-    const liveIds = new Set(live.map((row) => row.id));
-    if (live.length > 0) {
-      await search.index(
-        live.map((row) => ({
-          source: ITEMS_SEARCH_SOURCE,
-          id: row.id,
-          text: row.title,
-          attributes: {
-            type: row.typeId,
-            programme: row.programmeId,
-            season: row.season,
-            madeFromKind: row.madeFromKindId,
-          },
-        })),
-      );
+    let batch = ids.slice(start, start + ITEMS_BATCH_MAX);
+    let rows = await readForIndex(ctx, batch);
+    for (let round = 0; round < INDEX_ROUNDS && batch.length > 0; round++) {
+      await writeIndex(search, batch, rows);
+      const written = stateOf(rows);
+      const now = await readForIndex(ctx, batch);
+      const current = stateOf(now);
+      batch = batch.filter((id) => written.get(id) !== current.get(id));
+      rows = now.filter((row) => batch.includes(row.id));
     }
-    const gone = batch.filter((id) => !liveIds.has(id));
-    if (gone.length > 0) await search.remove(ITEMS_SEARCH_SOURCE, gone);
   }
+}
+
+async function readForIndex(ctx: ModuleContext, ids: string[]) {
+  return ctx.db.tx((tx) =>
+    tx
+      .select({
+        id: items.id,
+        title: items.title,
+        typeId: items.typeId,
+        programmeId: items.programmeId,
+        season: items.season,
+        madeFromKindId: items.madeFromKindId,
+        trashedAt: items.trashedAt,
+        version: items.version,
+      })
+      .from(items)
+      .where(and(eq(items.orgId, ctx.org.id), inArray(items.id, ids))),
+  );
+}
+
+type IndexRow = Awaited<ReturnType<typeof readForIndex>>[number];
+
+/** Each item's version, as written; absent when it is gone. */
+function stateOf(rows: IndexRow[]): Map<string, number> {
+  return new Map(rows.map((row) => [row.id, row.version]));
+}
+
+async function writeIndex(
+  search: Search,
+  ids: string[],
+  rows: IndexRow[],
+): Promise<void> {
+  const live = rows.filter((row) => row.trashedAt === null);
+  const liveIds = new Set(live.map((row) => row.id));
+  if (live.length > 0) {
+    await search.index(
+      live.map((row) => ({
+        source: ITEMS_SEARCH_SOURCE,
+        id: row.id,
+        text: row.title,
+        attributes: {
+          type: row.typeId,
+          programme: row.programmeId,
+          season: row.season,
+          madeFromKind: row.madeFromKindId,
+        },
+      })),
+    );
+  }
+  const gone = ids.filter((id) => !liveIds.has(id));
+  if (gone.length > 0) await search.remove(ITEMS_SEARCH_SOURCE, gone);
 }
 
 /** Items removed per transaction when the trash is emptied. */

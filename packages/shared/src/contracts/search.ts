@@ -24,7 +24,8 @@ export const SEARCH_ATTRIBUTES_MAX = 32;
 const kebab = "[a-z][a-z0-9]*(?:-[a-z0-9]+)*";
 
 /** PostgreSQL text and jsonb cannot hold U+0000. */
-const noNul = (value: string) => !value.includes("\u0000");
+/** PostgreSQL text cannot hold U+0000. */
+export const noNul = (value: string) => !value.includes("\u0000");
 
 /**
  * Where a document comes from: its owner's id, a dot, then what it is, such

@@ -428,6 +428,14 @@ async function listItems(
       : filter.hasNoSource
         ? isNull(items.madeFromId)
         : isNotNull(items.madeFromId),
+    // Also checked on the rows of a text search, so an index that is behind
+    // never lets through an item that no longer matches.
+    filter.typeId ? eq(items.typeId, filter.typeId) : undefined,
+    filter.programmeId ? eq(items.programmeId, filter.programmeId) : undefined,
+    filter.season === undefined ? undefined : eq(items.season, filter.season),
+    filter.madeFromKindId
+      ? eq(items.madeFromKindId, filter.madeFromKindId)
+      : undefined,
   ];
 
   if (text) {
@@ -472,16 +480,6 @@ async function listItems(
     };
   }
 
-  if (filter.typeId) conditions.push(eq(items.typeId, filter.typeId));
-  if (filter.programmeId) {
-    conditions.push(eq(items.programmeId, filter.programmeId));
-  }
-  if (filter.season !== undefined) {
-    conditions.push(eq(items.season, filter.season));
-  }
-  if (filter.madeFromKindId) {
-    conditions.push(eq(items.madeFromKindId, filter.madeFromKindId));
-  }
   if (cursor !== undefined) {
     const [at, id] = decodeCursor(cursor);
     conditions.push(

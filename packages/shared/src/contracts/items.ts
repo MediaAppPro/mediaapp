@@ -4,6 +4,7 @@
 // plain value, and read core's fields through this capability.
 import * as z from "zod";
 import { id, timestamp } from "../schemas/common.ts";
+import { noNul } from "./search.ts";
 
 /** The capability's name, as given to `ctx.capability`. */
 export const ITEMS_CAPABILITY = "items";
@@ -66,7 +67,12 @@ export const EPISODE_NUMBERINGS = ["per_season", "across_seasons"] as const;
 export type EpisodeNumbering = (typeof EPISODE_NUMBERINGS)[number];
 export const episodeNumbering = z.enum(EPISODE_NUMBERINGS);
 
-export const itemTitle = z.string().trim().min(1).max(ITEM_TITLE_MAX);
+export const itemTitle = z
+  .string()
+  .trim()
+  .min(1)
+  .max(ITEM_TITLE_MAX)
+  .refine(noNul);
 export const season = z.number().int().min(0).max(SEASON_MAX);
 export const episode = z.number().int().min(0).max(EPISODE_MAX);
 
