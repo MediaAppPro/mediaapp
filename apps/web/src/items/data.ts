@@ -167,6 +167,12 @@ export async function loadItemList(
   return { ...lists, ...page, search };
 }
 
+/** A page of an item's history, latest first. */
+export interface ItemHistoryPage {
+  entries: ItemHistoryEntry[];
+  nextCursor: string | null;
+}
+
 /** Everything the item page shows of core's. */
 export interface ItemPageData extends ItemLists {
   lineage: ItemLineage;
@@ -294,6 +300,25 @@ export function nextFreeEpisode(
     highest = Math.max(highest, item.episode);
   }
   return highest + 1;
+}
+
+/**
+ * The episode number a new item's form shows: the number typed, if one was;
+ * otherwise the next free one for the season, counted from the items and
+ * the numbering the page has now. Nothing is proposed for a season that is
+ * not a number (`undefined`), or when the programme has more items than
+ * the page read.
+ */
+export function proposedEpisode(input: {
+  items: readonly Pick<Item, "season" | "episode" | "madeFromId">[];
+  numbering: EpisodeNumbering;
+  more: boolean;
+  season: number | null | undefined;
+  typed: string | null;
+}): string {
+  if (input.typed !== null) return input.typed;
+  if (input.more || input.season === undefined) return "";
+  return String(nextFreeEpisode(input.items, input.numbering, input.season));
 }
 
 /** What the viewer may do with items, from the bootstrap's permissions. */

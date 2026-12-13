@@ -9,6 +9,7 @@ import {
   type SchemaIssue,
   toValidationIssues,
 } from "@mediaapp/shared";
+import { sql } from "drizzle-orm";
 import type { Transaction } from "../db/client.ts";
 import { itemHistory, items } from "../db/schema.ts";
 import { CoreError } from "../errors.ts";
@@ -19,6 +20,21 @@ import {
   writeEvents,
   writeJob,
 } from "../modules/outbox.ts";
+
+/**
+ * Serializes, in one organization until the transaction ends, the changes
+ * that lock a source item for share (a new "made from" link) and the
+ * changes of a programme's numbering, which lock its numbered items for
+ * update. Two link changes then cannot each pass the cycle check and
+ * together make a cycle, and a link to a numbered item cannot wait on a
+ * numbering change that waits on the linking item. Taken before any row
+ * lock.
+ */
+export async function lockLinks(tx: Transaction, orgId: string): Promise<void> {
+  await tx.execute(
+    sql`select pg_advisory_xact_lock(hashtextextended(${`core.items.made_from:${orgId}`}, 0))`,
+  );
+}
 
 /** Keeps the items' documents in the `search` capability current. */
 export const ITEMS_INDEX_JOB = "core.items.index";

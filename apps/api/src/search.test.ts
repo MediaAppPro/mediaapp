@@ -166,6 +166,23 @@ describe("search", () => {
     expect(await ids(search, "حلقه 45", digits)).toEqual(["digits-2"]);
   });
 
+  it("splits a query into words the way it splits documents", async () => {
+    const search = await searchFor("news", orgA);
+    await search.index([
+      doc("tokens-1", "Version 1.2", {}, "news.tokens"),
+      doc("tokens-2", "Release 1.2.3 on example.tv", {}, "news.tokens"),
+    ]);
+    const tokens = { sources: ["news.tokens"] };
+    expect(await ids(search, "Version 1.2", tokens)).toEqual(["tokens-1"]);
+    expect((await ids(search, "1.2", tokens)).sort()).toEqual([
+      "tokens-1",
+      "tokens-2",
+    ]);
+    expect(await ids(search, "1.2.3", tokens)).toEqual(["tokens-2"]);
+    expect(await ids(search, "example.tv", tokens)).toEqual(["tokens-2"]);
+    expect(await ids(search, "1.3", tokens)).toEqual([]);
+  });
+
   it("filters by attributes, equality only", async () => {
     const search = await searchFor("news", orgA);
     await search.index([
@@ -328,6 +345,7 @@ describe("search", () => {
     const search = await searchFor("news", orgA);
     await search.index([doc("nul-1", "Clip\u0000board")]);
     expect(await ids(search, "clipboard")).toEqual(["nul-1"]);
+    expect(await ids(search, "clip\u0000board")).toEqual(["nul-1"]);
     await expect(search.index([doc("nul\u0000", "Clip")])).rejects.toThrow();
     await expect(
       search.index([doc("nul-2", "Clip", { type: "a\u0000" })]),

@@ -280,6 +280,7 @@
   "app.items.remove.description": "The item and its history are removed. Items made from it are kept and show their source as deleted. This cannot be undone.",
   "app.items.history": "History",
   "app.items.history.none": "No changes yet.",
+  "app.items.history.more": "Show older changes",
   "app.items.history.created": "Created the item",
   "app.items.history.trashed": "Moved it to the trash",
   "app.items.history.restored": "Restored it from the trash",

@@ -55,6 +55,7 @@ import {
   denied,
   encodeCursor,
   fieldValues,
+  lockLinks,
   parseInput,
   recordChanges,
   requireUser,
@@ -320,17 +321,6 @@ function checkSource(refs: References, sourceId: string, fail: Refuse) {
   }
 }
 
-/**
- * Serializes the changes of "made from" links in one organization until the
- * transaction ends, so two changes at once cannot each pass the cycle check
- * and together make a cycle. Taken before any row lock.
- */
-async function lockLinks(tx: Transaction, orgId: string): Promise<void> {
-  await tx.execute(
-    sql`select pg_advisory_xact_lock(hashtextextended(${`core.items.made_from:${orgId}`}, 0))`,
-  );
-}
-
 /** Whether `itemId` is `sourceId` or one of its sources at any depth. */
 async function makesCycle(
   tx: Transaction,
@@ -545,6 +535,8 @@ async function createItems(
 
   return episodeChecked(ctx, (claims) =>
     ctx.db.tx(async (tx) => {
+      // Before any row lock: a source is locked for share below.
+      if (wanted.sources.size > 0) await lockLinks(tx, orgId);
       const refs = await loadReferences(tx, orgId, wanted);
       const rows: (typeof items.$inferInsert & { id: string })[] = [];
       /** The input that claims each episode number. */
@@ -662,7 +654,7 @@ async function updateItem(
 
   return episodeChecked(ctx, (claims) =>
     ctx.db.tx(async (tx) => {
-      // Before any row lock, so two link changes never wait on each other's rows.
+      // Before any row lock: the item, then its new source, are locked below.
       if (patch.madeFromId) await lockLinks(tx, orgId);
       const row = await lockItem(tx, orgId, itemId);
       if (row.trashedAt)

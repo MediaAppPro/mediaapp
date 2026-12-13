@@ -52,6 +52,7 @@ import { Failed, Loading } from "../pages/states.tsx";
 import { Choice, NONE } from "./choice.tsx";
 import {
   type ItemAbilities,
+  type ItemHistoryPage,
   type ItemPageData,
   entryName,
   itemAbilities,
@@ -66,6 +67,7 @@ import {
   programmeOf,
   autoDirection,
 } from "./labels.ts";
+import { useMorePages } from "./more.ts";
 import { WrittenTitle } from "./nav.tsx";
 import { type ItemPanelSlot, ItemPanels } from "./panels.tsx";
 
@@ -647,6 +649,8 @@ export function ItemView(props: {
   onTrash: () => Promise<void>;
   onRestore: () => Promise<void>;
   onRemove: () => Promise<void>;
+  /** The history entries from `cursor` on, older than those shown. */
+  onMoreHistory: (cursor: string) => Promise<ItemHistoryPage>;
 }) {
   const { t } = useTranslation();
   const locale = useLocale();
@@ -657,19 +661,30 @@ export function ItemView(props: {
   const trashed = item.trashedAt !== null;
   const editable = abilities.update && !trashed;
   const trashable = mayTrash(abilities, props.viewer, item);
+  const refuse = async (error: unknown) =>
+    setFailure(
+      props.api
+        ? await explainRefusal(props.api, error)
+        : { error, items: new Map() },
+    );
   const attempt = (step: () => Promise<void>) => async () => {
     setFailure(null);
     try {
       await step();
     } catch (error) {
-      setFailure(
-        props.api
-          ? await explainRefusal(props.api, error)
-          : { error, items: new Map() },
-      );
+      await refuse(error);
       throw error;
     }
   };
+  // The older history, until the page is read again.
+  const older = useMorePages(
+    data,
+    data.historyCursor,
+    props.onMoreHistory,
+    (error) => {
+      void refuse(error);
+    },
+  );
   const programme = programmeOf(data.programmes, item.programmeId);
   const description = [programme?.name, programme ? numbering(t, item) : ""]
     .filter(Boolean)
@@ -799,10 +814,28 @@ export function ItemView(props: {
       <ItemPanels panels={props.panels} itemId={item.id} />
       <Section title={t("app.items.history")}>
         <History
-          entries={data.history}
+          entries={[
+            ...data.history,
+            ...older.pages.flatMap((page) => page.entries),
+          ]}
           data={data}
           {...(props.viewer.userId ? { viewerId: props.viewer.userId } : {})}
         />
+        {older.cursor ? (
+          <div>
+            <Button
+              variant="secondary"
+              disabled={older.loading}
+              aria-busy={older.loading}
+              onClick={() => {
+                setFailure(null);
+                older.more();
+              }}
+            >
+              {t(older.loading ? "app.loading" : "app.items.history.more")}
+            </Button>
+          </div>
+        ) : null}
       </Section>
       <RemoveDialog
         open={removing}
@@ -859,6 +892,12 @@ export function ItemPage() {
         await api(itemRoutes.deleteItem, { params: { itemId } });
         await router.navigate({ to: "/items/trash", replace: true });
       }}
+      onMoreHistory={(cursor) =>
+        api(itemRoutes.listItemHistory, {
+          params: { itemId },
+          query: { cursor },
+        })
+      }
     />
   );
 }
