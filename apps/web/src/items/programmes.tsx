@@ -44,7 +44,7 @@ import {
   type ProgrammePageData,
   groupBySeason,
   itemAbilities,
-  nextFreeEpisode,
+  proposedEpisode,
 } from "./data.ts";
 import { ItemFailure, type Refusal, explainRefusal } from "./failure.tsx";
 import { typeName, autoDirection } from "./labels.ts";
@@ -327,18 +327,20 @@ function AddToProgramme(props: {
   const [season, setSeason] = useState(
     latest === undefined ? "" : String(latest),
   );
-  const proposed = (forSeason: string) =>
-    String(
-      nextFreeEpisode(
-        data.items,
-        numbering,
-        forSeason === "" ? null : Number(forSeason),
-      ),
-    );
-  // Only what the page has read can be counted: with more items than that,
-  // no number is proposed.
-  const [episode, setEpisode] = useState(data.more ? "" : proposed(season));
-  const [typed, setTyped] = useState(false);
+  // The number typed over the proposal; until then the proposal follows the
+  // season, the items and the numbering as the page reads them now.
+  const [typed, setTyped] = useState<string | null>(null);
+  const episode = proposedEpisode({
+    items: data.items,
+    numbering,
+    more: data.more,
+    season: !validNumber(season, SEASON_MAX)
+      ? undefined
+      : season === ""
+        ? null
+        : Number(season),
+    typed,
+  });
   const [busy, setBusy] = useState(false);
   const valid =
     title.trim() !== "" &&
@@ -363,7 +365,7 @@ function AddToProgramme(props: {
             })
             .then(() => {
               setTitle("");
-              setTyped(false);
+              setTyped(null);
             })
             .catch(() => {})
             .finally(() => setBusy(false));
@@ -390,13 +392,7 @@ function AddToProgramme(props: {
               value={season}
               maxLength={4}
               className="inline-28"
-              onChange={(event) => {
-                const value = event.currentTarget.value.trim();
-                setSeason(value);
-                if (!typed && !data.more && validNumber(value, SEASON_MAX)) {
-                  setEpisode(proposed(value));
-                }
-              }}
+              onChange={(event) => setSeason(event.currentTarget.value.trim())}
             />
           )}
         </Labelled>
@@ -408,10 +404,7 @@ function AddToProgramme(props: {
               value={episode}
               maxLength={5}
               className="inline-28"
-              onChange={(event) => {
-                setTyped(true);
-                setEpisode(event.currentTarget.value.trim());
-              }}
+              onChange={(event) => setTyped(event.currentTarget.value.trim())}
             />
           )}
         </Labelled>

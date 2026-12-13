@@ -56,6 +56,7 @@ import {
   typeName,
   autoDirection,
 } from "./labels.ts";
+import { useMorePages } from "./more.ts";
 import { ItemsHeader } from "./nav.tsx";
 
 const route = getRouteApi("/items");
@@ -452,38 +453,31 @@ export function ItemList(props: {
   const small = useSmallScreen();
   const { data } = props;
   const [failure, setFailure] = useState<Refusal | null>(null);
-  // The pages after the first, until the first changes.
-  const [more, setMore] = useState({
-    of: data,
-    items: [] as ListedItem[],
-    cursor: data.nextCursor,
-    related: new Map<string, Item | null>(),
-  });
-  const [loading, setLoading] = useState(false);
-  if (more.of !== data) {
-    setMore({
-      of: data,
-      items: [],
-      cursor: data.nextCursor,
-      related: new Map(),
-    });
-  }
-  const seen = new Set(data.items.map((item) => item.id));
-  const items = [
-    ...data.items,
-    ...more.items.filter((item) => !seen.has(item.id)),
-  ];
-  const all = {
-    ...data,
-    related: new Map([...data.related, ...more.related]),
-  };
-  const depth = data.search.madeFrom !== undefined;
   const refuse = async (error: unknown) =>
     setFailure(
       props.api
         ? await explainRefusal(props.api, error)
         : { error, items: new Map() },
     );
+  // The pages after the first, until the first changes.
+  const more = useMorePages(data, data.nextCursor, props.onMore, (error) => {
+    void refuse(error);
+  });
+  const seen = new Set(data.items.map((item) => item.id));
+  const items = [
+    ...data.items,
+    ...more.pages
+      .flatMap((page) => page.items)
+      .filter((item) => !seen.has(item.id)),
+  ];
+  const all = {
+    ...data,
+    related: new Map([
+      ...data.related,
+      ...more.pages.flatMap((page) => [...page.related]),
+    ]),
+  };
+  const depth = data.search.madeFrom !== undefined;
 
   return (
     <>
@@ -535,28 +529,14 @@ export function ItemList(props: {
         <div>
           <Button
             variant="secondary"
-            disabled={loading}
-            aria-busy={loading}
+            disabled={more.loading}
+            aria-busy={more.loading}
             onClick={() => {
-              const cursor = more.cursor;
-              if (!cursor) return;
-              setLoading(true);
               setFailure(null);
-              props
-                .onMore(cursor)
-                .then((page) =>
-                  setMore((current) => ({
-                    ...current,
-                    items: [...current.items, ...page.items],
-                    cursor: page.nextCursor,
-                    related: new Map([...current.related, ...page.related]),
-                  })),
-                )
-                .catch(refuse)
-                .finally(() => setLoading(false));
+              more.more();
             }}
           >
-            {t(loading ? "app.loading" : "app.items.more")}
+            {t(more.loading ? "app.loading" : "app.items.more")}
           </Button>
         </div>
       ) : null}

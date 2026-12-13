@@ -33,8 +33,10 @@ import {
   groupBySeason,
   nextFreeEpisode,
   parseItemSearch,
+  proposedEpisode,
 } from "./items/data.ts";
 import { RefusalMessage } from "./items/failure.tsx";
+import { addPage, morePagesOf, pageFailed } from "./items/more.ts";
 import { itemPanelsFor } from "./items/panels.tsx";
 import { createAppRouter } from "./router.tsx";
 
@@ -120,8 +122,11 @@ const programmes: Programme[] = [
   },
 ];
 
+/** An item with more history than one page: the older entries wait. */
+const longHistory = itemOf(id(4), { title: "A much-changed promo" });
+
 /** The server, made up: it answers the items routes and nothing else. */
-const api = (async (route: unknown) => {
+const api = (async (route: unknown, options?: { params?: unknown }) => {
   if (route === itemRoutes.listItems) {
     return { items: [episode45], nextCursor: null };
   }
@@ -130,7 +135,19 @@ const api = (async (route: unknown) => {
     return { item: episode45, sources: [], derived: [] };
   }
   if (route === itemRoutes.listItemHistory) {
-    return { entries: [], nextCursor: null };
+    const { itemId } = (options?.params ?? {}) as { itemId?: string };
+    if (itemId !== longHistory.id) return { entries: [], nextCursor: null };
+    return {
+      entries: [
+        {
+          id: id(40),
+          actorId: ME,
+          at: "2026-12-11T09:00:00.000Z",
+          changes: { title: { old: "A promo", new: longHistory.title } },
+        },
+      ],
+      nextCursor: "older",
+    };
   }
   if (route === itemRoutes.listTrash) {
     return { items: [mine, theirs], nextCursor: null };
@@ -287,6 +304,66 @@ describe("the items pages", () => {
     expect(nextFreeEpisode(items, "per_season", 3)).toBe(1);
     expect(nextFreeEpisode(items, "per_season", null)).toBe(2);
     expect(nextFreeEpisode(items, "across_seasons", 3)).toBe(8);
+  });
+
+  it("drops a next page that arrives after the filters changed", () => {
+    const first = { search: { q: "promo" } };
+    const loading = {
+      ...morePagesOf<object, string>(first, "c1"),
+      loading: true,
+    };
+    // The page arrives for the list it was asked for: it is added.
+    expect(addPage(loading, first, "page 2", "c2")).toEqual({
+      of: first,
+      pages: ["page 2"],
+      cursor: "c2",
+      loading: false,
+    });
+    // The filters changed meanwhile: the new list stays as it is, with its
+    // own cursor and no items of the old question.
+    const other = { search: { q: "trailer" } };
+    const now = morePagesOf<object, string>(other, "t1");
+    expect(addPage(now, first, "page 2", "c2")).toBe(now);
+    expect(pageFailed(now, first)).toBe(now);
+    expect(pageFailed(loading, first).loading).toBe(false);
+  });
+
+  it("offers the older history of an item with more than one page of it", async () => {
+    const page = await renderAt(`/items/${longHistory.id}`);
+    expect(page).toContain("Show older changes");
+    const arabic = await renderAt(`/items/${longHistory.id}`, {}, "ar");
+    expect(arabic).toContain("عرض التغييرات الأقدم");
+    // All of it on one page: nothing more to ask for.
+    expect(await renderAt(`/items/${episode45.id}`)).not.toContain(
+      "Show older changes",
+    );
+  });
+
+  it("proposes the episode from the numbering the programme has now, and keeps one typed", () => {
+    const items = [
+      itemOf(id(21), { season: 1, episode: 1 }),
+      itemOf(id(22), { season: 1, episode: 2 }),
+      itemOf(id(23), { season: 2, episode: 1 }),
+    ];
+    const form = { items, more: false, season: 2, typed: null };
+    expect(proposedEpisode({ ...form, numbering: "per_season" })).toBe("2");
+    // Numbered across seasons now: 2 is season 1's, so 3 is proposed.
+    expect(proposedEpisode({ ...form, numbering: "across_seasons" })).toBe("3");
+    // A number typed over the proposal stays, whatever the numbering.
+    expect(
+      proposedEpisode({ ...form, numbering: "across_seasons", typed: "9" }),
+    ).toBe("9");
+    expect(
+      proposedEpisode({ ...form, numbering: "across_seasons", typed: "" }),
+    ).toBe("");
+    // More items than the page read, or a season that is not a number:
+    // nothing is proposed.
+    expect(
+      proposedEpisode({ ...form, numbering: "per_season", more: true }),
+    ).toBe("");
+    expect(
+      proposedEpisode({ ...form, numbering: "per_season", season: undefined }),
+    ).toBe("");
   });
 
   it("renders in Arabic, with the default types translated", async () => {

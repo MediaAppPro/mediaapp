@@ -324,6 +324,7 @@
   "app.items.remove.description": "يُحذف العنصر وسجلّ تغييراته. وتبقى العناصر المأخوذة منه، ويظهر مصدرها محذوفًا. لا يمكن التراجع عن ذلك.",
   "app.items.history": "السجلّ",
   "app.items.history.none": "لا تغييرات بعد.",
+  "app.items.history.more": "عرض التغييرات الأقدم",
   "app.items.history.created": "أنشأ العنصر",
   "app.items.history.trashed": "نقله إلى سلة المحذوفات",
   "app.items.history.restored": "استعاده من سلة المحذوفات",
