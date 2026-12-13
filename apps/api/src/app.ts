@@ -24,6 +24,7 @@ import { type AuthServices, createAccess, registerAuth } from "./auth.ts";
 import { registerBootstrap } from "./bootstrap.ts";
 import { registerModuleAdmin } from "./module-admin.ts";
 import { mountModuleRoutes } from "./module-routes.ts";
+import { registerNotifications } from "./notifications.ts";
 import { installed } from "./modules.ts";
 
 declare module "fastify" {
@@ -142,6 +143,7 @@ export function buildApp(
     const access = createAccess(services);
     registerBootstrap(app, registry, services, access);
     registerModuleAdmin(app, registry, services, access);
+    registerNotifications(app, registry, services, access);
     mountModuleRoutes(app, registry, services, access);
   }
 

@@ -85,6 +85,41 @@ export {
   releaseParkedJobs,
 } from "./modules/jobs.ts";
 export { createModuleRuntime } from "./modules/runtime.ts";
+export { createDailyJobs } from "./modules/daily-jobs.ts";
+export type {
+  DailyJob,
+  DailyJobs,
+  DailyJobsOptions,
+} from "./modules/daily-jobs.ts";
+export { coreDailyJobs } from "./core-daily-jobs.ts";
+export type { QueuedJob } from "./modules/outbox.ts";
+export {
+  NOTIFICATION_DELIVERY_JOB,
+  deliverNotification,
+} from "./notifications/delivery.ts";
+export type { NotificationDelivery } from "./notifications/delivery.ts";
+export {
+  addNotificationMute,
+  countUnreadNotifications,
+  listNotificationMutes,
+  listNotificationTypes,
+  listNotifications,
+  markAllNotificationsRead,
+  markNotificationsRead,
+  removeNotificationMute,
+  setNotificationPreference,
+} from "./notifications/inbox.ts";
+export type {
+  InboxPage,
+  InboxQuery,
+  NotificationMute,
+  NotificationTypeSetting,
+  Recipient,
+} from "./notifications/inbox.ts";
+export {
+  NOTIFICATION_RETENTION_DAYS,
+  deleteExpiredNotifications,
+} from "./notifications/retention.ts";
 export type {
   ModuleRuntime,
   ModuleRuntimeOptions,

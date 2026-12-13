@@ -19,6 +19,7 @@ export type {
   ModuleLogger,
   ModuleManifest,
   ModuleUser,
+  NotificationTypeDeclaration,
   PermissionDeclaration,
   RequestModuleContext,
   WhenDisabled,

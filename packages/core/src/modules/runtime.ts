@@ -3,6 +3,10 @@ import { inArray, sql } from "drizzle-orm";
 import type { Redis } from "ioredis";
 import type { Database, Transaction } from "../db/client.ts";
 import { outbox } from "../db/schema.ts";
+import {
+  NOTIFICATION_DELIVERY_JOB,
+  deliverNotification,
+} from "../notifications/delivery.ts";
 import type { MembershipServices } from "../organizations/organizations.ts";
 import { createModuleContext } from "./context.ts";
 import {
@@ -221,10 +225,19 @@ export function createModuleRuntime({
     await hook(contextFor(moduleId, queued.orgId, { jobId: queued.id }));
   }
 
+  /** Runs one of core's own jobs. */
+  async function runCore(queued: QueuedJob): Promise<void> {
+    if (queued.name === NOTIFICATION_DELIVERY_JOB) {
+      await deliverNotification(services, registry, queued);
+      return;
+    }
+    await runLifecycle(queued);
+  }
+
   async function run(job: Job<QueuedJob>): Promise<void> {
     const queued = job.data;
     const moduleId = jobModule(queued.name);
-    if (moduleId === "core") return runLifecycle(queued);
+    if (moduleId === "core") return runCore(queued);
     const definition = registry.module(moduleId)?.jobs?.[queued.name];
     if (!definition) {
       throw new Error(`no installed module has job "${queued.name}"`);

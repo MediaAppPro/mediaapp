@@ -2,8 +2,10 @@ import {
   DatabaseVersionError,
   SLOW_TRANSACTION_MS,
   checkPostgresVersion,
+  coreDailyJobs,
   createAuth,
   createCache,
+  createDailyJobs,
   createDatabase,
   createModuleRuntime,
   createQueueConnection,
@@ -65,6 +67,7 @@ const app = buildApp(
   },
 );
 // Events and jobs: the outbox relay and the workers.
+const queueConnection = createQueueConnection(env.cacheUrl);
 const runtime = createModuleRuntime({
   services: {
     db: database.db,
@@ -73,13 +76,20 @@ const runtime = createModuleRuntime({
     onCacheError,
   },
   registry: app.modules,
-  connection: createQueueConnection(env.cacheUrl),
+  connection: queueConnection,
   log: app.log,
   ...(process.env["NODE_ENV"] === "production"
     ? {}
     : { slowTransactionMs: SLOW_TRANSACTION_MS }),
 });
 app.addHook("onClose", () => runtime.close());
+// Core's daily work, such as the notification retention.
+const dailyJobs = createDailyJobs({
+  connection: queueConnection,
+  jobs: coreDailyJobs(database.db),
+  log: app.log,
+});
+app.addHook("onClose", () => dailyJobs.close());
 
 reportConnectionError = (error) =>
   app.log.warn({ err: error }, "database connection closed");
@@ -106,6 +116,7 @@ try {
   }
 
   runtime.start();
+  await dailyJobs.start();
   await app.listen({ port, host });
 } catch (error) {
   if (

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { type Transaction, withOrgContext } from "../db/client.ts";
+import { writeNotification } from "../notifications/delivery.ts";
 import type { MembershipServices } from "../organizations/organizations.ts";
 import { isModuleEnabled } from "./enabled.ts";
 import {
@@ -172,6 +173,23 @@ export function createModuleContext(input: ModuleContextInput): ModuleContext {
           return id;
         },
       };
+    },
+    async notify(type, input) {
+      const tx = currentTransaction(orgId);
+      if (!tx) {
+        throw new Error(
+          "ctx.notify must be called inside ctx.db.tx, so nothing is sent for a change that rolls back",
+        );
+      }
+      return writeNotification(
+        tx,
+        registry,
+        orgId,
+        moduleId,
+        user?.id ?? null,
+        type,
+        input,
+      );
     },
     async capability<T>(name: string): Promise<T | undefined> {
       const provider = registry.provider(name);

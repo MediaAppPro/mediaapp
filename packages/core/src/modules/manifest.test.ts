@@ -291,6 +291,78 @@ describe("validateManifest", () => {
     });
   });
 
+  describe("notifications", () => {
+    it("accepts types with a default", () => {
+      expect(
+        validateManifest({
+          id: "projects",
+          notifications: {
+            task_assigned: { default: "on" },
+            task_changed: { default: "off" },
+            due2: { default: "on" },
+          },
+        }),
+      ).toEqual([]);
+    });
+
+    for (const key of [
+      "TaskAssigned",
+      "task-assigned",
+      "projects.task_assigned",
+      "_task",
+      "task_",
+      "task__assigned",
+      "1task",
+      "",
+      "a".repeat(64),
+    ]) {
+      it(`rejects the type key ${JSON.stringify(key)}`, () => {
+        const problems = validateManifest({
+          id: "projects",
+          notifications: { [key]: { default: "on" } },
+        });
+        expect(problems).toHaveLength(1);
+        expect(problems[0]).toContain("notification type");
+      });
+    }
+
+    it("requires default to be on or off", () => {
+      for (const value of [undefined, "yes", true]) {
+        const problems = validateManifest(
+          loose({
+            id: "projects",
+            notifications: { task_assigned: { default: value } },
+          }),
+        );
+        expect(problems).toEqual([
+          'module "projects" notification type "task_assigned" must declare default as "on" or "off"',
+        ]);
+      }
+    });
+
+    it("rejects unknown fields on a type", () => {
+      const problems = validateManifest(
+        loose({
+          id: "projects",
+          notifications: {
+            task_assigned: { default: "on", channel: "email" },
+          },
+        }),
+      );
+      expect(problems).toEqual([
+        'module "projects" notification type "task_assigned" has unknown field "channel"',
+      ]);
+    });
+
+    it("rejects notifications that are not an object of types", () => {
+      for (const notifications of [[], "task_assigned", { task: null }]) {
+        expect(
+          validateManifest(loose({ id: "projects", notifications })),
+        ).toHaveLength(1);
+      }
+    });
+  });
+
   describe("migrations", () => {
     it("accepts a file: URL", () => {
       expect(

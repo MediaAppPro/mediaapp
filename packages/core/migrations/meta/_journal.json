@@ -71,6 +71,20 @@
       "when": 1797090676800,
       "tag": "0009_module_enabled_at",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1797156148620,
+      "tag": "0014_notifications",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1797156169920,
+      "tag": "0015_notifications_rls",
+      "breakpoints": true
     }
   ]
 }
