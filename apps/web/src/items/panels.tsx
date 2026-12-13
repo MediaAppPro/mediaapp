@@ -72,7 +72,7 @@ export function ItemPanels(props: {
   const { t } = useTranslation();
   return props.panels.map(({ moduleId, key, Panel }) => (
     <section
-      key={key}
+      key={`${key}:${props.itemId}`}
       data-panel={key}
       aria-label={t(key, { ns: moduleId })}
       className="flex flex-col gap-3"

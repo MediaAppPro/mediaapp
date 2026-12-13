@@ -137,6 +137,18 @@ export function ItemFilters(props: {
   const { t } = useTranslation();
   const { data, search, onChange } = props;
   const [text, setText] = useState(search.q ?? "");
+  // The words this box last sent, and the words the address last had. When
+  // the address changes from elsewhere (the filters cleared), the box shows
+  // what it now says; its own change leaves what is being typed alone.
+  const [sent, setSent] = useState(search.q ?? "");
+  const [seen, setSeen] = useState(search.q ?? "");
+  if ((search.q ?? "") !== seen) {
+    setSeen(search.q ?? "");
+    if ((search.q ?? "") !== sent) {
+      setText(search.q ?? "");
+      setSent(search.q ?? "");
+    }
+  }
   const [season, setSeason] = useState(
     search.season === undefined ? "" : String(search.season),
   );
@@ -147,6 +159,7 @@ export function ItemFilters(props: {
     if (wanted === (search.q ?? "")) return;
     const timer = setTimeout(() => {
       const rest = without(search, "q");
+      setSent(wanted);
       onChange(wanted === "" ? rest : { ...rest, q: wanted });
     }, 300);
     return () => clearTimeout(timer);

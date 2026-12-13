@@ -826,6 +826,9 @@ export function ItemPage() {
   const itemId = data.lineage.item.id;
   return (
     <ItemView
+      // A fresh page per item: nothing typed, refused or failed on one item
+      // stays on the next.
+      key={itemId}
       data={data}
       api={api}
       abilities={itemAbilities(permissions)}

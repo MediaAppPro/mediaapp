@@ -335,7 +335,9 @@ function AddToProgramme(props: {
         forSeason === "" ? null : Number(forSeason),
       ),
     );
-  const [episode, setEpisode] = useState(proposed(season));
+  // Only what the page has read can be counted: with more items than that,
+  // no number is proposed.
+  const [episode, setEpisode] = useState(data.more ? "" : proposed(season));
   const [typed, setTyped] = useState(false);
   const [busy, setBusy] = useState(false);
   const valid =
@@ -391,7 +393,7 @@ function AddToProgramme(props: {
               onChange={(event) => {
                 const value = event.currentTarget.value.trim();
                 setSeason(value);
-                if (!typed && validNumber(value, SEASON_MAX)) {
+                if (!typed && !data.more && validNumber(value, SEASON_MAX)) {
                   setEpisode(proposed(value));
                 }
               }}
@@ -441,6 +443,8 @@ export function ProgrammeView(props: {
   const { data, abilities } = props;
   const { programme } = data;
   const [failure, setFailure] = useState<Refusal | null>(null);
+  // Counts the items added here: the form starts again after each.
+  const [added, setAdded] = useState(0);
   const attempt =
     <A,>(step: (input: A) => Promise<void>) =>
     async (input: A) => {
@@ -480,9 +484,12 @@ export function ProgrammeView(props: {
       ) : null}
       {abilities.create && !archived ? (
         <AddToProgramme
-          key={data.items.length}
+          key={`${programme.id}:${added}`}
           data={data}
-          onAdd={attempt(props.onAdd)}
+          onAdd={async (input) => {
+            await attempt(props.onAdd)(input);
+            setAdded((count) => count + 1);
+          }}
         />
       ) : null}
       {seasons.length === 0 ? (
@@ -547,6 +554,7 @@ export function ProgrammePage() {
   const programmeId = data.programme.id;
   return (
     <ProgrammeView
+      key={programmeId}
       data={data}
       api={api}
       abilities={itemAbilities(permissions)}
