@@ -43,6 +43,7 @@ export {
   notificationTarget,
   notificationType,
   notifyInput,
+  splitNotificationCursor,
 } from "./schemas/notifications.ts";
 export type {
   Notification,

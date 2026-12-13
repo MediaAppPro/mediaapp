@@ -802,6 +802,25 @@ describe("notifications", () => {
       );
       expect(cursor.statusCode).toBe(400);
     });
+
+    it("refuses a cursor whose id or time does not parse, before it reaches the database", async () => {
+      await notify("task_assigned", { to: [ben.id] });
+      await deliverPending();
+      const id = "0193b5f0-7c1e-7d3a-9f00-123456789abc";
+      for (const cursor of [
+        `2026-12-13T12:00:00.000000Z_${"-".repeat(36)}`,
+        `2026-02-31T12:00:00.000000Z_${id}`,
+        `2026-12-13T25:00:00.000000Z_${id}`,
+      ]) {
+        const response = await call(
+          "GET",
+          `/api/notifications?cursor=${encodeURIComponent(cursor)}`,
+          ben.cookie,
+        );
+        expect(response.statusCode).toBe(400);
+        expect(response.json().code).toBe("error.request.invalid");
+      }
+    });
   });
 
   describe("retention", () => {
