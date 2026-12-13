@@ -18,7 +18,7 @@ import { violatedConstraint } from "../db/errors.ts";
 import { itemLinkKinds, itemProgrammes, itemTypes } from "../db/schema.ts";
 import { CoreError } from "../errors.ts";
 import type { ModuleContext } from "../modules/manifest.ts";
-import { checkRead, parseInput, requireUser } from "./common.ts";
+import { checkRead, lockLinks, parseInput, requireUser } from "./common.ts";
 
 /** The most clashing numbers a refused numbering change lists. */
 const CLASHES_LISTED = 20;
@@ -313,8 +313,11 @@ export function itemCatalog(ctx: ModuleContext) {
         ctx.db.tx(async (tx) => {
           // The programme's items first, in id order, then the programme:
           // the order in which changing an item takes the same locks, so
-          // the two never wait on each other.
+          // the two never wait on each other. A change that links an item
+          // to a source also locks the source, so the link lock comes
+          // before both.
           if (change.episodeNumbering) {
+            await lockLinks(tx, orgId);
             await tx.execute(sql`
               select id from core.items
               where org_id = ${orgId} and programme_id = ${id}::uuid
