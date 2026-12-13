@@ -415,9 +415,11 @@ Restoring brings everything back. When the item is removed for good, each
 module deletes its own data for that item on `items.item.deleted`; the handler
 is idempotent. A module that was disabled at that moment does not receive the
 event, so in `onEnable` it asks the capability which of the item ids it holds
-still exist, and deletes the rest. Items made from a deleted item are not
-deleted: they keep the id of what they were made from, and the item page shows
-the source as deleted.
+still exist, in the trash or not, and deletes the rest. A handler that writes
+a module's data for an item first checks through the capability that the item
+has not been removed for good, so an event delivered late does not bring that
+data back. Items made from a deleted item are not deleted: they keep the id
+of what they were made from, and the item page shows the source as deleted.
 
 **The web side.** A module's web package may add a panel to the item page
 with `itemPanels` in its web manifest (section 15). The panel loads its own
@@ -428,7 +430,8 @@ data from the module's API. It is not shown while the module is disabled.
 `search` is a required capability declared by core (section 16). Core's
 default provider is PostgreSQL: full-text search, plus `pg_trgm` for parts of
 words. A provider indexes documents and answers queries; it knows nothing
-about items.
+about items. All three calls are scoped to the current organization: a
+provider never returns, changes or removes another organization's documents.
 
 | Call                                        | Purpose                                                                                                                                                 |
 | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
