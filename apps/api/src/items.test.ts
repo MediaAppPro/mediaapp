@@ -636,6 +636,54 @@ describe("items", () => {
       }
     });
 
+    it("takes the link lock for a numbering change, as for a link to a source", async () => {
+      // A numbering change locks the programme's numbered items; a link locks
+      // its item, then its source. Both take the organization's link lock
+      // first, so neither holds a row the other waits on.
+      const programmeId = await createProgramme("Linked Numbers");
+      const items = await asOwner();
+      const a = await create({ title: "E1", programmeId, episode: 1 });
+      const b = await create({ title: "E2", programmeId, episode: 2 });
+      let calls: Promise<unknown>[] = [];
+      // The test's pool is small: the lock is held, and the waiters counted,
+      // on one connection.
+      await withOrgContext(database.client.db, orgA, async (tx) => {
+        await tx.execute(
+          sql`select pg_advisory_xact_lock(hashtextextended(${`core.items.made_from:${orgA}`}, 0))`,
+        );
+        const waiting = async () => {
+          const { rows } = await tx.execute<{ n: number }>(sql`
+            select count(*)::int as n from pg_locks
+            where locktype = 'advisory' and not granted
+              and database = (select oid from pg_database
+                              where datname = current_database())`);
+          return rows[0]?.n ?? 0;
+        };
+        calls = [
+          call(owner.cookie, "PATCH", `/api/items/programmes/${programmeId}`, {
+            episodeNumbering: "across_seasons",
+          }),
+          items.update(b.id, { madeFromId: a.id, madeFromKindId: kinds.cut }),
+          items.create({
+            title: "Cut of E1",
+            programmeId,
+            madeFromId: a.id,
+            madeFromKindId: kinds.cut,
+          }),
+        ];
+        await eventually(async () => (await waiting()) === calls.length);
+      });
+      const [setting, linked, made] = (await Promise.all(calls)) as [
+        { statusCode: number },
+        Item,
+        Item,
+      ];
+      expect(setting.statusCode).toBe(200);
+      expect(linked.madeFromId).toBe(a.id);
+      expect(linked.episode).toBeNull();
+      expect(made.madeFromId).toBe(a.id);
+    });
+
     it("allows the change when nothing clashes, and numbers by the new setting", async () => {
       const programmeId = await createProgramme("Switching");
       await create({ title: "S1E1", programmeId, season: 1, episode: 1 });
