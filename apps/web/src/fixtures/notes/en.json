@@ -7,5 +7,9 @@
   "notes.count_one": "{{count}} note",
   "notes.count_other": "{{count}} notes",
   "notes.panel": "Notes on this item",
-  "notes.panel.body": "Two notes."
+  "notes.panel.body": "Two notes.",
+  "notes.notifications.note_shared": "{{actor}} shared the note “{{title}}” with you",
+  "notes.notifications.note_shared.label": "A note is shared with me",
+  "notes.notifications.note_due": "The note “{{title}}” is due today",
+  "notes.notifications.note_due.label": "A note of mine is due"
 }

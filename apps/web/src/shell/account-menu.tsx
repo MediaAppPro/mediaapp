@@ -30,7 +30,9 @@ import {
   TooltipTrigger,
   useLocale,
 } from "@mediaapp/ui";
+import { Link } from "@tanstack/react-router";
 import {
+  BellIcon,
   BugIcon,
   LanguagesIcon,
   LogOutIcon,
@@ -48,7 +50,7 @@ import { useThemeChoice } from "./theme-choice.ts";
 
 /**
  * The account button at the end of the rail and its menu: who is signed in
- * and their role, the language, the colour scheme, the bug report and
+ * and their role, their notification settings, the language, the colour scheme, the bug report and
  * feedback entries, and "Sign out". The two report entries are part of the
  * shell and have no setting that hides them.
  */
@@ -115,6 +117,10 @@ export function AccountMenu(props: {
             </DropdownMenuLabel>
           </DropdownMenuGroup>
           <DropdownMenuSeparator />
+          <DropdownMenuItem render={<Link to="/account/notifications" />}>
+            <BellIcon />
+            {t("app.notifications.settings.title")}
+          </DropdownMenuItem>
           <DropdownMenuSub>
             <DropdownMenuSubTrigger>
               <LanguagesIcon />

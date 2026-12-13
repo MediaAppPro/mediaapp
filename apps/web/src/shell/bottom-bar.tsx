@@ -1,6 +1,7 @@
 // The shell below 1024px (ui-direction-f-small-screens.md, section 2): a
-// floating bottom bar with the first three destinations and "More", which
-// opens a sheet with everything else the rail and the account menu hold.
+// floating bottom bar with Home, Items, Inbox and "More", which opens a
+// sheet with everything else the rail and the account menu hold, the
+// modules' entries included (#92, decision 6).
 import {
   LOCALES,
   type Locale,
@@ -23,12 +24,15 @@ import {
   useLocale,
 } from "@mediaapp/ui";
 import { Link, useLocation } from "@tanstack/react-router";
+import type { TFunction } from "i18next";
 import {
+  BellIcon,
   BlocksIcon,
   BugIcon,
   ChevronRightIcon,
   EllipsisIcon,
   HouseIcon,
+  InboxIcon,
   LayersIcon,
   LogOutIcon,
   MessageSquareIcon,
@@ -40,24 +44,24 @@ import { errorMessage } from "../explain.ts";
 import { useChooseLocale } from "../language.ts";
 import { isAdmin } from "../module-admin.ts";
 import type { NavigationItem } from "../navigation.ts";
+import { CountBadge } from "../notifications/parts.tsx";
 import type { Theme } from "../preferences.ts";
 import { Failure } from "../pages/entry.tsx";
 import type { ReportKind } from "./feedback.tsx";
 import { useThemeChoice } from "./theme-choice.ts";
 
-/** How many destinations the bar shows before "More". */
-const IN_BAR = 3;
-
 /** The colour schemes in the order the sheet offers them. */
 const APPEARANCES: readonly Theme[] = ["light", "dark", "system"];
 
 /** A destination of the bar or the sheet: where it leads and its icon. */
-interface Destination {
+export interface Destination {
   key: string;
   to: string;
   label: string;
   icon: ReactNode;
   exact?: boolean;
+  /** Its name for screen readers, when that says more than the label. */
+  name?: string;
 }
 
 /** Whether the page at `pathname` is `path` or under it. */
@@ -315,24 +319,21 @@ function MoreSheet(props: {
 }
 
 /**
- * The bottom bar: a floating pill with the first three destinations, in the
- * rail's order, and "More". The current one has the sliding indicator;
- * "More" has it for the pages inside it and while its sheet is open.
+ * What the bar and the "More" sheet lead to. The bar is always Home, Items
+ * (for those who read items) and Inbox, whatever modules are on; the
+ * modules' entries, the notification settings and the organization's pages
+ * are in "More". Home lists the modules' entries too.
  */
-export function BottomBar(props: {
+export function shellDestinations(input: {
+  t: TFunction;
+  items: boolean;
   navigation: readonly NavigationItem[];
   role: Role;
-  /** Whether the user reads items: the "Items" entry, after Home. */
-  items: boolean;
-  user?: SessionUser;
-  onSignOut?: () => Promise<void>;
-}) {
-  const { t } = useTranslation();
-  const pathname = useLocation({ select: (location) => location.pathname });
-  // While the sheet is open the indicator is on "More", and the current
-  // page's entry looks like the others.
-  const [open, setOpen] = useState(false);
-  const destinations: Destination[] = [
+  unreadCount: number | null;
+}): { bar: Destination[]; rest: Destination[] } {
+  const { t } = input;
+  const count = input.unreadCount ?? 0;
+  const bar: Destination[] = [
     {
       key: "home",
       to: "/",
@@ -340,7 +341,7 @@ export function BottomBar(props: {
       label: t("app.nav.home"),
       icon: <HouseIcon aria-hidden="true" />,
     },
-    ...(props.items
+    ...(input.items
       ? [
           {
             key: "items",
@@ -350,17 +351,37 @@ export function BottomBar(props: {
           },
         ]
       : []),
-    ...props.navigation.map((item) => {
-      const label = t(item.key, { ns: item.moduleId });
-      return {
-        key: item.key,
-        to: item.path,
-        label,
-        icon: entryIcon(item, label),
-      };
-    }),
+    {
+      key: "inbox",
+      to: "/inbox",
+      label: t("app.inbox.title"),
+      ...(count > 0 ? { name: t("app.inbox.name.unread", { count }) } : {}),
+      icon: (
+        <span className="relative flex">
+          <InboxIcon aria-hidden="true" />
+          <span className="absolute -inset-bs-1.5 -inset-e-2.5">
+            <CountBadge count={input.unreadCount} />
+          </span>
+        </span>
+      ),
+    },
   ];
-  const organization: Destination[] = isAdmin(props.role)
+  const modules = input.navigation.map((item): Destination => {
+    const label = t(item.key, { ns: item.moduleId });
+    return {
+      key: item.key,
+      to: item.path,
+      label,
+      icon: entryIcon(item, label),
+    };
+  });
+  const own: Destination = {
+    key: "notification-settings",
+    to: "/account/notifications",
+    label: t("app.notifications.settings.title"),
+    icon: <BellIcon aria-hidden="true" />,
+  };
+  const organization: Destination[] = isAdmin(input.role)
     ? [
         {
           key: "members",
@@ -376,11 +397,39 @@ export function BottomBar(props: {
         },
       ]
     : [];
-  const bar = destinations.slice(0, IN_BAR);
-  const rest = [...destinations.slice(IN_BAR), ...organization];
+  return { bar, rest: [...modules, own, ...organization] };
+}
+
+/**
+ * The bottom bar: a floating pill with Home, Items, Inbox and "More". The
+ * current one has the sliding indicator; "More" has it for the pages inside
+ * it and while its sheet is open.
+ */
+export function BottomBar(props: {
+  navigation: readonly NavigationItem[];
+  role: Role;
+  /** Whether the user reads items: the "Items" entry, after Home. */
+  items: boolean;
+  /** The unread count on the Inbox entry; null before it is known. */
+  unreadCount: number | null;
+  user?: SessionUser;
+  onSignOut?: () => Promise<void>;
+}) {
+  const { t } = useTranslation();
+  const pathname = useLocation({ select: (location) => location.pathname });
+  // While the sheet is open the indicator is on "More", and the current
+  // page's entry looks like the others.
+  const [open, setOpen] = useState(false);
+  const { bar, rest } = shellDestinations({
+    t,
+    items: props.items,
+    navigation: props.navigation,
+    role: props.role,
+    unreadCount: props.unreadCount,
+  });
   // One destination is current: the longest path the page is within, so a
   // page under another destination's path marks only its own.
-  const current = [...destinations, ...organization]
+  const current = [...bar, ...rest]
     .filter((destination) =>
       destination.exact
         ? pathname === destination.to
@@ -405,6 +454,9 @@ export function BottomBar(props: {
                 to={destination.to as never}
                 activeOptions={{ exact: destination.exact ?? false }}
                 className={barItem}
+                {...(destination.name
+                  ? { "aria-label": destination.name }
+                  : {})}
                 {...(!open && destination === current
                   ? { "data-current": "" }
                   : {})}

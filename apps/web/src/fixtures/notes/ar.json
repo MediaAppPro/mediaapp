@@ -11,5 +11,9 @@
   "notes.count_many": "{{count}} ملاحظة",
   "notes.count_other": "{{count}} ملاحظة",
   "notes.panel": "ملاحظات على هذا العنصر",
-  "notes.panel.body": "ملاحظتان."
+  "notes.panel.body": "ملاحظتان.",
+  "notes.notifications.note_shared": "شارك {{actor}} معك الملاحظة «{{title}}»",
+  "notes.notifications.note_shared.label": "مشاركة ملاحظة معي",
+  "notes.notifications.note_due": "موعد الملاحظة «{{title}}» اليوم",
+  "notes.notifications.note_due.label": "حلول موعد ملاحظة لي"
 }

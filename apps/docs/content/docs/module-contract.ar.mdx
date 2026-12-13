@@ -431,6 +431,9 @@ export default defineWebModule({
       icon: ListChecksIcon,
     },
   ],
+  notifications: {
+    task_assigned: { to: ({ taskId }) => `/projects/tasks/${String(taskId)}` },
+  },
   messages: { en: () => import("./en.json"), ar: () => import("./ar.json") },
 });
 ```
@@ -448,6 +451,12 @@ export default defineWebModule({
 - تسمّي الوحدة نفسها في رسائلها: `<id>.name`، واختياريًا `<id>.description`،
   وهو سطر واحد عمّا تصلح له. يعرضهما التطبيق حيث يسرد الوحدات المثبّتة، حتى
   والوحدة متوقفة. والوحدة التي بلا اسم تُعرض بمعرّفها.
+- كل نوع إشعار يصرّح به بيان الخادم يُدرج تحت `notifications` مع `to`، وهي
+  تبني مسار التطبيق الذي يفتحه الإشعار من معاملات هدفه. وسطره في الإشعارات هو
+  الرسالة `<id>.notifications.<type>` مع معاملات الإشعار و`actor`، ومفتاحه في
+  صفحة الإعدادات عنوانه `<id>.notifications.<type>.label`. وكلاهما موجود
+  باللغتين (يتحقق من ذلك `webModuleMessageProblems` في اختبار). ولا يُعرض
+  إشعار لا يدرج بيان الويب نوعه.
 - لا تعرض حزمة الويب لوحدة ما بيانات قدرة أخرى إلا باستدعاء الواجهة البرمجية؛
   ولا تستورد أبدًا مكوّنات وحدة أخرى.
 

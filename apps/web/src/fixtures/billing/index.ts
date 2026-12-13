@@ -32,6 +32,9 @@ export default defineWebModule({
       },
     },
   ],
+  notifications: {
+    invoice_paid: { to: () => "/billing/list" },
+  },
   messages: {
     en: () => {
       loads.push("billing.en");

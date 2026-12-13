@@ -3,5 +3,7 @@
   "billing.nav.admin": "Billing settings",
   "billing.page.title": "All invoices",
   "billing.panel": "Invoices for this item",
-  "billing.panel.body": "No invoices."
+  "billing.panel.body": "No invoices.",
+  "billing.notifications.invoice_paid": "The invoice “{{number}}” is paid",
+  "billing.notifications.invoice_paid.label": "An invoice is paid"
 }

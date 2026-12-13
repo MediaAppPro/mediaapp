@@ -4,6 +4,7 @@ import {
   type Role,
   type SessionUser,
   itemRoutes,
+  notificationRoutes,
 } from "@mediaapp/shared";
 import type { WebModule } from "@mediaapp/ui";
 import {
@@ -39,6 +40,27 @@ import { TrashFailed, TrashLoading, TrashPage } from "./items/trash.tsx";
 import { listMembers } from "./member-admin.ts";
 import { isAdmin, listModules } from "./module-admin.ts";
 import { type NavigationItem, navigationFor } from "./navigation.ts";
+import { type UnreadCount, createUnreadCount } from "./notifications/count.ts";
+import {
+  type InboxFilter,
+  loadInbox,
+  parseInboxSearch,
+} from "./notifications/data.ts";
+import {
+  InboxFailed,
+  InboxLoading,
+  InboxPage,
+} from "./notifications/inbox-page.tsx";
+import {
+  type NotificationKinds,
+  notificationKindsFor,
+} from "./notifications/kinds.ts";
+import {
+  NotificationSettingsFailed,
+  NotificationSettingsLoading,
+  NotificationSettingsPage,
+  loadNotificationSettings,
+} from "./notifications/settings-page.tsx";
 import { Home, NotFound } from "./pages/home.tsx";
 import {
   MembersFailed,
@@ -60,6 +82,10 @@ interface AppContext {
   permissions: readonly string[];
   /** The item page's panels, from enabled modules. */
   itemPanels: readonly ItemPanelSlot[];
+  /** The notification types the enabled modules' web manifests declare. */
+  notificationKinds: NotificationKinds;
+  /** The unread count. Absent where there is no session. */
+  unread?: UnreadCount;
   /** Whether any module is turned on for the organization. */
   modulesOn: boolean;
   /** Who is signed in. Absent where there is no session, as on the preview. */
@@ -82,6 +108,7 @@ function Root() {
       navigation={context.navigation}
       role={context.role}
       items={context.permissions.includes(ITEM_PERMISSIONS.read)}
+      {...(context.unread ? { unread: context.unread } : {})}
       {...(context.user ? { user: context.user } : {})}
       {...(context.signOut ? { onSignOut: context.signOut } : {})}
     />
@@ -215,8 +242,46 @@ function createRouteTree(moduleRoutes: (root: AnyRoute) => AnyRoute[]) {
     pendingComponent: ItemLoading,
     errorComponent: ItemFailed,
   });
+  // The signed-in user's inbox and their notification settings (#92).
+  const inbox = createRoute({
+    getParentRoute: () => root,
+    path: "inbox",
+    validateSearch: parseInboxSearch,
+    loaderDeps: ({ search }): { filter: InboxFilter } => ({
+      filter: search.filter ?? "all",
+    }),
+    loader: ({ context, deps }) => {
+      if (!context.api) throw notFound();
+      return loadInbox(
+        context.api,
+        context.notificationKinds,
+        context.role,
+        deps.filter,
+      );
+    },
+    component: InboxPage,
+    pendingComponent: InboxLoading,
+    errorComponent: InboxFailed,
+  });
+  const notificationSettings = createRoute({
+    getParentRoute: () => root,
+    path: "account/notifications",
+    loader: ({ context }) => {
+      if (!context.api) throw notFound();
+      return loadNotificationSettings(
+        context.api,
+        context.notificationKinds,
+        context.role,
+      );
+    },
+    component: NotificationSettingsPage,
+    pendingComponent: NotificationSettingsLoading,
+    errorComponent: NotificationSettingsFailed,
+  });
   return root.addChildren([
     home,
+    inbox,
+    notificationSettings,
     settings,
     members,
     modules,
@@ -269,6 +334,15 @@ export function createAppRouter(options: {
       role: bootstrap.role,
       permissions: bootstrap.permissions,
       itemPanels: itemPanelsFor(modules, bootstrap),
+      notificationKinds: notificationKindsFor(modules, bootstrap),
+      ...(api
+        ? {
+            unread: createUnreadCount({
+              load: async () =>
+                (await api(notificationRoutes.countUnread)).count,
+            }),
+          }
+        : {}),
       modulesOn: enabled.size > 0,
       ...(user ? { user } : {}),
       ...(signOut ? { signOut } : {}),

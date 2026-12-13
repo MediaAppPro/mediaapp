@@ -28,14 +28,20 @@ dark/Arabic for each of four screens), which are not kept in the repository.
 - The icon rail is replaced by a floating bottom bar: a pill, 16px from the
   inline edges, 18px from the bottom plus the safe-area inset, with rim and a
   lift shadow.
-- The bar has four items: the first three navigation entries in their usual
-  order, and "More". Each item is an icon above a 11px label, at least 52px
-  high. The active item uses the shared sliding indicator (`strong` fill).
+- The bar has exactly four items, whatever modules are on: Home, Items,
+  Inbox and "More" (#92, decision 6). Items is shown only to people who may
+  read items; without it the bar has three. Inbox carries the unread count
+  (nothing at 0, "99+" above 99) and opens the inbox page. Each item is an
+  icon above a 11px label, at least 52px high. The active item uses the
+  shared sliding indicator (`strong` fill).
+- Module navigation entries are never in the bar. They are listed on the
+  Home page and in the "More" sheet.
 - "More" opens a bottom sheet with, in this order: the account (name,
-  organization and role, sign out); the remaining navigation entries and
-  organization pages (members, modules, settings); language; appearance;
-  "Report a bug", "Send feedback" and the version / update row. The two
-  feedback entries are always present, as on desktop.
+  organization and role, sign out); the modules' navigation entries, the
+  notification settings and the organization pages (members, modules,
+  settings); language; appearance; "Report a bug", "Send feedback" and the
+  version / update row. The two feedback entries are always present, as on
+  desktop.
 - The page header is one row: logo tile (44px), page title (20px) with one
   muted line under it, and at most two round buttons. Page-level tabs go
   under it as a full-width segmented control.

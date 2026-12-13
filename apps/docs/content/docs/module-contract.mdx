@@ -458,6 +458,9 @@ export default defineWebModule({
       icon: ListChecksIcon,
     },
   ],
+  notifications: {
+    task_assigned: { to: ({ taskId }) => `/projects/tasks/${String(taskId)}` },
+  },
   messages: { en: () => import("./en.json"), ar: () => import("./ar.json") },
 });
 ```
@@ -478,6 +481,14 @@ export default defineWebModule({
   `<id>.description`, one line on what it is for. The app shows them where
   it lists the installed modules, also while the module is disabled. A
   module without a name is shown by its id.
+- Each notification type the server manifest declares is listed under
+  `notifications` with `to`, which builds the app path a notification opens
+  from its target's parameters. Its line in the inbox is the message
+  `<id>.notifications.<type>`, given the notification's parameters and
+  `actor`; its switch on the settings page is labelled
+  `<id>.notifications.<type>.label`. Both exist in both languages
+  (`webModuleMessageProblems` in a test checks it). A notification whose type
+  the web manifest does not list is not shown.
 - A module's web package shows another capability's data only by calling the
   API; it never imports another module's components.
 
