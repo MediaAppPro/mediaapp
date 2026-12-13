@@ -84,11 +84,34 @@ export const notification = z.object({
 
 export type Notification = z.infer<typeof notification>;
 
-/** The position after the last notification of a page. */
+/**
+ * A cursor's two parts: the creation time to the microsecond, and the id.
+ * Neither is checked here; `notificationCursor` checks both.
+ */
+export function splitNotificationCursor(cursor: string): {
+  createdAt: string;
+  id: string;
+} {
+  const at = cursor.lastIndexOf("_");
+  return { createdAt: cursor.slice(0, at), id: cursor.slice(at + 1) };
+}
+
+/**
+ * The position after the last notification of a page. Both parts are
+ * checked as a real time and a UUID, so the query that casts them never
+ * fails on, say, February 31st.
+ */
 export const notificationCursor = z
   .string()
   .max(100)
-  .regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z_[0-9a-f-]{36}$/);
+  .regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z_[0-9a-f-]{36}$/)
+  .refine((cursor) => {
+    const parts = splitNotificationCursor(cursor);
+    return (
+      timestamp.safeParse(parts.createdAt).success &&
+      id.safeParse(parts.id).success
+    );
+  });
 
 export const NOTIFICATION_PAGE_MAX = 100;
 

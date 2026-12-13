@@ -1,4 +1,4 @@
-import type { Notification } from "@mediaapp/shared";
+import { splitNotificationCursor, type Notification } from "@mediaapp/shared";
 import { and, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import type { Database, Transaction } from "../db/client.ts";
 import {
@@ -75,12 +75,6 @@ export interface InboxPage {
   nextCursor: string | null;
 }
 
-/** A cursor: the creation time to the microsecond, and the id. */
-function parseCursor(cursor: string): { createdAt: string; id: string } {
-  const at = cursor.lastIndexOf("_");
-  return { createdAt: cursor.slice(0, at), id: cursor.slice(at + 1) };
-}
-
 /** The inbox, newest first, a page at a time. */
 export function listNotifications(
   db: Database,
@@ -91,7 +85,7 @@ export function listNotifications(
   return asRecipient(db, recipient, async (tx) => {
     const modules = await shownModules(tx, registry, recipient.orgId);
     if (modules.length === 0) return { notifications: [], nextCursor: null };
-    const after = cursor ? parseCursor(cursor) : undefined;
+    const after = cursor ? splitNotificationCursor(cursor) : undefined;
     const rows = await tx
       .select({
         id: notifications.id,
