@@ -1,3 +1,5 @@
+import { SEARCH_CAPABILITY } from "@mediaapp/shared";
+import { createPostgresSearch } from "../search/postgres.ts";
 import {
   CORE_CAPABILITIES,
   type CapabilityFactory,
@@ -16,8 +18,10 @@ export interface RequiredCapability {
   coreDefault?: CapabilityFactory;
 }
 
-/** The capabilities core requires. None yet; core adds them as it grows. */
-export const CORE_REQUIRED_CAPABILITIES: readonly RequiredCapability[] = [];
+/** The capabilities core requires, each with core's default provider. */
+export const CORE_REQUIRED_CAPABILITIES: readonly RequiredCapability[] = [
+  { name: SEARCH_CAPABILITY, coreDefault: createPostgresSearch },
+];
 
 /** What core declares to the registry. Defaults to core's own lists. */
 export interface CoreDeclarations {

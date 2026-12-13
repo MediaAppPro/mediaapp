@@ -208,6 +208,7 @@ export function createModuleContext(input: ModuleContextInput): ModuleContext {
             providerId === moduleId
               ? self
               : createModuleContext({ ...input, moduleId: providerId }),
+            { moduleId },
           ),
         );
       }

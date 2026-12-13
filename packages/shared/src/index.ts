@@ -53,3 +53,31 @@ export type {
 } from "./schemas/routes.ts";
 export { sessionRoutes } from "./schemas/session.ts";
 export type { SessionUser } from "./schemas/session.ts";
+export { normalizeSearchText } from "./search-text.ts";
+export {
+  SEARCH_ATTRIBUTES_MAX,
+  SEARCH_BATCH_MAX,
+  SEARCH_CAPABILITY,
+  SEARCH_LIMIT_DEFAULT,
+  SEARCH_LIMIT_MAX,
+  SEARCH_QUERY_MAX,
+  SEARCH_TEXT_MAX,
+  searchAttributeValue,
+  searchAttributes,
+  searchDocument,
+  searchDocumentId,
+  searchHit,
+  searchIndexInput,
+  searchQuery,
+  searchRemoveInput,
+  searchResult,
+  searchSource,
+  searchSourceOwner,
+} from "./contracts/search.ts";
+export type {
+  Search,
+  SearchDocument,
+  SearchHit,
+  SearchQuery,
+  SearchResult,
+} from "./contracts/search.ts";
