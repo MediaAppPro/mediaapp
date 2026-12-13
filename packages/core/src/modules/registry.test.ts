@@ -61,6 +61,34 @@ describe("createModuleRegistry", () => {
     expect(problems[0]).toContain('"tickets"');
   });
 
+  it("provides items itself, and refuses a module that provides them", () => {
+    expect(createModuleRegistry([]).provider("items")?.kind).toBe("core");
+    const problems = startupProblems(() =>
+      createModuleRegistry([{ id: "catalogue", provides: { items: factory } }]),
+    );
+    expect(problems).toEqual([
+      'module "catalogue" provides "items", which core provides itself',
+    ]);
+  });
+
+  it("lets a module subscribe to item events without listing items under uses", () => {
+    expect(() =>
+      createModuleRegistry([
+        {
+          id: "projects",
+          events: { subscribes: { "items.item.deleted": factory } },
+        },
+      ]),
+    ).not.toThrow();
+  });
+
+  it("keeps the id items for core", () => {
+    const problems = startupProblems(() =>
+      createModuleRegistry([{ id: "items" }]),
+    );
+    expect(problems[0]).toContain('module id "items"');
+  });
+
   it("refuses to start when a module id is installed twice", () => {
     expect(
       startupProblems(() =>

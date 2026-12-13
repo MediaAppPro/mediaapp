@@ -85,6 +85,20 @@
       "when": 1797156096089,
       "tag": "0011_search_documents_rls",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1797158283724,
+      "tag": "0012_items",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1797158295077,
+      "tag": "0013_items_rls",
+      "breakpoints": true
     }
   ]
 }

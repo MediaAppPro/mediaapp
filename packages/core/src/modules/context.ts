@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { type Transaction, withOrgContext } from "../db/client.ts";
 import type { MembershipServices } from "../organizations/organizations.ts";
+import { CORE_ID, CORE_PERMISSIONS } from "./core-permissions.ts";
 import { isModuleEnabled } from "./enabled.ts";
 import {
   CORE_CAPABILITIES,
@@ -49,13 +50,16 @@ const permissionIndexes = new WeakMap<
   Map<string, DeclaredPermission>
 >();
 
-/** Every permission the installed modules declare, by key. */
+/** Every permission core and the installed modules declare, by key. */
 function permissionIndex(
   registry: ModuleRegistry,
 ): Map<string, DeclaredPermission> {
   let index = permissionIndexes.get(registry);
   if (!index) {
     index = new Map();
+    for (const { key, defaultRoles } of CORE_PERMISSIONS) {
+      index.set(key, { moduleId: CORE_ID, defaultRoles });
+    }
     for (const manifest of registry.modules) {
       for (const { key, defaultRoles } of manifest.permissions ?? []) {
         index.set(key, { moduleId: manifest.id, defaultRoles });
@@ -236,8 +240,10 @@ export function createModuleContext(input: ModuleContextInput): ModuleContext {
       const declared = permissions.get(permission);
       if (!declared) return false;
       // The permissions of a disabled module are kept but grant nothing.
+      // Core's are always on.
       if (
         declared.moduleId !== moduleId &&
+        declared.moduleId !== CORE_ID &&
         !(await isModuleEnabled(services, orgId, declared.moduleId))
       ) {
         return false;

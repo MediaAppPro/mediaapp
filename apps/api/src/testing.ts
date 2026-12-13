@@ -163,16 +163,19 @@ export async function dropTestDatabase(
 
 /**
  * A throwaway database with core's migrations applied, so a test file can
- * start from a fresh install without touching other files' data.
+ * start from a fresh install without touching other files' data. With
+ * `migrate: false` it stays empty, for a test that applies migrations itself.
  */
-export async function createTestDatabase(): Promise<TestDatabase> {
+export async function createTestDatabase({
+  migrate = true,
+}: { migrate?: boolean } = {}): Promise<TestDatabase> {
   const { databaseUrl } = serviceUrls();
   const name = await createEmptyDatabase(databaseUrl);
 
   const url = new URL(databaseUrl);
   url.pathname = `/${name}`;
   const client = createDatabase({ url: url.toString(), max: 5 });
-  await migrateCore(client);
+  if (migrate) await migrateCore(client);
 
   return {
     client,

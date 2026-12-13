@@ -1,4 +1,5 @@
-import { SEARCH_CAPABILITY } from "@mediaapp/shared";
+import { ITEMS_CAPABILITY, SEARCH_CAPABILITY } from "@mediaapp/shared";
+import { createItemsCapability } from "../items/items.ts";
 import { createPostgresSearch } from "../search/postgres.ts";
 import {
   CORE_CAPABILITIES,
@@ -23,12 +24,22 @@ export const CORE_REQUIRED_CAPABILITIES: readonly RequiredCapability[] = [
   { name: SEARCH_CAPABILITY, coreDefault: createPostgresSearch },
 ];
 
+/**
+ * The capabilities core declares and provides itself, which no module may
+ * provide (module contract, section 11).
+ */
+export const CORE_PROVIDED_CAPABILITIES: Readonly<
+  Record<string, CapabilityFactory>
+> = { [ITEMS_CAPABILITY]: createItemsCapability };
+
 /** What core declares to the registry. Defaults to core's own lists. */
 export interface CoreDeclarations {
   /** Capabilities core cannot run without. */
   required?: readonly RequiredCapability[];
   /** Capabilities core provides itself; any module may subscribe to their events. */
   capabilities?: readonly string[];
+  /** Core's implementations of the capabilities it provides itself. */
+  provided?: Readonly<Record<string, CapabilityFactory>>;
 }
 
 /** Who provides a capability in this build. */
@@ -82,12 +93,16 @@ export function createModuleRegistry(
   {
     required = CORE_REQUIRED_CAPABILITIES,
     capabilities = CORE_CAPABILITIES,
+    provided = CORE_PROVIDED_CAPABILITIES,
   }: CoreDeclarations = {},
 ): ModuleRegistry {
   const problems: string[] = [];
   const modules = new Map<string, ModuleManifest>();
   const providers = new Map<string, CapabilityProvider>();
   const emitters = new Map<string, string>();
+  for (const [name, create] of Object.entries(provided)) {
+    providers.set(name, { kind: "core", create });
+  }
 
   for (const manifest of installed) {
     const manifestProblems = validateManifest(manifest, capabilities);
@@ -103,6 +118,12 @@ export function createModuleRegistry(
 
     for (const [name, create] of Object.entries(manifest.provides ?? {})) {
       const existing = providers.get(name);
+      if (Object.hasOwn(provided, name)) {
+        problems.push(
+          `module "${manifest.id}" provides "${name}", which core provides itself`,
+        );
+        continue;
+      }
       if (existing?.kind === "module") {
         problems.push(
           `capability "${name}" is provided by both "${existing.moduleId}" and "${manifest.id}"; a capability has at most one provider`,

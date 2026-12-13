@@ -3,13 +3,15 @@ import { and, eq } from "drizzle-orm";
 import { withOrgContext } from "../db/client.ts";
 import { type Role, organizationModule } from "../db/schema.ts";
 import type { MembershipServices } from "../organizations/organizations.ts";
+import { CORE_PERMISSIONS } from "./core-permissions.ts";
+import type { PermissionDeclaration } from "./manifest.ts";
 import type { ModuleRegistry } from "./registry.ts";
 
 /**
  * What the web app needs after sign-in (module contract, section 14): the
  * installed modules the organization has enabled, in installation order, and
- * the permissions the role grants among theirs. A disabled module's
- * permissions grant nothing, as with `ctx.can()`.
+ * the permissions the role grants among core's and theirs. A disabled
+ * module's permissions grant nothing, as with `ctx.can()`.
  */
 export async function loadBootstrap(
   services: MembershipServices,
@@ -30,14 +32,18 @@ export async function loadBootstrap(
   );
   const enabled = new Set(rows.map((row) => row.moduleId));
   const modules = registry.modules.filter(({ id }) => enabled.has(id));
+  const granted = (declarations: readonly PermissionDeclaration[]) =>
+    declarations
+      .filter(
+        ({ defaultRoles }) => role === "owner" || defaultRoles.includes(role),
+      )
+      .map(({ key }) => key);
   return {
     modules: modules.map(({ id }) => id),
-    permissions: modules.flatMap((manifest) =>
-      (manifest.permissions ?? [])
-        .filter(
-          ({ defaultRoles }) => role === "owner" || defaultRoles.includes(role),
-        )
-        .map(({ key }) => key),
-    ),
+    // Core's own first: core is always on.
+    permissions: [
+      ...granted(CORE_PERMISSIONS),
+      ...modules.flatMap((manifest) => granted(manifest.permissions ?? [])),
+    ],
   };
 }

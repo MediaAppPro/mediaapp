@@ -1,6 +1,7 @@
 // The bootstrap response: enabled modules and the user's permissions (#17;
 // module contract, section 14).
 import { defineModule, openSetup, type Cache } from "@mediaapp/core/host";
+import { ITEM_PERMISSIONS } from "@mediaapp/shared";
 import type { FastifyInstance } from "fastify";
 import {
   TEST_ORIGIN,
@@ -14,6 +15,15 @@ import {
 const ORIGIN = { origin: TEST_ORIGIN };
 const PASSWORD = "correct horse battery";
 const URL = "/api/organizations/current/bootstrap";
+
+/** Core's own permissions, always on, listed first (#91, section 4). */
+const CORE_OWNER = Object.values(ITEM_PERMISSIONS);
+const CORE_MEMBER = [
+  ITEM_PERMISSIONS.read,
+  ITEM_PERMISSIONS.create,
+  ITEM_PERMISSIONS.update,
+  ITEM_PERMISSIONS.trash,
+];
 
 const notes = defineModule({
   id: "notes",
@@ -96,15 +106,16 @@ describe("bootstrap response", () => {
     await database.drop();
   });
 
-  it("lists no modules and no permissions before any module is enabled", async () => {
+  it("lists no modules and only core's permissions before any module is enabled", async () => {
     const response = await get(owner);
     expect(response.statusCode).toBe(200);
     expect(response.json()).toEqual({
       orgId,
       role: "owner",
       modules: [],
-      permissions: [],
+      permissions: CORE_OWNER,
     });
+    expect((await get(member)).json().permissions).toEqual(CORE_MEMBER);
   });
 
   it("lists enabled modules in installation order, and their permissions for the role", async () => {
@@ -114,25 +125,26 @@ describe("bootstrap response", () => {
     expect((await get(owner)).json()).toMatchObject({
       role: "owner",
       modules: ["notes", "tasks"],
-      permissions: ["notes.note.read", "notes.note.delete"],
+      permissions: [...CORE_OWNER, "notes.note.read", "notes.note.delete"],
     });
     expect((await get(member)).json()).toMatchObject({
       role: "member",
       modules: ["notes", "tasks"],
-      permissions: ["notes.note.read"],
+      permissions: [...CORE_MEMBER, "notes.note.read"],
     });
   });
 
   it("drops a disabled module and the permissions it declares", async () => {
     await setEnabled("billing", true);
     expect((await get(member)).json().permissions).toEqual([
+      ...CORE_MEMBER,
       "notes.note.read",
       "billing.invoice.read",
     ]);
     await setEnabled("notes", false);
     expect((await get(member)).json()).toMatchObject({
       modules: ["billing", "tasks"],
-      permissions: ["billing.invoice.read"],
+      permissions: [...CORE_MEMBER, "billing.invoice.read"],
     });
   });
 
