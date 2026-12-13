@@ -52,6 +52,7 @@ export async function writeNotification(
     );
   }
   const { to, params, target, groupKey } = parsed.data;
+  const actor = parsed.data.actorId ?? actorId;
   const sourceId = randomUUID();
   const recipients = [...new Set(to)];
   if (recipients.length === 0) return sourceId;
@@ -60,7 +61,7 @@ export async function writeNotification(
     moduleId,
     type: `${moduleId}.${type}`,
     to: recipients,
-    actorId,
+    actorId: actor,
     params,
     target: target ?? null,
     groupKey: groupKey ?? null,
@@ -132,7 +133,9 @@ export async function deliverNotification(
       insert into core.notifications
         (org_id, user_id, type, module_id, actor_id, params, target, group_key, source_id)
       select m.org_id, m.user_id, ${delivery.type}, ${delivery.moduleId},
-             ${delivery.actorId}::uuid, ${JSON.stringify(delivery.params)}::jsonb,
+             -- Null if the actor's account was deleted since.
+             (select u.id from auth.user u where u.id = ${delivery.actorId}::uuid),
+             ${JSON.stringify(delivery.params)}::jsonb,
              ${delivery.target ? JSON.stringify(delivery.target) : null}::jsonb,
              ${delivery.groupKey}, ${delivery.sourceId}::uuid
       from core.membership m

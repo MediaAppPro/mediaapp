@@ -116,7 +116,12 @@ try {
   }
 
   runtime.start();
-  await dailyJobs.start();
+  // Not awaited: it waits for Valkey, which must not hold up serving.
+  dailyJobs
+    .start()
+    .catch((error: unknown) =>
+      app.log.error({ err: error }, "daily jobs could not be scheduled"),
+    );
   await app.listen({ port, host });
 } catch (error) {
   if (

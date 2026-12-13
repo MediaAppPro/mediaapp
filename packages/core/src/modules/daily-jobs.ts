@@ -28,7 +28,8 @@ export interface DailyJobs {
   /**
    * Schedules every job (safe on every start and on every instance: BullMQ
    * keeps one scheduler per name), removes schedulers of jobs no longer in
-   * the list, and starts the worker.
+   * the list, and starts the worker. It waits for Valkey, so the API does not
+   * await it before listening.
    */
   start(): Promise<void>;
   /** Stops the worker and lets a running job finish. */
@@ -62,6 +63,7 @@ export function createDailyJobs({
   const patterns = new Map(jobs.map((job) => [job.name, dailyPattern(job.at)]));
   let queue: Queue | undefined;
   let worker: Worker | undefined;
+  let closed = false;
 
   return {
     async start() {
@@ -86,6 +88,8 @@ export function createDailyJobs({
           await queue.removeJobScheduler(scheduler.key);
         }
       }
+      // Closed while Valkey was slow to answer: start nothing more.
+      if (closed) return;
       worker = new Worker(
         "daily",
         async (job) => {
@@ -103,6 +107,7 @@ export function createDailyJobs({
       );
     },
     async close() {
+      closed = true;
       await worker?.close();
       await queue?.close();
     },

@@ -38,6 +38,11 @@ export interface ModuleContextInput {
    * Undefined turns the warning off, as in production.
    */
   slowTransactionMs?: number;
+  /**
+   * Who caused the work when there is no user, such as the user behind the
+   * event an event handler receives. `ctx.notify` leaves them out.
+   */
+  actorId?: string;
 }
 
 interface DeclaredPermission {
@@ -77,8 +82,16 @@ export function createModuleContext(
 ): RequestModuleContext;
 export function createModuleContext(input: ModuleContextInput): ModuleContext;
 export function createModuleContext(input: ModuleContextInput): ModuleContext {
-  const { services, registry, moduleId, orgId, user, log, slowTransactionMs } =
-    input;
+  const {
+    services,
+    registry,
+    moduleId,
+    orgId,
+    user,
+    log,
+    slowTransactionMs,
+    actorId,
+  } = input;
   const permissions = permissionIndex(registry);
   const manifest = registry.module(moduleId);
   const emits = manifest?.events?.emits ?? [];
@@ -186,7 +199,7 @@ export function createModuleContext(input: ModuleContextInput): ModuleContext {
         registry,
         orgId,
         moduleId,
-        user?.id ?? null,
+        user?.id ?? actorId ?? null,
         type,
         input,
       );

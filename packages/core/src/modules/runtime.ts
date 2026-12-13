@@ -119,6 +119,7 @@ export function createModuleRuntime({
     moduleId: string,
     orgId: string,
     tags: Record<string, unknown>,
+    actorId?: string,
   ) =>
     createModuleContext({
       services,
@@ -127,6 +128,7 @@ export function createModuleRuntime({
       orgId,
       log: log.child({ moduleId, orgId, ...tags }),
       ...(slowTransactionMs === undefined ? {} : { slowTransactionMs }),
+      ...(actorId === undefined ? {} : { actorId }),
     });
 
   async function relayOnce(): Promise<number> {
@@ -197,7 +199,13 @@ export function createModuleRuntime({
     // later (module contract, section 7).
     if (!(await isModuleEnabled(services, event.orgId, moduleId))) return;
     await handler(
-      contextFor(moduleId, event.orgId, { eventId: event.id }),
+      contextFor(
+        moduleId,
+        event.orgId,
+        { eventId: event.id },
+        // A notification sent from the handler leaves out who caused the event.
+        event.actor.type === "user" ? event.actor.id : undefined,
+      ),
       event,
     );
   }

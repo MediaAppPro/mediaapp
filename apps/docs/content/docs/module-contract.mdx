@@ -182,6 +182,9 @@ are bounded JSON; `target` is a route key of the module and its parameters
 notification tables. A disabled module's notifications are kept, but hidden
 from the inbox and the unread count until it is enabled again.
 
+The user who caused it is the signed-in user, or in an event handler the user
+behind the event. A job that acts for a user passes `actorId` in the input.
+
 ## 6. Transactions
 
 There is no request-wide transaction. A module opens a transaction only around

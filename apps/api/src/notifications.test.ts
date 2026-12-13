@@ -204,6 +204,23 @@ describe("notifications", () => {
   const enable = (moduleId: string, enabled: boolean) =>
     setModuleEnabled(services(), app.modules, orgId, moduleId, enabled);
 
+  const list = async (cookie: string, query = "") => {
+    const response = await call("GET", `/api/notifications${query}`, cookie);
+    expect(response.statusCode).toBe(200);
+    return response.json() as {
+      notifications: {
+        id: string;
+        readAt: string | null;
+        type: string;
+        actorId: string | null;
+      }[];
+      nextCursor: string | null;
+    };
+  };
+  const unread = async (cookie: string) =>
+    (await call("GET", "/api/notifications/unread-count", cookie)).json()
+      .count as number;
+
   beforeAll(async () => {
     database = await createTestDatabase();
     cache = await createTestCache();
@@ -280,6 +297,39 @@ describe("notifications", () => {
       await deliverPending();
       expect(await inboxOf(ana.id)).toEqual([]);
       expect(await inboxOf(ben.id)).toHaveLength(1);
+    });
+
+    it("does not notify the user behind an event, or the actorId given", async () => {
+      const handler = createModuleContext({
+        services: services(),
+        registry: app.modules,
+        moduleId: "projects",
+        orgId,
+        log: quietLog,
+        actorId: ana.id,
+      });
+      await handler.db.tx(() =>
+        handler.notify("task_assigned", { to: [ana.id, ben.id] }),
+      );
+      await notify("task_assigned", { to: [cyd.id, ben.id], actorId: cyd.id });
+      await deliverPending();
+      expect(await inboxOf(ana.id)).toEqual([]);
+      expect(await inboxOf(cyd.id)).toEqual([]);
+      expect(await inboxOf(ben.id)).toHaveLength(2);
+    });
+
+    it("still delivers when the actor's account was deleted meanwhile", async () => {
+      const gone = randomUUID();
+      await database.client.db.execute(
+        sql`insert into auth.user (id, name, email, email_verified) values (${gone}, 'Gone', 'gone@example.com', true)`,
+      );
+      await notify("task_assigned", { to: [ben.id] }, gone);
+      await database.client.db.execute(
+        sql`delete from auth.user where id = ${gone}`,
+      );
+      await deliverPending();
+      const [row] = (await list(ben.cookie)).notifications;
+      expect(row?.actorId).toBeNull();
     });
 
     it("does not notify someone who is not a member", async () => {
@@ -573,18 +623,6 @@ describe("notifications", () => {
   });
 
   describe("the inbox API", () => {
-    const list = async (cookie: string, query = "") => {
-      const response = await call("GET", `/api/notifications${query}`, cookie);
-      expect(response.statusCode).toBe(200);
-      return response.json() as {
-        notifications: { id: string; readAt: string | null; type: string }[];
-        nextCursor: string | null;
-      };
-    };
-    const unread = async (cookie: string) =>
-      (await call("GET", "/api/notifications/unread-count", cookie)).json()
-        .count as number;
-
     it("lists the inbox newest first, a page at a time", async () => {
       for (let i = 0; i < 5; i++) {
         await notify("task_assigned", {

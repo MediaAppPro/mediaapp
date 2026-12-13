@@ -55,6 +55,12 @@ export const notifyInput = z.strictObject({
   params: boundedObject(NOTIFY_PARAMS_BYTES).default({}),
   target: notificationTarget.optional(),
   groupKey: groupKey.optional(),
+  /**
+   * Who caused it, left out of the recipients. Defaults to the signed-in
+   * user, or in an event handler to the user behind the event; a job that
+   * acts for a user passes it here.
+   */
+  actorId: id.optional(),
 });
 
 export type NotifyInput = z.input<typeof notifyInput>;
