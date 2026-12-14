@@ -44,7 +44,6 @@ import {
   withNextPage,
 } from "./data.ts";
 import { useUnreadCount } from "./count.ts";
-import type { NotificationKinds } from "./kinds.ts";
 import {
   NotificationRow,
   useNotificationWords,
@@ -175,7 +174,6 @@ export function Inbox(props: {
   data: InboxData;
   filter: InboxFilter;
   api: Api;
-  kinds: NotificationKinds;
   /** The unread count in the shell, when known. */
   unreadCount?: number | null;
   onCountChange?: () => void;
@@ -409,7 +407,7 @@ export function Inbox(props: {
 export function InboxPage() {
   const data = route.useLoaderData();
   const search = route.useSearch();
-  const { api, notificationKinds, unread } = route.useRouteContext();
+  const { api, unread } = route.useRouteContext();
   const unreadCount = useUnreadCount(unread);
   if (!api) return null;
   return (
@@ -417,7 +415,6 @@ export function InboxPage() {
       data={data}
       filter={search.filter ?? "all"}
       api={api}
-      kinds={notificationKinds}
       unreadCount={unreadCount}
       onCountChange={() => void unread?.refresh()}
     />

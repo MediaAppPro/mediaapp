@@ -96,7 +96,7 @@ function PanelList(props: {
 
 export function InboxButton(props: { count: number | null }) {
   const { t } = useTranslation();
-  const { api, notificationKinds, role, unread } = useRouteContext({
+  const { api, role, unread } = useRouteContext({
     from: "__root__",
   });
   const [open, setOpen] = useState(false);
