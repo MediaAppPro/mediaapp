@@ -190,6 +190,9 @@ An invitation:
 | `POST /api/invitations/preview`                 | What an invitation offers, for `{ "org": …, "token": … }`  |
 | `POST /api/invitations/accept`                  | Accept an invitation                                       |
 
+A name cannot be changed yet: `POST /api/auth/update-user` answers
+`error.route.not_found`. Name changes will come with the profile page.
+
 Requests that change something must come from the API's
 [public URL](/docs/configuration#public-url), or from a client that is not a
 browser and sends no cookies.

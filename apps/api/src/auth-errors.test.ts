@@ -244,6 +244,22 @@ describe("/api/auth responses", () => {
     );
   });
 
+  it("changing a name through Better Auth, which is blocked", async () => {
+    const headers = { ...ORIGIN, cookie };
+    for (const name of ["Someone else", "", "x".repeat(10_000)]) {
+      expectCode(
+        await send("POST", "/api/auth/update-user", {
+          headers,
+          payload: { name },
+        }),
+        404,
+        "error.route.not_found",
+      );
+    }
+    const session = await send("GET", "/api/auth/get-session", { headers });
+    expect(session.json().user.name).toBe("Owner");
+  });
+
   it("an unknown route, under /api/auth and elsewhere", async () => {
     expectCode(
       await send("GET", "/api/auth/nothing-here", { headers: {} }),

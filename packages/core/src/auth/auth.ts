@@ -93,6 +93,9 @@ export function createAuth({
       disableOriginCheck: false,
       disableCSRFCheck: false,
     },
+    // Names change through a core route that checks them, built with the
+    // profile page; Better Auth's own route accepts any name.
+    disabledPaths: ["/update-user"],
     telemetry: { enabled: false },
     logger: { level: "error" },
   });
