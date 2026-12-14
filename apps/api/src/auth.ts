@@ -232,7 +232,11 @@ export function registerAuth(
         if (retryAfter !== undefined) {
           reply.header("retry-after", String(retryAfter));
         }
-        return reply.status(translated.status).send(translated.body);
+        // Our body replaces Better Auth's, which may be plain text.
+        return reply
+          .status(translated.status)
+          .type("application/json")
+          .send(translated.body);
       }
       reply.status(response.status);
       const json = response.headers
