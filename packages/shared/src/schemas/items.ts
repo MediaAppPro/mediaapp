@@ -204,6 +204,17 @@ const programmeName = z
   .refine(noNul);
 const programmeParams = z.strictObject({ programmeId: id });
 
+/** A season of a programme, or null for its items with no season. */
+export const programmeSeason = z.object({
+  season: z.number().int().nullable(),
+  /** Its items outside the trash. */
+  items: z.number().int().nonnegative(),
+});
+export type ProgrammeSeason = z.infer<typeof programmeSeason>;
+
+/** One season of a programme; left out, the items with no season. */
+const seasonQuery = { season: queryInt(season).optional() };
+
 export const programmeRoutes = defineRoutes({
   /** Every programme, archived ones too, by name. */
   listProgrammes: {
@@ -251,6 +262,50 @@ export const programmeRoutes = defineRoutes({
         archived: z.boolean().optional(),
       }),
       response: { 200: programme },
+    },
+  },
+
+  /**
+   * The programme's seasons that have items outside the trash, with how
+   * many: in season order, the items with no season last.
+   */
+  listProgrammeSeasons: {
+    method: "GET",
+    url: "/api/items/programmes/:programmeId/seasons",
+    schema: {
+      params: programmeParams,
+      response: { 200: z.object({ seasons: z.array(programmeSeason) }) },
+    },
+  },
+
+  /**
+   * One season's items outside the trash, a page at a time, in episode
+   * order: items without a number after, oldest first.
+   */
+  listSeasonItems: {
+    method: "GET",
+    url: "/api/items/programmes/:programmeId/items",
+    schema: {
+      params: programmeParams,
+      querystring: z.strictObject({ ...seasonQuery, ...pageQuery }),
+      response: { 200: itemPage },
+    },
+  },
+
+  /**
+   * The episode number to propose for a new item of the season: one more
+   * than the highest held in its numbering scope, 1 when none is, and null
+   * when the highest is the largest an episode may have.
+   */
+  getNextEpisode: {
+    method: "GET",
+    url: "/api/items/programmes/:programmeId/next-episode",
+    schema: {
+      params: programmeParams,
+      querystring: z.strictObject(seasonQuery),
+      response: {
+        200: z.object({ episode: z.number().int().nullable() }),
+      },
     },
   },
 });

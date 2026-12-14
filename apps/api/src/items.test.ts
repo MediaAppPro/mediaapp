@@ -11,6 +11,7 @@ import {
   createModuleRuntime,
   createQueueConnection,
   defineModule,
+  itemCatalog,
   openSetup,
   purgeExpiredTrash,
   setModuleEnabled,
@@ -20,6 +21,7 @@ import {
 import {
   DEFAULT_ITEM_TYPES,
   DEFAULT_LINK_KINDS,
+  EPISODE_MAX,
   type Item,
   type ItemInput,
   type Items,
@@ -1187,6 +1189,266 @@ describe("items", () => {
         },
       );
       expect(response.statusCode).toBe(400);
+    });
+  });
+
+  // Last in the file: the large programme queues index jobs for over a
+  // thousand items, which the search tests above must not wait behind.
+  describe("a programme season by season", () => {
+    const get = (url: string) => call(owner.cookie, "GET", url);
+
+    /** The next free number the server proposes; no season when omitted. */
+    const nextEpisode = async (programmeId: string, season?: number) => {
+      const response = await get(
+        `/api/items/programmes/${programmeId}/next-episode${
+          season === undefined ? "" : `?season=${season}`
+        }`,
+      );
+      expect(response.statusCode).toBe(200);
+      return response.json().episode as number | null;
+    };
+
+    it("proposes one more than the highest number of the season under per_season", async () => {
+      const programmeId = await createProgramme("Season Numbers");
+      expect(await nextEpisode(programmeId, 1)).toBe(1);
+      expect(await nextEpisode(programmeId)).toBe(1);
+      for (const episode of [1, 2, 5]) {
+        await create({
+          title: `S1E${episode}`,
+          programmeId,
+          season: 1,
+          episode,
+        });
+      }
+      // The gap at 3 and 4 is not filled: the next is after the highest.
+      expect(await nextEpisode(programmeId, 1)).toBe(6);
+      // Another season, and the items with no season, count on their own.
+      expect(await nextEpisode(programmeId, 2)).toBe(1);
+      expect(await nextEpisode(programmeId)).toBe(1);
+      await create({ title: "E3", programmeId, episode: 3 });
+      expect(await nextEpisode(programmeId)).toBe(4);
+      expect(await nextEpisode(programmeId, 1)).toBe(6);
+      // An item of the season without a number changes nothing.
+      await create({ title: "S1 extra", programmeId, season: 1 });
+      expect(await nextEpisode(programmeId, 1)).toBe(6);
+    });
+
+    it("proposes one more than the highest of the whole programme under across_seasons", async () => {
+      const programmeId = await createProgramme(
+        "Across Numbers",
+        "across_seasons",
+      );
+      await create({ title: "S1E3", programmeId, season: 1, episode: 3 });
+      await create({ title: "S2E7", programmeId, season: 2, episode: 7 });
+      expect(await nextEpisode(programmeId, 1)).toBe(8);
+      expect(await nextEpisode(programmeId, 3)).toBe(8);
+      expect(await nextEpisode(programmeId)).toBe(8);
+    });
+
+    it("follows a change of the programme's numbering", async () => {
+      const programmeId = await createProgramme("Renumbered");
+      await create({ title: "S1E9", programmeId, season: 1, episode: 9 });
+      await create({ title: "S2E2", programmeId, season: 2, episode: 2 });
+      expect(await nextEpisode(programmeId, 2)).toBe(3);
+      const changed = await call(
+        owner.cookie,
+        "PATCH",
+        `/api/items/programmes/${programmeId}`,
+        { episodeNumbering: "across_seasons" },
+      );
+      expect(changed.statusCode).toBe(200);
+      expect(await nextEpisode(programmeId, 2)).toBe(10);
+    });
+
+    it("ignores trashed items, which do not hold their number", async () => {
+      const programmeId = await createProgramme("Trashed Numbers");
+      await create({ title: "S1E1", programmeId, season: 1, episode: 1 });
+      const last = await create({
+        title: "S1E2",
+        programmeId,
+        season: 1,
+        episode: 2,
+      });
+      expect(await nextEpisode(programmeId, 1)).toBe(3);
+      await call(owner.cookie, "POST", `/api/items/${last.id}/trash`);
+      expect(await nextEpisode(programmeId, 1)).toBe(2);
+    });
+
+    it("proposes no number once the highest is the largest an episode may have", async () => {
+      const programmeId = await createProgramme("Full Season");
+      await create({
+        title: "The last number",
+        programmeId,
+        season: 1,
+        episode: EPISODE_MAX,
+      });
+      expect(await nextEpisode(programmeId, 1)).toBeNull();
+      expect(await nextEpisode(programmeId, 2)).toBe(1);
+    });
+
+    it("refuses an unknown programme, another organization's, and a bad season", async () => {
+      const elsewhere = await itemCatalog(
+        createModuleContext({
+          services: services(),
+          registry: app.modules,
+          moduleId: "core",
+          orgId: orgB,
+          user: { id: owner.id, role: "owner" },
+          log: quietLog,
+        }),
+      ).createProgramme({ name: "Only in beta" });
+      for (const programmeId of [randomUUID(), elsewhere.id]) {
+        for (const path of ["next-episode", "seasons", "items"]) {
+          const response = await get(
+            `/api/items/programmes/${programmeId}/${path}`,
+          );
+          expect(response.statusCode).toBe(404);
+          expect(response.json()).toEqual({
+            code: "error.programme.not_found",
+            params: { id: programmeId },
+          });
+        }
+      }
+      const programmeId = await createProgramme("Strict Queries");
+      for (const query of [
+        "season=10000",
+        "season=-1",
+        "season=two",
+        "other=1",
+      ]) {
+        const response = await get(
+          `/api/items/programmes/${programmeId}/next-episode?${query}`,
+        );
+        expect(response.statusCode).toBe(400);
+        expect(response.json().code).toBe("error.request.invalid");
+      }
+      const cursor = await get(
+        `/api/items/programmes/${programmeId}/items?cursor=nonsense`,
+      );
+      expect(cursor.statusCode).toBe(400);
+    });
+
+    it("lists the seasons with their item counts, without the trash", async () => {
+      const programmeId = await createProgramme("Season List");
+      expect(
+        (await get(`/api/items/programmes/${programmeId}/seasons`)).json(),
+      ).toEqual({ seasons: [] });
+      const created = await (
+        await asOwner()
+      ).createMany([
+        { title: "S2E1", programmeId, season: 2, episode: 1 },
+        { title: "S1E1", programmeId, season: 1, episode: 1 },
+        { title: "S1E2", programmeId, season: 1, episode: 2 },
+        { title: "Special", programmeId },
+        { title: "S10E1", programmeId, season: 10, episode: 1 },
+        { title: "S3E1", programmeId, season: 3, episode: 1 },
+      ]);
+      await call(owner.cookie, "POST", `/api/items/${created[5]?.id}/trash`);
+      const response = await get(
+        `/api/items/programmes/${programmeId}/seasons`,
+      );
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toEqual({
+        seasons: [
+          { season: 1, items: 2 },
+          { season: 2, items: 1 },
+          { season: 10, items: 1 },
+          { season: null, items: 1 },
+        ],
+      });
+    });
+
+    it("lists one season's items in episode order, unnumbered ones last", async () => {
+      const programmeId = await createProgramme("Episode Order");
+      const items = await asOwner();
+      const [e3, e1, none1, e2] = await items.createMany([
+        { title: "S1E3", programmeId, season: 1, episode: 3 },
+        { title: "S1E1", programmeId, season: 1, episode: 1 },
+        { title: "S1 extra", programmeId, season: 1 },
+        { title: "S1E2", programmeId, season: 1, episode: 2 },
+      ]);
+      const none2 = await create({ title: "S1 bonus", programmeId, season: 1 });
+      const loose = await create({ title: "Special", programmeId, episode: 4 });
+      await create({ title: "S2E1", programmeId, season: 2, episode: 1 });
+
+      const ids: string[] = [];
+      let cursor: string | null = null;
+      do {
+        const response = await get(
+          `/api/items/programmes/${programmeId}/items?season=1&limit=2${
+            cursor ? `&cursor=${cursor}` : ""
+          }`,
+        );
+        expect(response.statusCode).toBe(200);
+        const page = response.json();
+        expect(page.items.length).toBeLessThanOrEqual(2);
+        ids.push(...page.items.map((item: Item) => item.id));
+        cursor = page.nextCursor;
+      } while (cursor);
+      expect(ids).toEqual([e1?.id, e2?.id, e3?.id, none1?.id, none2.id]);
+
+      // No season given: the items with no season.
+      const none = await get(`/api/items/programmes/${programmeId}/items`);
+      expect(none.json()).toMatchObject({
+        items: [{ id: loose.id }],
+        nextCursor: null,
+      });
+    });
+
+    it("reaches every item of a programme with more than a thousand, season by season", async () => {
+      const programmeId = await createProgramme("A Very Long Run");
+      const items = await asOwner();
+      // 1,050 items: two full seasons, a short one and some with no season.
+      const seasons: [number | null, number][] = [
+        [1, 500],
+        [2, 480],
+        [3, 40],
+        [null, 30],
+      ];
+      for (const [season, size] of seasons) {
+        await items.createMany(
+          Array.from({ length: size }, (_, index) => ({
+            title: `Long run ${season ?? "-"}:${index + 1}`,
+            programmeId,
+            ...(season === null ? {} : { season }),
+            episode: index + 1,
+          })),
+        );
+      }
+
+      const listed = await get(`/api/items/programmes/${programmeId}/seasons`);
+      expect(listed.json().seasons).toEqual(
+        seasons.map(([season, items]) => ({ season, items })),
+      );
+
+      const seen = new Set<string>();
+      for (const [season, size] of seasons) {
+        const episodes: number[] = [];
+        let cursor: string | null = null;
+        do {
+          const query = new URLSearchParams({ limit: "100" });
+          if (season !== null) query.set("season", String(season));
+          if (cursor) query.set("cursor", cursor);
+          const response = await get(
+            `/api/items/programmes/${programmeId}/items?${query}`,
+          );
+          expect(response.statusCode).toBe(200);
+          const page = response.json();
+          for (const item of page.items as Item[]) {
+            expect(item.season).toBe(season);
+            seen.add(item.id);
+            episodes.push(item.episode ?? 0);
+          }
+          cursor = page.nextCursor;
+        } while (cursor);
+        expect(episodes).toEqual(
+          Array.from({ length: size }, (_, index) => index + 1),
+        );
+        expect(await nextEpisode(programmeId, season ?? undefined)).toBe(
+          size + 1,
+        );
+      }
+      expect(seen.size).toBe(1_050);
     });
   });
 });

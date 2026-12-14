@@ -3,6 +3,7 @@
 // change's transaction.
 import { randomUUID } from "node:crypto";
 import {
+  EPISODE_MAX,
   ITEM_PERMISSIONS,
   type Item,
   type ItemField,
@@ -226,17 +227,26 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const PG_TIMESTAMP =
   /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:\.\d{1,6})?[+-]\d{2}(?::\d{2}){0,2}$/;
 
-export function encodeCursor(cursor: PageCursor): string {
+export function encodeCursor(cursor: PageCursor | EpisodeCursor): string {
   return Buffer.from(JSON.stringify(cursor)).toString("base64url");
 }
 
-export function decodeCursor(cursor: string): PageCursor {
-  let value: unknown;
+/** The cursor's JSON, or undefined when it is not JSON. */
+function cursorValue(cursor: string): unknown {
   try {
-    value = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8"));
+    return JSON.parse(Buffer.from(cursor, "base64url").toString("utf8"));
   } catch {
-    value = undefined;
+    return undefined;
   }
+}
+
+const invalidCursor = () =>
+  new CoreError("error.request.invalid", 400, {
+    issues: [{ in: "query", field: "cursor", code: "invalid_format" }],
+  });
+
+export function decodeCursor(cursor: string): PageCursor {
+  const value = cursorValue(cursor);
   if (
     !Array.isArray(value) ||
     value.length !== 2 ||
@@ -245,9 +255,32 @@ export function decodeCursor(cursor: string): PageCursor {
     !UUID.test(value[1]) ||
     !PG_TIMESTAMP.test(value[0])
   ) {
-    throw new CoreError("error.request.invalid", 400, {
-      issues: [{ in: "query", field: "cursor", code: "invalid_format" }],
-    });
+    throw invalidCursor();
   }
   return value as PageCursor;
+}
+
+/**
+ * Where the previous page of a season ended: the episode it sorts by (one
+ * past the largest for an item without a number), its creation time as
+ * PostgreSQL wrote it, and its id.
+ */
+export type EpisodeCursor = [episode: number, at: string, id: string];
+
+export function decodeEpisodeCursor(cursor: string): EpisodeCursor {
+  const value = cursorValue(cursor);
+  if (
+    !Array.isArray(value) ||
+    value.length !== 3 ||
+    !Number.isInteger(value[0]) ||
+    value[0] < 0 ||
+    value[0] > EPISODE_MAX + 1 ||
+    typeof value[1] !== "string" ||
+    typeof value[2] !== "string" ||
+    !PG_TIMESTAMP.test(value[1]) ||
+    !UUID.test(value[2])
+  ) {
+    throw invalidCursor();
+  }
+  return value as EpisodeCursor;
 }

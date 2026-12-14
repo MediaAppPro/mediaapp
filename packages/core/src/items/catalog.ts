@@ -4,24 +4,61 @@
 import {
   DEFAULT_ITEM_TYPES,
   DEFAULT_LINK_KINDS,
+  EPISODE_MAX,
   type EpisodeNumbering,
+  ITEMS_PAGE_DEFAULT,
   ITEM_LIST_MAX,
   ITEM_PERMISSIONS,
   type ItemListEntry,
+  type ItemPage,
   type Programme,
+  type ProgrammeSeason,
   id as idSchema,
   normalizeSearchText,
+  season as seasonSchema,
 } from "@mediaapp/shared";
-import { and, asc, count, eq, max, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  count,
+  eq,
+  getTableColumns,
+  isNotNull,
+  isNull,
+  max,
+  sql,
+} from "drizzle-orm";
 import type { Transaction } from "../db/client.ts";
 import { violatedConstraint } from "../db/errors.ts";
-import { itemLinkKinds, itemProgrammes, itemTypes } from "../db/schema.ts";
+import {
+  itemLinkKinds,
+  itemProgrammes,
+  itemTypes,
+  items,
+} from "../db/schema.ts";
 import { CoreError } from "../errors.ts";
 import type { ModuleContext } from "../modules/manifest.ts";
-import { checkRead, lockLinks, parseInput, requireUser } from "./common.ts";
+import {
+  checkRead,
+  decodeEpisodeCursor,
+  encodeCursor,
+  lockLinks,
+  parseInput,
+  requireUser,
+  toItem,
+} from "./common.ts";
+import { episodeScope } from "./items.ts";
 
 /** The most clashing numbers a refused numbering change lists. */
 const CLASHES_LISTED = 20;
+
+/**
+ * What a season's items sort by: the episode, and one past the largest for
+ * an item without a number, so those come last.
+ */
+const episodeOrder = sql<number>`coalesce(${items.episode}, ${sql.raw(
+  String(EPISODE_MAX + 1),
+)})`;
 
 /**
  * A name as compared for uniqueness: normalized as search text, so case and
@@ -229,6 +266,22 @@ function itemList(
 export function itemCatalog(ctx: ModuleContext) {
   const orgId = ctx.org.id;
   const ofOrg = eq(itemProgrammes.orgId, orgId);
+  /** The programme, or `error.programme.not_found`. */
+  const programmeRow = async (tx: Transaction, id: string) => {
+    const [row] = await tx
+      .select()
+      .from(itemProgrammes)
+      .where(and(ofOrg, eq(itemProgrammes.id, id)));
+    if (!row) throw new CoreError("error.programme.not_found", 404, { id });
+    return row;
+  };
+  /** The programme's items outside the trash. */
+  const ofProgramme = (id: string) =>
+    and(
+      eq(items.orgId, orgId),
+      eq(items.programmeId, id),
+      isNull(items.trashedAt),
+    );
   const nameTaken = <T>(work: () => Promise<T>) =>
     namesChecked(
       "item_programmes_name_unique",
@@ -261,14 +314,112 @@ export function itemCatalog(ctx: ModuleContext) {
     async getProgramme(idInput: string): Promise<Programme> {
       await checkRead(ctx);
       const id = parseInput(idSchema, idInput);
-      const [row] = await ctx.db.tx((tx) =>
-        tx
-          .select()
-          .from(itemProgrammes)
-          .where(and(ofOrg, eq(itemProgrammes.id, id))),
-      );
-      if (!row) throw new CoreError("error.programme.not_found", 404, { id });
-      return toProgramme(row);
+      return toProgramme(await ctx.db.tx((tx) => programmeRow(tx, id)));
+    },
+
+    /**
+     * The programme's seasons that have items outside the trash, with how
+     * many: in season order, the items with no season last.
+     */
+    async listSeasons(idInput: string): Promise<ProgrammeSeason[]> {
+      await checkRead(ctx);
+      const id = parseInput(idSchema, idInput);
+      const rows = await ctx.db.tx(async (tx) => {
+        await programmeRow(tx, id);
+        return tx
+          .select({ season: items.season, items: count() })
+          .from(items)
+          .where(ofProgramme(id))
+          .groupBy(items.season)
+          .orderBy(sql`${items.season} asc nulls last`);
+      });
+      return rows.map((row) => ({ season: row.season, items: row.items }));
+    },
+
+    /**
+     * One season's items outside the trash, or those with no season, in
+     * episode order: items without a number after, oldest first.
+     */
+    async listSeasonItems(
+      idInput: string,
+      seasonInput: number | null,
+      cursorInput?: string,
+      limit = ITEMS_PAGE_DEFAULT,
+    ): Promise<ItemPage> {
+      await checkRead(ctx);
+      const id = parseInput(idSchema, idInput);
+      const season =
+        seasonInput === null ? null : parseInput(seasonSchema, seasonInput);
+      const after =
+        cursorInput === undefined
+          ? undefined
+          : decodeEpisodeCursor(cursorInput);
+      const rows = await ctx.db.tx(async (tx) => {
+        await programmeRow(tx, id);
+        return tx
+          .select({
+            ...getTableColumns(items),
+            sortEpisode: episodeOrder,
+            cursorAt: sql<string>`${items.createdAt}::text`,
+          })
+          .from(items)
+          .where(
+            and(
+              ofProgramme(id),
+              season === null ? isNull(items.season) : eq(items.season, season),
+              after
+                ? sql`(${episodeOrder}, ${items.createdAt}, ${items.id}) > (${after[0]}::int, ${after[1]}::timestamptz, ${after[2]}::uuid)`
+                : undefined,
+            ),
+          )
+          .orderBy(episodeOrder, asc(items.createdAt), asc(items.id))
+          .limit(limit + 1);
+      });
+      const page = rows.slice(0, limit);
+      const last = page.at(-1);
+      return {
+        items: page.map((row) => toItem(row)),
+        nextCursor:
+          rows.length > limit && last
+            ? encodeCursor([last.sortEpisode, last.cursorAt, last.id])
+            : null,
+      };
+    },
+
+    /**
+     * The episode number to propose for a new item of `season` (null for
+     * no season): one more than the highest number held in its scope under
+     * the programme's numbering, 1 when none is held, and null when the
+     * highest is `EPISODE_MAX`. Items in the trash hold no number. Numbers
+     * below the highest that are free are not proposed.
+     */
+    async nextEpisode(
+      idInput: string,
+      seasonInput: number | null,
+    ): Promise<{ episode: number | null }> {
+      await checkRead(ctx);
+      const id = parseInput(idSchema, idInput);
+      const season =
+        seasonInput === null ? null : parseInput(seasonSchema, seasonInput);
+      const highest = await ctx.db.tx(async (tx) => {
+        const programme = await programmeRow(tx, id);
+        const [found] = await tx
+          .select({ highest: max(items.episode) })
+          .from(items)
+          .where(
+            and(
+              ofProgramme(id),
+              isNotNull(items.episode),
+              eq(
+                items.episodeScope,
+                episodeScope(programme.episodeNumbering, season),
+              ),
+            ),
+          );
+        return found?.highest ?? null;
+      });
+      if (highest === null) return { episode: 1 };
+      return { episode: highest >= EPISODE_MAX ? null : highest + 1 };
     },
 
     async createProgramme(input: {
