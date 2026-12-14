@@ -10,7 +10,7 @@ import { dateTimeFormat, formatDay } from "@mediaapp/ui";
 import type { TFunction } from "i18next";
 import type { Api } from "../api.ts";
 import { loadPeople } from "../items/data.ts";
-import { type NotificationKinds, kindOf, shownNotifications } from "./kinds.ts";
+import { type NotificationKinds, kindOf } from "./kinds.ts";
 
 /** How many notifications the panel shows, before they are grouped. */
 export const PANEL_LIMIT = 30;
@@ -37,10 +37,13 @@ export interface InboxData {
   people: ReadonlyMap<string, string>;
 }
 
-/** One page of notifications the app can show, newest first. */
+/**
+ * One page of notifications, newest first. Every row the server sends is
+ * kept, whatever its type, so the unread count never counts a row the inbox
+ * does not show; a type the app does not know gets one generic line.
+ */
 export async function loadNotifications(
   api: Api,
-  kinds: NotificationKinds,
   filter: InboxFilter,
   cursor?: string,
 ): Promise<Pick<InboxData, "notifications" | "nextCursor">> {
@@ -48,14 +51,13 @@ export async function loadNotifications(
     query: { filter, limit: PAGE_LIMIT, ...(cursor ? { cursor } : {}) },
   });
   return {
-    notifications: shownNotifications(kinds, page.notifications),
+    notifications: page.notifications,
     nextCursor: page.nextCursor,
   };
 }
 
 export async function loadInbox(
   api: Api,
-  kinds: NotificationKinds,
   role: Role,
   filter: InboxFilter,
   limit = PAGE_LIMIT,
@@ -65,7 +67,7 @@ export async function loadInbox(
     loadPeople(api, role),
   ]);
   return {
-    notifications: shownNotifications(kinds, page.notifications),
+    notifications: page.notifications,
     nextCursor: page.nextCursor,
     people,
   };
@@ -249,7 +251,8 @@ export function notificationText(
   actor: string,
 ): string {
   const known = kindOf(kinds, notification);
-  if (!known) return "";
+  // A type no enabled web module declares: the app has no words for it.
+  if (!known) return t("app.inbox.unknown");
   const values: Record<string, string | number> = {};
   for (const [name, value] of Object.entries(notification.params)) {
     if (typeof value === "string") values[name] = isolate(value);

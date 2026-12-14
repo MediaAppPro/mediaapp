@@ -356,6 +356,7 @@
   "app.inbox.empty.unread.title": "All caught up",
   "app.inbox.empty.unread": "You have read every notification.",
   "app.inbox.load_more": "Load more",
+  "app.inbox.unknown": "You have a notification",
   "app.notifications.settings.title": "Notification settings",
   "app.notifications.settings.description": "What you are notified about in this organization.",
   "app.notifications.settings.types": "Notify me about",

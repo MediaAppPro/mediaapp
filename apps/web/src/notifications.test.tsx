@@ -29,6 +29,7 @@ import {
 import {
   groupByDay,
   groupByObject,
+  loadNotifications,
   openNotifications,
   withNextPage,
   withReadAll,
@@ -365,7 +366,7 @@ describe("notification types", () => {
     expect(shown.map((n) => n.id)).toEqual([id(1)]);
   });
 
-  it("does not show an unknown type on the inbox page", async () => {
+  it("shows an unknown type on the inbox page with one generic line", async () => {
     const html = await renderAt("/inbox", {
       notifications: [
         notificationOf(1, { params: { title: "Lighting plan" } }),
@@ -380,8 +381,42 @@ describe("notification types", () => {
     );
     // What someone wrote keeps its own direction in the line.
     expect(html).toContain("\u2068Lighting plan\u2069");
+    // The row is there, so the unread count matches what the inbox shows,
+    // but the app has no words for it: its parameters are not shown.
+    expect(plain(html)).toContain("You have a notification");
     expect(html).not.toContain("Hidden plan");
     expect(html).not.toContain("note_archived");
+  });
+
+  it("shows the generic line in Arabic too", async () => {
+    const html = await renderAt("/inbox", {
+      locale: "ar",
+      notifications: [
+        notificationOf(2, {
+          type: "studio.task_assigned",
+          moduleId: "studio",
+        }),
+      ],
+    });
+    expect(plain(html)).toContain("لديك إشعار");
+  });
+
+  it("keeps every row the server sends in a page, whatever its type", async () => {
+    const page = {
+      notifications: [
+        notificationOf(1),
+        notificationOf(2, { type: "notes.note_archived" }),
+        notificationOf(3, { type: "studio.task_assigned", moduleId: "studio" }),
+      ],
+      nextCursor: null,
+    };
+    const api = (() => Promise.resolve(page)) as unknown as Api;
+    const loaded = await loadNotifications(api, "unread");
+    expect(loaded.notifications.map((n) => n.id)).toEqual([
+      id(1),
+      id(2),
+      id(3),
+    ]);
   });
 
   it("names the actor for owners and admins, in Arabic too", async () => {

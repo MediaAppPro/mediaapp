@@ -383,7 +383,7 @@ export function Inbox(props: {
               const from = data;
               setLoadingFor(from);
               setFailure(null);
-              loadNotifications(api, props.kinds, props.filter, cursor)
+              loadNotifications(api, props.filter, cursor)
                 .then((page) =>
                   setState((current) => withNextPage(current, from, page)),
                 )

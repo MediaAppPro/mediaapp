@@ -122,7 +122,7 @@ export function InboxButton(props: { count: number | null }) {
     // Only the latest question's answer is shown: an older one that comes
     // late would undo what was marked read since.
     const asked = ++asking.current;
-    loadInbox(api, notificationKinds, role, "all", PANEL_LIMIT).then(
+    loadInbox(api, role, "all", PANEL_LIMIT).then(
       (data) => {
         if (asked !== asking.current) return;
         setShown({

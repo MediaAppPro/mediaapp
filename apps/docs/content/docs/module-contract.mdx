@@ -488,7 +488,8 @@ export default defineWebModule({
   `actor`; its switch on the settings page is labelled
   `<id>.notifications.<type>.label`. Both exist in both languages
   (`webModuleMessageProblems` in a test checks it). A notification whose type
-  the web manifest does not list is not shown.
+  the web manifest does not list is shown with one generic line and no link,
+  so the unread count never includes a row the inbox does not show.
 - A module's web package shows another capability's data only by calling the
   API; it never imports another module's components.
 

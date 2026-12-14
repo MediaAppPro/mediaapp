@@ -252,12 +252,7 @@ function createRouteTree(moduleRoutes: (root: AnyRoute) => AnyRoute[]) {
     }),
     loader: ({ context, deps }) => {
       if (!context.api) throw notFound();
-      return loadInbox(
-        context.api,
-        context.notificationKinds,
-        context.role,
-        deps.filter,
-      );
+      return loadInbox(context.api, context.role, deps.filter);
     },
     component: InboxPage,
     pendingComponent: InboxLoading,

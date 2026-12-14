@@ -1,7 +1,7 @@
 // The notification types the web app knows (#92): those the enabled modules'
 // web manifests declare. A notification of any other type, or from a module
-// the app does not have, is not shown: the app has no words and no link for
-// it.
+// the app does not have, is shown in the inbox with one generic line and no
+// link: the app has no words and no link for it.
 import type { Bootstrap, Notification } from "@mediaapp/shared";
 import type { NotificationKind, WebModule } from "@mediaapp/ui";
 
@@ -45,7 +45,7 @@ export function kindOf(
   return known?.moduleId === notification.moduleId ? known : undefined;
 }
 
-/** Only the notifications the app can show, in their order. */
+/** Only the notifications of types the app knows, in their order. */
 export function shownNotifications<T extends Notification>(
   kinds: NotificationKinds,
   notifications: readonly T[],
