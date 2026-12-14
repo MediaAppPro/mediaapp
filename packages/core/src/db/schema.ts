@@ -1,7 +1,7 @@
 // Tables owned by core; drizzle-kit generates migrations from this file.
 // Triggers, FORCE ROW LEVEL SECURITY and the instance row are in the custom
 // migration that follows the generated one.
-import { type SQL, sql } from "drizzle-orm";
+import { type AnyColumn, type SQL, sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
   boolean,
@@ -288,6 +288,190 @@ export const parkedJob = coreSchema
         for: "all",
         using: sql`${table.orgId} = ${currentOrg}`,
         withCheck: sql`${table.orgId} = ${currentOrg}`,
+      }),
+    ],
+  )
+  .enableRLS();
+
+/** The organization and the signed-in user are both the row's. */
+const ownRow = (table: { orgId: AnyColumn; userId: AnyColumn }) =>
+  sql`${table.orgId} = ${currentOrg} and ${table.userId} = ${currentUser}`;
+
+/**
+ * Set by the notification delivery job, which writes rows for many
+ * recipients of the organization and reads their preferences and mutes.
+ */
+const notificationDelivery = sql`current_setting('app.notification_delivery', true) = 'on'`;
+
+/** How long a notification is kept, read or not (#92, decision 2). */
+export const NOTIFICATION_RETENTION_DAYS = 90;
+
+/**
+ * Set by the daily retention job. It reaches every organization's rows, but
+ * only those older than the retention period.
+ */
+const notificationRetention = (createdAt: AnyColumn) =>
+  sql`current_setting('app.notification_retention', true) = 'on' and ${createdAt} < now() - make_interval(days => ${sql.raw(String(NOTIFICATION_RETENTION_DAYS))})`;
+
+/**
+ * The in-app inbox, one row per recipient (#92). A recipient reads, marks
+ * and deletes only their own rows; only the delivery job inserts.
+ */
+export const notifications = coreSchema
+  .table(
+    "notifications",
+    {
+      id: uuid("id").primaryKey().defaultRandom(),
+      orgId: uuid("org_id")
+        .notNull()
+        .references(() => organization.orgId, { onDelete: "cascade" }),
+      /** The recipient. */
+      userId: uuid("user_id")
+        .notNull()
+        .references(() => user.id, { onDelete: "cascade" }),
+      /** The full key, `<module-id>.<type>`. */
+      type: text("type").notNull(),
+      /** The module that sent it. */
+      moduleId: text("module_id").notNull(),
+      /** The user who caused it, if any. */
+      actorId: uuid("actor_id").references(() => user.id, {
+        onDelete: "set null",
+      }),
+      params: jsonb("params")
+        .$type<Record<string, unknown>>()
+        .notNull()
+        .default({}),
+      /** A route key of the sending module and its parameters; never a URL. */
+      target: jsonb("target").$type<{
+        route: string;
+        params: Record<string, unknown>;
+      }>(),
+      groupKey: text("group_key"),
+      /** What caused it; with `user_id`, makes a repeated delivery add nothing. */
+      sourceId: uuid("source_id").notNull(),
+      createdAt: timestamp("created_at", { withTimezone: true })
+        .notNull()
+        .defaultNow(),
+      readAt: timestamp("read_at", { withTimezone: true }),
+    },
+    (table) => [
+      uniqueIndex("notifications_source_idx").on(table.userId, table.sourceId),
+      index("notifications_inbox_idx").on(
+        table.orgId,
+        table.userId,
+        table.createdAt.desc(),
+        table.id.desc(),
+      ),
+      index("notifications_unread_idx")
+        .on(table.orgId, table.userId, table.moduleId)
+        .where(sql`${table.readAt} is null`),
+      index("notifications_created_idx").on(table.createdAt),
+      check("notifications_type", sql`length(${table.type}) <= 128`),
+      check(
+        "notifications_params",
+        sql`jsonb_typeof(${table.params}) = 'object' and octet_length(${table.params}::text) <= 8192`,
+      ),
+      check(
+        "notifications_target",
+        sql`${table.target} is null or octet_length(${table.target}::text) <= 2048`,
+      ),
+      check("notifications_group_key", sql`length(${table.groupKey}) <= 200`),
+      pgPolicy("notifications_read", {
+        for: "select",
+        using: ownRow(table),
+      }),
+      pgPolicy("notifications_update", {
+        for: "update",
+        using: ownRow(table),
+        withCheck: ownRow(table),
+      }),
+      pgPolicy("notifications_delete", {
+        for: "delete",
+        using: ownRow(table),
+      }),
+      pgPolicy("notifications_deliver", {
+        for: "insert",
+        withCheck: sql`${notificationDelivery} and ${table.orgId} = ${currentOrg}`,
+      }),
+      pgPolicy("notifications_retention_read", {
+        for: "select",
+        using: notificationRetention(table.createdAt),
+      }),
+      pgPolicy("notifications_retention_delete", {
+        for: "delete",
+        using: notificationRetention(table.createdAt),
+      }),
+    ],
+  )
+  .enableRLS();
+
+/**
+ * A user's choice for one notification type in one organization. No row
+ * means the type's default.
+ */
+export const notificationPreferences = coreSchema
+  .table(
+    "notification_preferences",
+    {
+      orgId: uuid("org_id")
+        .notNull()
+        .references(() => organization.orgId, { onDelete: "cascade" }),
+      userId: uuid("user_id")
+        .notNull()
+        .references(() => user.id, { onDelete: "cascade" }),
+      /** The full key, `<module-id>.<type>`. */
+      type: text("type").notNull(),
+      enabled: boolean("enabled").notNull(),
+      updatedAt: timestamp("updated_at", { withTimezone: true })
+        .notNull()
+        .defaultNow(),
+    },
+    (table) => [
+      primaryKey({ columns: [table.orgId, table.userId, table.type] }),
+      check("notification_preferences_type", sql`length(${table.type}) <= 128`),
+      pgPolicy("notification_preferences_own", {
+        for: "all",
+        using: ownRow(table),
+        withCheck: ownRow(table),
+      }),
+      pgPolicy("notification_preferences_deliver", {
+        for: "select",
+        using: sql`${notificationDelivery} and ${table.orgId} = ${currentOrg}`,
+      }),
+    ],
+  )
+  .enableRLS();
+
+/** "Stop notifications about this": a group key a user muted. */
+export const notificationMutes = coreSchema
+  .table(
+    "notification_mutes",
+    {
+      orgId: uuid("org_id")
+        .notNull()
+        .references(() => organization.orgId, { onDelete: "cascade" }),
+      userId: uuid("user_id")
+        .notNull()
+        .references(() => user.id, { onDelete: "cascade" }),
+      groupKey: text("group_key").notNull(),
+      createdAt: timestamp("created_at", { withTimezone: true })
+        .notNull()
+        .defaultNow(),
+    },
+    (table) => [
+      primaryKey({ columns: [table.orgId, table.userId, table.groupKey] }),
+      check(
+        "notification_mutes_group_key",
+        sql`length(${table.groupKey}) <= 200`,
+      ),
+      pgPolicy("notification_mutes_own", {
+        for: "all",
+        using: ownRow(table),
+        withCheck: ownRow(table),
+      }),
+      pgPolicy("notification_mutes_deliver", {
+        for: "select",
+        using: sql`${notificationDelivery} and ${table.orgId} = ${currentOrg}`,
       }),
     ],
   )

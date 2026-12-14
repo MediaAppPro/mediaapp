@@ -5,6 +5,10 @@ import type { Database, Transaction } from "../db/client.ts";
 import { outbox } from "../db/schema.ts";
 import { ITEMS_INDEX_JOB } from "../items/common.ts";
 import { indexItems } from "../items/jobs.ts";
+import {
+  NOTIFICATION_DELIVERY_JOB,
+  deliverNotification,
+} from "../notifications/delivery.ts";
 import type { MembershipServices } from "../organizations/organizations.ts";
 import { createModuleContext } from "./context.ts";
 import {
@@ -117,6 +121,7 @@ export function createModuleRuntime({
     moduleId: string,
     orgId: string,
     tags: Record<string, unknown>,
+    actorId?: string,
   ) =>
     createModuleContext({
       services,
@@ -125,6 +130,7 @@ export function createModuleRuntime({
       orgId,
       log: log.child({ moduleId, orgId, ...tags }),
       ...(slowTransactionMs === undefined ? {} : { slowTransactionMs }),
+      ...(actorId === undefined ? {} : { actorId }),
     });
 
   async function relayOnce(): Promise<number> {
@@ -195,7 +201,13 @@ export function createModuleRuntime({
     // later (module contract, section 7).
     if (!(await isModuleEnabled(services, event.orgId, moduleId))) return;
     await handler(
-      contextFor(moduleId, event.orgId, { eventId: event.id }),
+      contextFor(
+        moduleId,
+        event.orgId,
+        { eventId: event.id },
+        // A notification sent from the handler leaves out who caused the event.
+        event.actor.type === "user" ? event.actor.id : undefined,
+      ),
       event,
     );
   }
@@ -230,6 +242,10 @@ export function createModuleRuntime({
         contextFor("core", queued.orgId, { jobId: queued.id }),
         queued.data,
       );
+      return;
+    }
+    if (queued.name === NOTIFICATION_DELIVERY_JOB) {
+      await deliverNotification(services, registry, queued);
       return;
     }
     await runLifecycle(queued);

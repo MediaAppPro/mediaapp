@@ -1,5 +1,8 @@
 import {
   ITEMS_CAPABILITY,
+  NOTIFICATION_TYPE,
+  NOTIFICATION_TYPE_MAX,
+  type NotifyInput,
   type Role,
   type SettingsSchema,
   settingsSchemaProblems,
@@ -84,6 +87,14 @@ export interface ModuleContext {
    * its own. Returns the job id.
    */
   queue(name: string): { add(data?: unknown): Promise<string> };
+  /**
+   * Sends one of this module's notification types to users of the
+   * organization, through the outbox. Must be called inside `ctx.db.tx`, so
+   * nothing is sent for a change that rolls back. Core delivers it later:
+   * only to members, never to the user who caused it, and not to those who
+   * turned the type off or muted the `groupKey`. Returns the source id.
+   */
+  notify(type: string, input: NotifyInput): Promise<string>;
   readonly settings: {
     /**
      * This module's settings for the organization: defaults applied, secrets
@@ -167,6 +178,12 @@ export type JobDefinition =
   | { run: JobHandler; whenDisabled: "expire"; expireAfter: Duration }
   | { run: JobHandler; whenDisabled: "resume" | "hold" };
 
+/** A notification type a module sends (#92). */
+export interface NotificationTypeDeclaration {
+  /** Whether a user receives it until they choose otherwise. */
+  default: "on" | "off";
+}
+
 export interface PermissionDeclaration {
   /** Namespaced by the module id, for example `projects.task.create`. */
   key: string;
@@ -200,6 +217,12 @@ export interface ModuleManifest {
    * `@mediaapp/shared`.
    */
   settings?: SettingsSchema;
+  /**
+   * The notification types this module sends with `ctx.notify`, by type:
+   * lower-case snake, such as `task_assigned`. The full key is
+   * `<module-id>.<type>`.
+   */
+  notifications?: Readonly<Record<string, NotificationTypeDeclaration>>;
   /** Step types offered to the workflow engine. */
   workflowSteps?: readonly unknown[];
   onEnable?: (ctx: ModuleContext) => unknown;
@@ -396,6 +419,46 @@ export function validateManifest(
     }
   }
 
+  problems.push(...notificationProblems(at, manifest.notifications));
+
+  return problems;
+}
+
+const NOTIFICATION_FIELDS: readonly string[] = ["default"];
+
+/** What is wrong with a manifest's `notifications`. */
+function notificationProblems(at: string, notifications: unknown): string[] {
+  if (notifications === undefined) return [];
+  if (
+    typeof notifications !== "object" ||
+    notifications === null ||
+    Array.isArray(notifications)
+  ) {
+    return [`${at} must give notifications as an object of types`];
+  }
+  const problems: string[] = [];
+  for (const [type, declaration] of Object.entries(notifications)) {
+    const where = `${at} notification type ${JSON.stringify(type)}`;
+    if (!NOTIFICATION_TYPE.test(type) || type.length > NOTIFICATION_TYPE_MAX) {
+      problems.push(
+        `${where} must be lower-case snake, such as task_assigned, at most ${NOTIFICATION_TYPE_MAX} characters`,
+      );
+      continue;
+    }
+    if (typeof declaration !== "object" || declaration === null) {
+      problems.push(`${where} must be an object such as { default: "on" }`);
+      continue;
+    }
+    const value: unknown = (declaration as { default?: unknown }).default;
+    if (value !== "on" && value !== "off") {
+      problems.push(`${where} must declare default as "on" or "off"`);
+    }
+    for (const field of Object.keys(declaration)) {
+      if (!NOTIFICATION_FIELDS.includes(field)) {
+        problems.push(`${where} has unknown field "${field}"`);
+      }
+    }
+  }
   return problems;
 }
 

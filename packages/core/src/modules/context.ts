@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { type Transaction, withOrgContext } from "../db/client.ts";
+import { writeNotification } from "../notifications/delivery.ts";
 import type { MembershipServices } from "../organizations/organizations.ts";
 import { CORE_ID, CORE_PERMISSIONS } from "./core-permissions.ts";
 import { isModuleEnabled } from "./enabled.ts";
@@ -38,6 +39,11 @@ export interface ModuleContextInput {
    * Undefined turns the warning off, as in production.
    */
   slowTransactionMs?: number;
+  /**
+   * Who caused the work when there is no user, such as the user behind the
+   * event an event handler receives. `ctx.notify` leaves them out.
+   */
+  actorId?: string;
 }
 
 interface DeclaredPermission {
@@ -80,8 +86,16 @@ export function createModuleContext(
 ): RequestModuleContext;
 export function createModuleContext(input: ModuleContextInput): ModuleContext;
 export function createModuleContext(input: ModuleContextInput): ModuleContext {
-  const { services, registry, moduleId, orgId, user, log, slowTransactionMs } =
-    input;
+  const {
+    services,
+    registry,
+    moduleId,
+    orgId,
+    user,
+    log,
+    slowTransactionMs,
+    actorId,
+  } = input;
   const permissions = permissionIndex(registry);
   const manifest = registry.module(moduleId);
   const emits = manifest?.events?.emits ?? [];
@@ -176,6 +190,23 @@ export function createModuleContext(input: ModuleContextInput): ModuleContext {
           return id;
         },
       };
+    },
+    async notify(type, input) {
+      const tx = currentTransaction(orgId);
+      if (!tx) {
+        throw new Error(
+          "ctx.notify must be called inside ctx.db.tx, so nothing is sent for a change that rolls back",
+        );
+      }
+      return writeNotification(
+        tx,
+        registry,
+        orgId,
+        moduleId,
+        user?.id ?? actorId ?? null,
+        type,
+        input,
+      );
     },
     async capability<T>(name: string): Promise<T | undefined> {
       const provider = registry.provider(name);
