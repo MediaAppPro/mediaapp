@@ -65,7 +65,7 @@ describe("module migrations", () => {
     await expect(run).rejects.toThrow(ModuleMigrationError);
     await expect(run).rejects.toThrow(
       [
-        'module "open-notes" breaks the data rules (module contract, section 11):',
+        'module "open-notes" breaks the data rules (module contract, section 12):',
         'table "open_notes"."open" has no org_id column',
         'table "open_notes"."open" does not enable row level security',
       ].join("\n"),
