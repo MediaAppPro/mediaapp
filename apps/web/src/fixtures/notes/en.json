@@ -5,5 +5,7 @@
   "notes.nav.admin": "Note settings",
   "notes.page.title": "All notes",
   "notes.count_one": "{{count}} note",
-  "notes.count_other": "{{count}} notes"
+  "notes.count_other": "{{count}} notes",
+  "notes.panel": "Notes on this item",
+  "notes.panel.body": "Two notes."
 }

@@ -3,11 +3,63 @@ title: Items
 description: Items, programmes and episode numbers, "made from", the trash, permissions and search.
 ---
 
-<Callout>
-  Items have no web pages yet. Until they do, everything on this page is
-  available through the API routes listed at the end, and to modules through the
-  `items` capability.
-</Callout>
+An **item** is one thing your organization makes and publishes: an episode, a
+video, a reel, a podcast, a promo or a clip. Items belong to MediaApp itself,
+so they are there whichever modules are on. **Items** is the entry after Home
+in the rail.
+
+## In the app
+
+### All items
+
+The list shows each item's title, type, programme with its season and
+episode, what it was made from, and when it was created and last changed. The
+most recently changed come first; **Load more** brings the next page. Below
+1024px each item is a row with its title and one line under it.
+
+- **Search** finds whole words, the start of a word, and part of a word. Arabic
+  is matched without regard to alef forms, ى and ي, ة and ه, and tashkeel.
+- **Filters:** type, programme, season (once a programme is chosen), kind,
+  **Has no source**, and "made from" an item, which lists everything made from
+  it at every depth, with the depth shown. That filter is set from an item's
+  page.
+- **New item:** type a title above the list and press **Add item**. Everything
+  else is set on the item's page.
+
+Next to the list are **Programmes** and **Trash**.
+
+### The item page
+
+- The title, changed with **Rename**; the type; the programme, with season and
+  episode for an item that was not made from another item.
+- **Made from:** the item this one was made from and how (cut, version,
+  teaser, translation, correction, or a kind your organization added). A
+  source removed for good is shown as deleted.
+- **Made from this:** every item made from it, grouped by kind, each with what
+  was made from it in turn. **Make a new item from this** creates one with the
+  link already set.
+- A panel for each module that is on and adds one, such as a project's steps.
+- **History:** who changed what, and when.
+
+A taken episode number is refused, naming the number and linking to the item
+that holds it.
+
+### Programmes
+
+A programme groups items one level deep, such as "The Morning Magazine". Its
+page lists its items by season, in episode order, with items that have no
+season last. **Add an item to this programme** proposes the next free episode
+number. Owners and admins create programmes, rename them and choose their
+episode numbering: **Restart each season** or **Continue across seasons**. A
+change that would give two items the same number is refused, with the items
+listed.
+
+### Trash
+
+Items moved to the trash stay there for 30 days, then they are removed for
+good. **Restore** brings an item back. A member moves to the trash and restores
+only the items they created; owners and admins may do so with any item, and
+only they **Remove for good**. Buttons a person may not use are not shown.
 
 ## What an item is
 

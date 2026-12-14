@@ -20,6 +20,15 @@ export default defineWebModule({
     { key: "notes.nav.list", path: "/notes/list", icon: StickyNoteIcon },
     { key: "notes.nav.admin", path: "/notes/list", permission: "notes.admin" },
   ],
+  itemPanels: [
+    {
+      key: "notes.panel",
+      load: () => {
+        loads.push("notes.panel");
+        return import("./panel.tsx");
+      },
+    },
+  ],
   messages: {
     en: () => {
       loads.push("notes.en");

@@ -55,4 +55,33 @@ describe("defineWebModule", () => {
       WebModuleDefinitionError,
     );
   });
+
+  it("refuses item panels outside the module", () => {
+    const load = async () => ({ default: () => null });
+    expect(
+      defineWebModule({
+        id: "projects",
+        itemPanels: [{ key: "projects.panel.steps", load }],
+        messages,
+      }).itemPanels,
+    ).toHaveLength(1);
+    expect(() =>
+      defineWebModule({
+        id: "projects",
+        itemPanels: [
+          { key: "panel.steps", permission: "billing.read", load },
+          { key: "panel.steps", load: undefined as never },
+        ],
+        messages,
+      }),
+    ).toThrow(
+      [
+        'web module "projects" item panel key "panel.steps" must start with "projects."',
+        'web module "projects" item panel permission "billing.read" must start with "projects."',
+        'web module "projects" item panel key "panel.steps" must start with "projects."',
+        'web module "projects" lists item panel key "panel.steps" twice',
+        'web module "projects" item panel "panel.steps" has no loader',
+      ].join("; "),
+    );
+  });
 });

@@ -14,6 +14,7 @@ import { Link, Outlet, useLocation } from "@tanstack/react-router";
 import {
   BugIcon,
   HouseIcon,
+  LayersIcon,
   MessageSquareIcon,
   SettingsIcon,
 } from "lucide-react";
@@ -100,6 +101,7 @@ function RailButton(props: {
 function Rail(props: {
   navigation: readonly NavigationItem[];
   role: Role;
+  items: boolean;
   user?: SessionUser;
   onSignOut?: () => Promise<void>;
   onReport: (kind: ReportKind) => void;
@@ -125,6 +127,13 @@ function Rail(props: {
           <RailLink to="/" exact label={t("app.nav.home")}>
             <HouseIcon aria-hidden="true" className="block-5.5 inline-5.5" />
           </RailLink>
+          {props.items ? (
+            // Core's own entry, after Home (#91). The list's views, the item
+            // pages and the programme pages are all under it.
+            <RailLink to="/items" label={t("app.nav.items")}>
+              <LayersIcon aria-hidden="true" className="block-5.5 inline-5.5" />
+            </RailLink>
+          ) : null}
           {props.navigation.map((item) => {
             const label = t(item.key, { ns: item.moduleId });
             return (
@@ -194,6 +203,8 @@ function Rail(props: {
 export function Shell(props: {
   navigation: readonly NavigationItem[];
   role: Role;
+  /** Whether the user reads items: the "Items" entry. */
+  items: boolean;
   user?: SessionUser;
   onSignOut?: () => Promise<void>;
 }) {
@@ -213,6 +224,7 @@ export function Shell(props: {
         <Rail
           navigation={props.navigation}
           role={props.role}
+          items={props.items}
           onReport={setReport}
           {...account}
         />
@@ -232,6 +244,7 @@ export function Shell(props: {
         <BottomBar
           navigation={props.navigation}
           role={props.role}
+          items={props.items}
           {...account}
         />
       ) : (

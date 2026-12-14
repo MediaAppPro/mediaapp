@@ -1,4 +1,10 @@
-import type { Bootstrap, Role, SessionUser } from "@mediaapp/shared";
+import {
+  type Bootstrap,
+  ITEM_PERMISSIONS,
+  type Role,
+  type SessionUser,
+  itemRoutes,
+} from "@mediaapp/shared";
 import type { WebModule } from "@mediaapp/ui";
 import {
   type AnyRoute,
@@ -11,6 +17,25 @@ import {
   useRouteContext,
 } from "@tanstack/react-router";
 import type { Api } from "./api.ts";
+import {
+  loadItemDetails,
+  loadItemList,
+  loadLists,
+  loadProgrammePage,
+  parseItemSearch,
+} from "./items/data.ts";
+import { ItemFailed, ItemLoading, ItemPage } from "./items/item.tsx";
+import { ItemsFailed, ItemsLoading, ItemsPage } from "./items/list.tsx";
+import { type ItemPanelSlot, itemPanelsFor } from "./items/panels.tsx";
+import {
+  ProgrammeFailed,
+  ProgrammeLoading,
+  ProgrammePage,
+  ProgrammesFailed,
+  ProgrammesLoading,
+  ProgrammesPage,
+} from "./items/programmes.tsx";
+import { TrashFailed, TrashLoading, TrashPage } from "./items/trash.tsx";
 import { listMembers } from "./member-admin.ts";
 import { isAdmin, listModules } from "./module-admin.ts";
 import { type NavigationItem, navigationFor } from "./navigation.ts";
@@ -31,6 +56,10 @@ import { Shell } from "./shell/shell.tsx";
 interface AppContext {
   navigation: NavigationItem[];
   role: Role;
+  /** What the user may do: core's permissions and enabled modules'. */
+  permissions: readonly string[];
+  /** The item page's panels, from enabled modules. */
+  itemPanels: readonly ItemPanelSlot[];
   /** Whether any module is turned on for the organization. */
   modulesOn: boolean;
   /** Who is signed in. Absent where there is no session, as on the preview. */
@@ -52,6 +81,7 @@ function Root() {
     <Shell
       navigation={context.navigation}
       role={context.role}
+      items={context.permissions.includes(ITEM_PERMISSIONS.read)}
       {...(context.user ? { user: context.user } : {})}
       {...(context.signOut ? { onSignOut: context.signOut } : {})}
     />
@@ -118,11 +148,83 @@ function createRouteTree(moduleRoutes: (root: AnyRoute) => AnyRoute[]) {
     pendingComponent: ModulesLoading,
     errorComponent: ModulesFailed,
   });
+  // Core's items (#91). Every member reads them; a role without the
+  // permission finds the addresses missing.
+  const readsItems = ({ context }: { context: AppContext }) => {
+    if (!context.permissions.includes(ITEM_PERMISSIONS.read)) throw notFound();
+  };
+  const items = createRoute({
+    getParentRoute: () => root,
+    path: "items",
+    validateSearch: parseItemSearch,
+    beforeLoad: readsItems,
+    loaderDeps: ({ search }) => ({ search }),
+    loader: ({ context, deps }) => {
+      if (!context.api) throw notFound();
+      return loadItemList(context.api, deps.search);
+    },
+    component: ItemsPage,
+    pendingComponent: ItemsLoading,
+    errorComponent: ItemsFailed,
+  });
+  const programmes = createRoute({
+    getParentRoute: () => root,
+    path: "items/programmes",
+    beforeLoad: readsItems,
+    loader: async ({ context }) => {
+      if (!context.api) throw notFound();
+      return loadLists(context.api);
+    },
+    component: ProgrammesPage,
+    pendingComponent: ProgrammesLoading,
+    errorComponent: ProgrammesFailed,
+  });
+  const programme = createRoute({
+    getParentRoute: () => root,
+    path: "items/programmes/$programmeId",
+    beforeLoad: readsItems,
+    loader: ({ context, params }) => {
+      if (!context.api) throw notFound();
+      return loadProgrammePage(context.api, params.programmeId);
+    },
+    component: ProgrammePage,
+    pendingComponent: ProgrammeLoading,
+    errorComponent: ProgrammeFailed,
+  });
+  const trash = createRoute({
+    getParentRoute: () => root,
+    path: "items/trash",
+    beforeLoad: readsItems,
+    loader: ({ context }) => {
+      if (!context.api) throw notFound();
+      return context.api(itemRoutes.listTrash, { query: {} });
+    },
+    component: TrashPage,
+    pendingComponent: TrashLoading,
+    errorComponent: TrashFailed,
+  });
+  const item = createRoute({
+    getParentRoute: () => root,
+    path: "items/$itemId",
+    beforeLoad: readsItems,
+    loader: ({ context, params }) => {
+      if (!context.api) throw notFound();
+      return loadItemDetails(context.api, params.itemId, context.role);
+    },
+    component: ItemPage,
+    pendingComponent: ItemLoading,
+    errorComponent: ItemFailed,
+  });
   return root.addChildren([
     home,
     settings,
     members,
     modules,
+    items,
+    programmes,
+    programme,
+    trash,
+    item,
     ...(moduleRoutes(root) as []),
   ]);
 }
@@ -165,6 +267,8 @@ export function createAppRouter(options: {
     context: {
       navigation: navigationFor(modules, bootstrap),
       role: bootstrap.role,
+      permissions: bootstrap.permissions,
+      itemPanels: itemPanelsFor(modules, bootstrap),
       modulesOn: enabled.size > 0,
       ...(user ? { user } : {}),
       ...(signOut ? { signOut } : {}),

@@ -127,6 +127,8 @@ export {
   webModuleProblems,
 } from "./web-module.ts";
 export type {
+  ItemPanel,
+  ItemPanelProps,
   Messages,
   MessagesLoader,
   NavigationEntry,

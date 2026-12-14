@@ -20,6 +20,22 @@ export const EXPLAINED_ERRORS: readonly string[] = [
   "error.invitation.email_unverified",
   "error.invitation.invalid",
   "error.invitation.sign_in_required",
+  "error.item.cycle",
+  "error.item.episode_taken",
+  "error.item.kind_archived",
+  "error.item.kind_not_found",
+  "error.item.kind_required",
+  "error.item.kind_without_source",
+  "error.item.not_found",
+  "error.item.not_trashed",
+  "error.item.numbering_not_allowed",
+  "error.item.programme_archived",
+  "error.item.programme_not_found",
+  "error.item.source_not_found",
+  "error.item.source_trashed",
+  "error.item.trashed",
+  "error.item.type_archived",
+  "error.item.type_not_found",
   "error.module.disabled",
   "error.module.not_installed",
   "error.network.unreachable",
@@ -27,6 +43,9 @@ export const EXPLAINED_ERRORS: readonly string[] = [
   "error.organization.member_not_found",
   "error.organization.not_member",
   "error.permission.denied",
+  "error.programme.name_taken",
+  "error.programme.not_found",
+  "error.programme.numbering_clash",
   "error.request.origin_untrusted",
   "error.service.unavailable",
   "error.session.not_kept",
@@ -42,7 +61,14 @@ export function errorMessage(t: TFunction, error: unknown): string {
     return t(GENERAL_ERROR);
   }
   const { retryAfter } = error.params;
+  // The plain values a sentence may name, such as an episode number.
+  const values = Object.fromEntries(
+    Object.entries(error.params).filter(
+      ([, value]) => typeof value === "number" || typeof value === "string",
+    ),
+  );
   return t(`app.${error.code}`, {
+    ...values,
     // How long to wait, for a code that says so.
     count: typeof retryAfter === "number" ? retryAfter : 0,
   });

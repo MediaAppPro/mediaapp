@@ -43,6 +43,8 @@ const en = {
   "studio.progress": "in progress",
   "studio.waiting": "waiting for review",
   "studio.row": "Ramadan Series · Episode 12 · Colour grading and final mix",
+  "studio.panel": "Steps",
+  "studio.panel.row": "Edit · Hassan Abdelrahman Al-Mansouri · due Friday",
   "studio.name": "Studio",
   "studio.description":
     "Plans the day's production work and follows it as it happens.",
@@ -61,6 +63,8 @@ const ar: typeof en = {
   "studio.progress": "قيد التنفيذ",
   "studio.waiting": "بانتظار المراجعة",
   "studio.row": "مسلسل رمضان · الحلقة 12 · تصحيح الألوان والمزج النهائي",
+  "studio.panel": "الخطوات",
+  "studio.panel.row": "المونتاج · حسن عبد الرحمن المنصوري · موعده الجمعة",
   "studio.name": "الاستوديو",
   "studio.description": "يخطط أعمال الإنتاج اليومية ويتابعها أثناء تنفيذها.",
 };
@@ -103,6 +107,20 @@ function Page() {
   );
 }
 
+/** A panel on the item page, as a module adds one. */
+function Steps() {
+  const { t } = useTranslation("studio");
+  return (
+    <ItemGroup>
+      <Item>
+        <ItemContent>
+          <ItemDescription>{t("studio.panel.row")}</ItemDescription>
+        </ItemContent>
+      </Item>
+    </ItemGroup>
+  );
+}
+
 export const studio = defineWebModule({
   id: "studio",
   routes: (parent) =>
@@ -114,6 +132,7 @@ export const studio = defineWebModule({
     path: `/studio/${key}`,
     icon,
   })),
+  itemPanels: [{ key: "studio.panel", load: async () => ({ default: Steps }) }],
   messages: {
     en: async () => en,
     ar: async () => ar,

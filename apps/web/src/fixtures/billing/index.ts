@@ -23,6 +23,15 @@ export default defineWebModule({
       permission: "billing.admin",
     },
   ],
+  itemPanels: [
+    {
+      key: "billing.panel",
+      load: () => {
+        loads.push("billing.panel");
+        return import("./panel.tsx");
+      },
+    },
+  ],
   messages: {
     en: () => {
       loads.push("billing.en");
