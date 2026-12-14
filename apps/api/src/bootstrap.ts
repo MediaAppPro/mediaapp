@@ -7,7 +7,7 @@ import type { Access, AuthServices } from "./auth.ts";
 /**
  * The bootstrap response: the modules enabled for the current organization
  * and the user's permissions, from which the web app builds its navigation
- * and routes (module contract, section 14).
+ * and routes (module contract, section 15).
  */
 export function registerBootstrap(
   app: FastifyInstance,
