@@ -227,6 +227,41 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const PG_TIMESTAMP =
   /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:\.\d{1,6})?[+-]\d{2}(?::\d{2}){0,2}$/;
 
+/**
+ * Whether a timestamp of the shape PG_TIMESTAMP matches names a time that
+ * exists: a real day of a real month, an hour below 24, minutes and seconds
+ * below 60, and an offset PostgreSQL accepts. PostgreSQL refuses anything
+ * else with an error, so such a cursor is refused before the query.
+ */
+function realTimestamp(value: string): boolean {
+  const [date = "", rest = ""] = value.split(" ");
+  const [year, month, day] = date.split("-").map(Number);
+  const [hour, minute, second] = rest.slice(0, 8).split(":").map(Number);
+  const offset = Number(/[+-](\d{2})/.exec(rest.slice(8))?.[1]);
+  if (
+    year === undefined ||
+    month === undefined ||
+    day === undefined ||
+    hour === undefined ||
+    minute === undefined ||
+    second === undefined
+  ) {
+    return false;
+  }
+  const days = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  return (
+    year >= 1 &&
+    month >= 1 &&
+    month <= 12 &&
+    day >= 1 &&
+    day <= days &&
+    hour < 24 &&
+    minute < 60 &&
+    second < 60 &&
+    offset <= 15
+  );
+}
+
 export function encodeCursor(cursor: PageCursor | EpisodeCursor): string {
   return Buffer.from(JSON.stringify(cursor)).toString("base64url");
 }
@@ -253,7 +288,8 @@ export function decodeCursor(cursor: string): PageCursor {
     typeof value[0] !== "string" ||
     typeof value[1] !== "string" ||
     !UUID.test(value[1]) ||
-    !PG_TIMESTAMP.test(value[0])
+    !PG_TIMESTAMP.test(value[0]) ||
+    !realTimestamp(value[0])
   ) {
     throw invalidCursor();
   }
@@ -278,6 +314,7 @@ export function decodeEpisodeCursor(cursor: string): EpisodeCursor {
     typeof value[1] !== "string" ||
     typeof value[2] !== "string" ||
     !PG_TIMESTAMP.test(value[1]) ||
+    !realTimestamp(value[1]) ||
     !UUID.test(value[2])
   ) {
     throw invalidCursor();

@@ -1326,6 +1326,26 @@ describe("items", () => {
         `/api/items/programmes/${programmeId}/items?cursor=nonsense`,
       );
       expect(cursor.statusCode).toBe(400);
+      // A cursor of the right shape whose time cannot exist is refused
+      // before it reaches the database.
+      const encode = (value: unknown) =>
+        Buffer.from(JSON.stringify(value)).toString("base64url");
+      const id = "00000000-0000-4000-8000-000000000000";
+      for (const at of [
+        "2026-02-31 10:00:00+00",
+        "2026-13-01 10:00:00+00",
+        "2026-12-01 25:00:00+00",
+        "2026-12-01 10:61:00+00",
+      ]) {
+        const season = await get(
+          `/api/items/programmes/${programmeId}/items?cursor=${encode([1, at, id])}`,
+        );
+        expect(season.statusCode).toBe(400);
+        expect(season.json().code).toBe("error.request.invalid");
+        const list = await get(`/api/items?cursor=${encode([at, id])}`);
+        expect(list.statusCode).toBe(400);
+        expect(list.json().code).toBe("error.request.invalid");
+      }
     });
 
     it("lists the seasons with their item counts, without the trash", async () => {
