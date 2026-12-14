@@ -1,3 +1,6 @@
+import { ITEMS_CAPABILITY, SEARCH_CAPABILITY } from "@mediaapp/shared";
+import { createItemsCapability } from "../items/items.ts";
+import { createPostgresSearch } from "../search/postgres.ts";
 import {
   CORE_CAPABILITIES,
   type CapabilityFactory,
@@ -7,7 +10,7 @@ import {
 } from "./manifest.ts";
 
 /**
- * A capability core cannot run without (module contract, section 15). Core
+ * A capability core cannot run without (module contract, section 16). Core
  * declares it and usually ships a default; an installed module may provide it
  * instead.
  */
@@ -16,8 +19,18 @@ export interface RequiredCapability {
   coreDefault?: CapabilityFactory;
 }
 
-/** The capabilities core requires. None yet; core adds them as it grows. */
-export const CORE_REQUIRED_CAPABILITIES: readonly RequiredCapability[] = [];
+/** The capabilities core requires, each with core's default provider. */
+export const CORE_REQUIRED_CAPABILITIES: readonly RequiredCapability[] = [
+  { name: SEARCH_CAPABILITY, coreDefault: createPostgresSearch },
+];
+
+/**
+ * The capabilities core declares and provides itself, which no module may
+ * provide (module contract, section 11).
+ */
+export const CORE_PROVIDED_CAPABILITIES: Readonly<
+  Record<string, CapabilityFactory>
+> = { [ITEMS_CAPABILITY]: createItemsCapability };
 
 /** What core declares to the registry. Defaults to core's own lists. */
 export interface CoreDeclarations {
@@ -25,6 +38,8 @@ export interface CoreDeclarations {
   required?: readonly RequiredCapability[];
   /** Capabilities core provides itself; any module may subscribe to their events. */
   capabilities?: readonly string[];
+  /** Core's implementations of the capabilities it provides itself. */
+  provided?: Readonly<Record<string, CapabilityFactory>>;
 }
 
 /** Who provides a capability in this build. */
@@ -42,6 +57,12 @@ export interface ModuleRegistry {
    * an organization is decided elsewhere.
    */
   provider(capability: string): CapabilityProvider | undefined;
+  /**
+   * Whether core requires the capability. Like a capability core provides,
+   * it is always present, so modules use it without listing it under `uses`,
+   * whoever provides it.
+   */
+  isRequired(capability: string): boolean;
 }
 
 /** Thrown when the installed modules cannot run together. */
@@ -72,12 +93,16 @@ export function createModuleRegistry(
   {
     required = CORE_REQUIRED_CAPABILITIES,
     capabilities = CORE_CAPABILITIES,
+    provided = CORE_PROVIDED_CAPABILITIES,
   }: CoreDeclarations = {},
 ): ModuleRegistry {
   const problems: string[] = [];
   const modules = new Map<string, ModuleManifest>();
   const providers = new Map<string, CapabilityProvider>();
   const emitters = new Map<string, string>();
+  for (const [name, create] of Object.entries(provided)) {
+    providers.set(name, { kind: "core", create });
+  }
 
   for (const manifest of installed) {
     const manifestProblems = validateManifest(manifest, capabilities);
@@ -93,6 +118,12 @@ export function createModuleRegistry(
 
     for (const [name, create] of Object.entries(manifest.provides ?? {})) {
       const existing = providers.get(name);
+      if (Object.hasOwn(provided, name)) {
+        problems.push(
+          `module "${manifest.id}" provides "${name}", which core provides itself`,
+        );
+        continue;
+      }
       if (existing?.kind === "module") {
         problems.push(
           `capability "${name}" is provided by both "${existing.moduleId}" and "${manifest.id}"; a capability has at most one provider`,
@@ -137,5 +168,6 @@ export function createModuleRegistry(
     modules: [...modules.values()],
     module: (id) => modules.get(id),
     provider: (capability) => providers.get(capability),
+    isRequired: (capability) => requiredNames.has(capability),
   };
 }

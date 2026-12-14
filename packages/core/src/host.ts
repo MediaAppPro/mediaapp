@@ -42,6 +42,7 @@ export {
   validateManifest,
 } from "./modules/manifest.ts";
 export {
+  CORE_PROVIDED_CAPABILITIES,
   CORE_REQUIRED_CAPABILITIES,
   ModuleStartupError,
   createModuleRegistry,
@@ -92,6 +93,10 @@ export type {
   DailyJobsOptions,
 } from "./modules/daily-jobs.ts";
 export { coreDailyJobs } from "./core-daily-jobs.ts";
+export { itemCatalog } from "./items/catalog.ts";
+export { itemsAdmin } from "./items/items.ts";
+export { purgeExpiredTrash } from "./items/jobs.ts";
+export { CORE_PERMISSIONS } from "./modules/core-permissions.ts";
 export type { QueuedJob } from "./modules/outbox.ts";
 export {
   NOTIFICATION_DELIVERY_JOB,

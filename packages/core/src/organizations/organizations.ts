@@ -16,6 +16,7 @@ import {
   user,
 } from "../db/schema.ts";
 import { CoreError } from "../errors.ts";
+import { insertItemDefaults } from "../items/catalog.ts";
 
 export interface OrganizationInput {
   name: string;
@@ -63,6 +64,7 @@ async function insertOrganization(
 ): Promise<void> {
   await tx.insert(organization).values({ orgId, name: name.trim(), slug });
   await tx.insert(membership).values({ orgId, userId: ownerId, role: "owner" });
+  await insertItemDefaults(tx, orgId);
 }
 
 /**

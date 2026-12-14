@@ -73,16 +73,44 @@
       "breakpoints": true
     },
     {
+      "idx": 10,
+      "version": "7",
+      "when": 1797156089540,
+      "tag": "0010_search_documents",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797156096089,
+      "tag": "0011_search_documents_rls",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1797156110000,
+      "tag": "0012_items",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1797156120000,
+      "tag": "0013_items_rls",
+      "breakpoints": true
+    },
+    {
       "idx": 14,
       "version": "7",
-      "when": 1797156148620,
+      "when": 1797252937987,
       "tag": "0014_notifications",
       "breakpoints": true
     },
     {
       "idx": 15,
       "version": "7",
-      "when": 1797156169920,
+      "when": 1797252950241,
       "tag": "0015_notifications_rls",
       "breakpoints": true
     }

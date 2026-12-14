@@ -14,10 +14,22 @@ function startupProblems(run: () => unknown): readonly string[] {
 }
 
 describe("createModuleRegistry", () => {
-  it("starts with no modules and no required capabilities", () => {
+  it("starts with no modules and core's defaults for its required capabilities", () => {
     const registry = createModuleRegistry([]);
     expect(registry.modules).toEqual([]);
     expect(registry.provider("work-items")).toBeUndefined();
+    expect(registry.provider("search")?.kind).toBe("core");
+  });
+
+  it("lets an installed module replace core's search provider", () => {
+    const registry = createModuleRegistry([
+      { id: "opensearch", provides: { search: factory } },
+    ]);
+    expect(registry.provider("search")).toEqual({
+      kind: "module",
+      moduleId: "opensearch",
+      create: factory,
+    });
   });
 
   it("registers installed modules and their capabilities", () => {
@@ -47,6 +59,34 @@ describe("createModuleRegistry", () => {
     expect(problems[0]).toContain('"work-items"');
     expect(problems[0]).toContain('"projects"');
     expect(problems[0]).toContain('"tickets"');
+  });
+
+  it("provides items itself, and refuses a module that provides them", () => {
+    expect(createModuleRegistry([]).provider("items")?.kind).toBe("core");
+    const problems = startupProblems(() =>
+      createModuleRegistry([{ id: "catalogue", provides: { items: factory } }]),
+    );
+    expect(problems).toEqual([
+      'module "catalogue" provides "items", which core provides itself',
+    ]);
+  });
+
+  it("lets a module subscribe to item events without listing items under uses", () => {
+    expect(() =>
+      createModuleRegistry([
+        {
+          id: "projects",
+          events: { subscribes: { "items.item.deleted": factory } },
+        },
+      ]),
+    ).not.toThrow();
+  });
+
+  it("keeps the id items for core", () => {
+    const problems = startupProblems(() =>
+      createModuleRegistry([{ id: "items" }]),
+    );
+    expect(problems[0]).toContain('module id "items"');
   });
 
   it("refuses to start when a module id is installed twice", () => {

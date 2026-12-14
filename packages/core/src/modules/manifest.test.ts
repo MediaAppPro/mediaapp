@@ -75,6 +75,12 @@ describe("validateManifest", () => {
       "public",
       "drizzle",
       "information-schema",
+      "items",
+      "notifications",
+      "programmes",
+      "search",
+      "settings",
+      "trash",
       "pg-stats",
     ];
     for (const id of invalid) {

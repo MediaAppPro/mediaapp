@@ -1,11 +1,13 @@
 // Tables owned by core; drizzle-kit generates migrations from this file.
 // Triggers, FORCE ROW LEVEL SECURITY and the instance row are in the custom
 // migration that follows the generated one.
-import { type AnyColumn, sql } from "drizzle-orm";
+import { type AnyColumn, type SQL, sql } from "drizzle-orm";
 import {
+  type AnyPgColumn,
   boolean,
   check,
   customType,
+  foreignKey,
   index,
   integer,
   jsonb,
@@ -25,6 +27,7 @@ export * from "./auth-schema.ts";
 export const coreSchema = pgSchema("core");
 
 const bytea = customType<{ data: Buffer }>({ dataType: () => "bytea" });
+const tsvector = customType<{ data: string }>({ dataType: () => "tsvector" });
 
 /** The organization set with `set_config('app.org_id', ..., true)`. */
 const currentOrg = sql`nullif(current_setting('app.org_id', true), '')::uuid`;
@@ -470,6 +473,321 @@ export const notificationMutes = coreSchema
         for: "select",
         using: sql`${notificationDelivery} and ${table.orgId} = ${currentOrg}`,
       }),
+    ],
+  )
+  .enableRLS();
+
+/**
+ * The documents of core's PostgreSQL search provider (#91, decision 8). The
+ * text is stored normalized by `normalizeSearchText`; `tsv` and the trigram
+ * index are built from it. `pg_trgm` is enabled by the same migration.
+ */
+export const searchDocuments = coreSchema
+  .table(
+    "search_documents",
+    {
+      orgId: uuid("org_id")
+        .notNull()
+        .references(() => organization.orgId, { onDelete: "cascade" }),
+      /** `<owner>.<kind>`, such as `items.item`. */
+      source: text("source").notNull(),
+      id: text("id").notNull(),
+      text: text("text").notNull(),
+      tsv: tsvector("tsv")
+        .notNull()
+        .generatedAlwaysAs(
+          (): SQL =>
+            sql`to_tsvector('simple'::regconfig, ${searchDocuments.text})`,
+        ),
+      attributes: jsonb("attributes")
+        .$type<Record<string, string | number | null>>()
+        .notNull()
+        .default({}),
+      updatedAt: timestamp("updated_at", { withTimezone: true })
+        .notNull()
+        .defaultNow(),
+    },
+    (table) => [
+      primaryKey({ columns: [table.orgId, table.source, table.id] }),
+      index("search_documents_tsv_idx").using("gin", table.tsv),
+      index("search_documents_text_trgm_idx").using(
+        "gin",
+        table.text.op("gin_trgm_ops"),
+      ),
+      pgPolicy("search_documents_current", {
+        for: "all",
+        using: sql`${table.orgId} = ${currentOrg}`,
+        withCheck: sql`${table.orgId} = ${currentOrg}`,
+      }),
+    ],
+  )
+  .enableRLS();
+
+/** The usual policy: rows of the organization in `app.org_id` only. */
+const orgPolicy = (name: string, orgId: AnyPgColumn) =>
+  pgPolicy(name, {
+    for: "all",
+    using: sql`${orgId} = ${currentOrg}`,
+    withCheck: sql`${orgId} = ${currentOrg}`,
+  });
+
+/**
+ * The shape of the lists of item types and of kinds of "made from" (#91,
+ * section 2). A default entry has a `key`, which the web app translates; an
+ * entry an owner or admin adds or renames has a `name`, shown as written.
+ * Entries in use are archived, never deleted.
+ */
+function itemListColumns() {
+  return {
+    id: uuid("id").notNull().defaultRandom(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organization.orgId, { onDelete: "cascade" }),
+    key: text("key"),
+    name: text("name"),
+    /** `name` after `normalizeSearchText`, so case and Arabic forms do not count. */
+    nameKey: text("name_key"),
+    position: integer("position").notNull().default(0),
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  };
+}
+
+type ItemListTable = ReturnType<typeof itemListColumns>;
+
+function itemListConstraints(
+  name: string,
+  table: { [K in keyof ItemListTable]: AnyPgColumn },
+) {
+  return [
+    primaryKey({ columns: [table.orgId, table.id] }),
+    uniqueIndex(`${name}_key_unique`)
+      .on(table.orgId, table.key)
+      .where(sql`${table.key} is not null`),
+    uniqueIndex(`${name}_name_unique`)
+      .on(table.orgId, table.nameKey)
+      .where(sql`${table.nameKey} is not null`),
+    check(
+      `${name}_key_or_name`,
+      sql`${table.key} is not null or ${table.name} is not null`,
+    ),
+    check(
+      `${name}_name_length`,
+      sql`${table.name} is null or char_length(${table.name}) between 1 and 100`,
+    ),
+    check(
+      `${name}_name_key`,
+      sql`(${table.name} is null) = (${table.nameKey} is null)`,
+    ),
+    orgPolicy(`${name}_current`, table.orgId),
+  ];
+}
+
+/** The organization's types of item: episode, video, reel and so on. */
+export const itemTypes = coreSchema
+  .table("item_types", itemListColumns(), (table) =>
+    itemListConstraints("item_types", table),
+  )
+  .enableRLS();
+
+/** The kinds of "made from": cut, version, teaser and so on. */
+export const itemLinkKinds = coreSchema
+  .table("item_link_kinds", itemListColumns(), (table) =>
+    itemListConstraints("item_link_kinds", table),
+  )
+  .enableRLS();
+
+/** A programme groups items one level deep (#91, decision 2). */
+export const itemProgrammes = coreSchema
+  .table(
+    "item_programmes",
+    {
+      id: uuid("id").notNull().defaultRandom(),
+      orgId: uuid("org_id")
+        .notNull()
+        .references(() => organization.orgId, { onDelete: "cascade" }),
+      name: text("name").notNull(),
+      /** `name` after `normalizeSearchText`: unique per organization. */
+      nameKey: text("name_key").notNull(),
+      episodeNumbering: text("episode_numbering", {
+        enum: ["per_season", "across_seasons"],
+      })
+        .notNull()
+        .default("per_season"),
+      archivedAt: timestamp("archived_at", { withTimezone: true }),
+      createdAt: timestamp("created_at", { withTimezone: true })
+        .notNull()
+        .defaultNow(),
+      updatedAt: timestamp("updated_at", { withTimezone: true })
+        .notNull()
+        .defaultNow(),
+    },
+    (table) => [
+      primaryKey({ columns: [table.orgId, table.id] }),
+      uniqueIndex("item_programmes_name_unique").on(table.orgId, table.nameKey),
+      check(
+        "item_programmes_name_length",
+        sql`char_length(${table.name}) between 1 and 200`,
+      ),
+      check(
+        "item_programmes_episode_numbering",
+        sql`${table.episodeNumbering} in ('per_season', 'across_seasons')`,
+      ),
+      orgPolicy("item_programmes_current", table.orgId),
+    ],
+  )
+  .enableRLS();
+
+/** Set by core's daily job that empties the trash of every organization. */
+const trashSweep = sql`current_setting('app.items_trash_sweep', true) = 'on'`;
+
+/**
+ * Items: the things that are made and published (module contract, section
+ * 11). No module has a foreign key into this table. `made_from_id` has none
+ * either: an item keeps the id of a source that was removed for good. Core
+ * checks it inside the transaction that sets it.
+ */
+export const items = coreSchema
+  .table(
+    "items",
+    {
+      id: uuid("id").notNull().defaultRandom(),
+      orgId: uuid("org_id")
+        .notNull()
+        .references(() => organization.orgId, { onDelete: "cascade" }),
+      title: text("title").notNull(),
+      typeId: uuid("type_id"),
+      programmeId: uuid("programme_id"),
+      season: integer("season"),
+      episode: integer("episode"),
+      /**
+       * Where the episode number must be unique within its programme: the
+       * season under `per_season` (-1 for no season), -1 for all under
+       * `across_seasons`. Kept by core from the programme's setting.
+       */
+      episodeScope: integer("episode_scope"),
+      madeFromId: uuid("made_from_id"),
+      madeFromKindId: uuid("made_from_kind_id"),
+      createdBy: uuid("created_by").references(() => user.id, {
+        onDelete: "set null",
+      }),
+      createdAt: timestamp("created_at", { withTimezone: true })
+        .notNull()
+        .defaultNow(),
+      updatedAt: timestamp("updated_at", { withTimezone: true })
+        .notNull()
+        .defaultNow(),
+      trashedAt: timestamp("trashed_at", { withTimezone: true }),
+      version: integer("version").notNull().default(1),
+    },
+    (table) => [
+      primaryKey({ columns: [table.orgId, table.id] }),
+      foreignKey({
+        name: "items_type_fk",
+        columns: [table.orgId, table.typeId],
+        foreignColumns: [itemTypes.orgId, itemTypes.id],
+      }),
+      foreignKey({
+        name: "items_programme_fk",
+        columns: [table.orgId, table.programmeId],
+        foreignColumns: [itemProgrammes.orgId, itemProgrammes.id],
+      }),
+      foreignKey({
+        name: "items_made_from_kind_fk",
+        columns: [table.orgId, table.madeFromKindId],
+        foreignColumns: [itemLinkKinds.orgId, itemLinkKinds.id],
+      }),
+      uniqueIndex("items_episode_unique")
+        .on(table.orgId, table.programmeId, table.episodeScope, table.episode)
+        .where(
+          sql`${table.episode} is not null and ${table.trashedAt} is null`,
+        ),
+      index("items_updated_idx").on(table.orgId, table.updatedAt, table.id),
+      index("items_made_from_idx").on(table.orgId, table.madeFromId),
+      index("items_programme_idx").on(
+        table.orgId,
+        table.programmeId,
+        table.season,
+      ),
+      index("items_trashed_idx")
+        .on(table.trashedAt)
+        .where(sql`${table.trashedAt} is not null`),
+      check(
+        "items_title_length",
+        sql`char_length(${table.title}) between 1 and 500`,
+      ),
+      check(
+        "items_season_range",
+        sql`${table.season} is null or ${table.season} between 0 and 9999`,
+      ),
+      check(
+        "items_episode_range",
+        sql`${table.episode} is null or ${table.episode} between 0 and 99999`,
+      ),
+      check(
+        "items_numbering",
+        sql`(${table.season} is null and ${table.episode} is null) or (${table.programmeId} is not null and ${table.madeFromId} is null)`,
+      ),
+      check(
+        "items_episode_scope",
+        sql`(${table.episode} is null) = (${table.episodeScope} is null)`,
+      ),
+      check(
+        "items_made_from_kind",
+        sql`(${table.madeFromId} is null) = (${table.madeFromKindId} is null)`,
+      ),
+      check(
+        "items_made_from_self",
+        sql`${table.madeFromId} is null or ${table.madeFromId} <> ${table.id}`,
+      ),
+      check("items_version", sql`${table.version} >= 1`),
+      orgPolicy("items_current", table.orgId),
+      // The daily job finds the organizations with expired trash; it sees
+      // only items in the trash, and changes nothing through this policy.
+      pgPolicy("items_trash_sweep", {
+        for: "select",
+        using: sql`${trashSweep} and ${table.trashedAt} is not null`,
+      }),
+    ],
+  )
+  .enableRLS();
+
+/**
+ * One row per change to an item, written in the same transaction as the
+ * change (#91, decision 5). Removed with the item.
+ */
+export const itemHistory = coreSchema
+  .table(
+    "item_history",
+    {
+      id: uuid("id").notNull().defaultRandom(),
+      orgId: uuid("org_id")
+        .notNull()
+        .references(() => organization.orgId, { onDelete: "cascade" }),
+      itemId: uuid("item_id").notNull(),
+      actorId: uuid("actor_id").references(() => user.id, {
+        onDelete: "set null",
+      }),
+      at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+      /** Each changed field with its old and new value. */
+      changes: jsonb("changes")
+        .$type<Record<string, { old: unknown; new: unknown }>>()
+        .notNull(),
+    },
+    (table) => [
+      primaryKey({ columns: [table.orgId, table.id] }),
+      foreignKey({
+        name: "item_history_item_fk",
+        columns: [table.orgId, table.itemId],
+        foreignColumns: [items.orgId, items.id],
+      }).onDelete("cascade"),
+      index("item_history_item_idx").on(table.orgId, table.itemId, table.at),
+      orgPolicy("item_history_current", table.orgId),
     ],
   )
   .enableRLS();

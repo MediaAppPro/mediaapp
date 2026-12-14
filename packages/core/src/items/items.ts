@@ -1,0 +1,1077 @@
+// The `items` capability (module contract, section 11; #91): the core record,
+// with "made from", episode numbers, the trash and history.
+import { randomUUID } from "node:crypto";
+import {
+  ITEMS_PAGE_DEFAULT,
+  ITEMS_SEARCH_SOURCE,
+  ITEM_EVENTS,
+  ITEM_PERMISSIONS,
+  type EpisodeNumbering,
+  type Item,
+  type ItemInput,
+  type ItemLineage,
+  type ItemPage,
+  type Items,
+  type ItemsFound,
+  type ListedItem,
+  SEARCH_CAPABILITY,
+  type Search,
+  id as idSchema,
+  itemCursor,
+  itemFilter,
+  itemIds,
+  itemInput,
+  itemInputs,
+  itemPatch,
+} from "@mediaapp/shared";
+import {
+  type SQL,
+  and,
+  desc,
+  eq,
+  getTableColumns,
+  inArray,
+  isNotNull,
+  isNull,
+  sql,
+} from "drizzle-orm";
+import type { Transaction } from "../db/client.ts";
+import { violatedConstraint } from "../db/errors.ts";
+import {
+  itemHistory,
+  itemLinkKinds,
+  itemProgrammes,
+  itemTypes,
+  items,
+} from "../db/schema.ts";
+import { CoreError } from "../errors.ts";
+import type { ModuleContext, ModuleUser } from "../modules/manifest.ts";
+import {
+  type ItemRow,
+  NO_FIELDS,
+  changesBetween,
+  checkRead,
+  decodeCursor,
+  denied,
+  encodeCursor,
+  fieldValues,
+  lockLinks,
+  parseInput,
+  recordChanges,
+  requireUser,
+  toItem,
+} from "./common.ts";
+
+/**
+ * Depth past which "made from" is not followed. Cycles are refused, so this
+ * only bounds a pathological chain.
+ */
+const MAX_DEPTH = 10_000;
+
+/** The episode number of a season-less item under `per_season`, and of every item under `across_seasons`. */
+const SHARED_SCOPE = -1;
+
+/** Where an episode number must be unique within its programme. */
+export function episodeScope(
+  numbering: EpisodeNumbering,
+  season: number | null,
+): number {
+  return numbering === "per_season" ? (season ?? SHARED_SCOPE) : SHARED_SCOPE;
+}
+
+/** An episode number in a programme's scope. */
+interface EpisodeKey {
+  programmeId: string;
+  scope: number;
+  episode: number;
+}
+
+const keyOf = ({ programmeId, scope, episode }: EpisodeKey) =>
+  `${programmeId}:${scope}:${episode}`;
+
+/** The items that hold these numbers, outside the trash, by key. */
+async function episodeHolders(
+  tx: Transaction,
+  orgId: string,
+  keys: readonly EpisodeKey[],
+  except: readonly string[] = [],
+): Promise<Map<string, string>> {
+  if (keys.length === 0) return new Map();
+  const rows = await tx
+    .select({
+      id: items.id,
+      programmeId: items.programmeId,
+      scope: items.episodeScope,
+      episode: items.episode,
+    })
+    .from(items)
+    .where(
+      and(
+        eq(items.orgId, orgId),
+        isNull(items.trashedAt),
+        isNotNull(items.episode),
+        sql`(${items.programmeId}, ${items.episodeScope}, ${items.episode}) in (${sql.join(
+          keys.map(
+            (key) =>
+              sql`(${key.programmeId}::uuid, ${key.scope}::int, ${key.episode}::int)`,
+          ),
+          sql`, `,
+        )})`,
+        except.length > 0
+          ? sql`${items.id} not in (${sql.join(
+              except.map((id) => sql`${id}::uuid`),
+              sql`, `,
+            )})`
+          : undefined,
+      ),
+    );
+  return new Map(
+    rows.map((row) => [
+      keyOf({
+        programmeId: row.programmeId ?? "",
+        scope: row.scope ?? 0,
+        episode: row.episode ?? 0,
+      }),
+      row.id,
+    ]),
+  );
+}
+
+/** The numbers a change claims; the input's index in a batch. */
+type Claims = { key: EpisodeKey; index?: number }[];
+
+/**
+ * Runs `work`, turning a clash on the episode index that slipped past the
+ * check (two changes at the same moment) into `error.item.episode_taken`.
+ * PostgreSQL does not say which key clashed on a table with Row-Level
+ * Security, so `work` records the numbers it claims in `claims`, and the
+ * item that now holds one of them is looked up after the rollback.
+ */
+async function episodeChecked<T>(
+  ctx: ModuleContext,
+  work: (claims: Claims) => Promise<T>,
+): Promise<T> {
+  const claims: Claims = [];
+  try {
+    return await work(claims);
+  } catch (error) {
+    if (violatedConstraint(error) !== "items_episode_unique") throw error;
+    const holders = await ctx.db.tx((tx) =>
+      episodeHolders(
+        tx,
+        ctx.org.id,
+        claims.map(({ key }) => key),
+      ),
+    );
+    // The other change may have been undone since; the number was taken.
+    const taken =
+      claims.find(({ key }) => holders.has(keyOf(key))) ?? claims[0];
+    if (!taken) throw error;
+    throw new CoreError("error.item.episode_taken", 409, {
+      episode: taken.key.episode,
+      itemId: holders.get(keyOf(taken.key)) ?? null,
+      ...(taken.index === undefined ? {} : { index: taken.index }),
+    });
+  }
+}
+
+/** What a change refers to, read in its transaction. */
+interface References {
+  types: Map<string, { archivedAt: Date | null }>;
+  kinds: Map<string, { archivedAt: Date | null }>;
+  programmes: Map<
+    string,
+    { archivedAt: Date | null; episodeNumbering: EpisodeNumbering }
+  >;
+  sources: Map<string, { trashedAt: Date | null }>;
+}
+
+interface Wanted {
+  types: Set<string>;
+  kinds: Set<string>;
+  programmes: Set<string>;
+  sources: Set<string>;
+}
+
+const nothingWanted = (): Wanted => ({
+  types: new Set(),
+  kinds: new Set(),
+  programmes: new Set(),
+  sources: new Set(),
+});
+
+/**
+ * Reads the types, kinds, programmes and sources a change refers to.
+ * Programmes and sources are locked against change until the transaction
+ * ends: a programme's numbering, and a source's place outside the trash,
+ * hold until the item is written. They are locked in id order, so two
+ * changes never wait on each other.
+ */
+async function loadReferences(
+  tx: Transaction,
+  orgId: string,
+  wanted: Wanted,
+): Promise<References> {
+  const ids = (set: Set<string>) => [...set].sort();
+  // One after the other: a transaction runs one query at a time.
+  const types =
+    wanted.types.size === 0
+      ? []
+      : await tx
+          .select({ id: itemTypes.id, archivedAt: itemTypes.archivedAt })
+          .from(itemTypes)
+          .where(
+            and(
+              eq(itemTypes.orgId, orgId),
+              inArray(itemTypes.id, ids(wanted.types)),
+            ),
+          );
+  const kinds =
+    wanted.kinds.size === 0
+      ? []
+      : await tx
+          .select({
+            id: itemLinkKinds.id,
+            archivedAt: itemLinkKinds.archivedAt,
+          })
+          .from(itemLinkKinds)
+          .where(
+            and(
+              eq(itemLinkKinds.orgId, orgId),
+              inArray(itemLinkKinds.id, ids(wanted.kinds)),
+            ),
+          );
+  const programmes =
+    wanted.programmes.size === 0
+      ? []
+      : await tx
+          .select({
+            id: itemProgrammes.id,
+            archivedAt: itemProgrammes.archivedAt,
+            episodeNumbering: itemProgrammes.episodeNumbering,
+          })
+          .from(itemProgrammes)
+          .where(
+            and(
+              eq(itemProgrammes.orgId, orgId),
+              inArray(itemProgrammes.id, ids(wanted.programmes)),
+            ),
+          )
+          .orderBy(itemProgrammes.id)
+          .for("share");
+  const sources =
+    wanted.sources.size === 0
+      ? []
+      : await tx
+          .select({ id: items.id, trashedAt: items.trashedAt })
+          .from(items)
+          .where(
+            and(eq(items.orgId, orgId), inArray(items.id, ids(wanted.sources))),
+          )
+          .orderBy(items.id)
+          .for("share");
+  return {
+    types: new Map(types.map(({ id, ...rest }) => [id, rest])),
+    kinds: new Map(kinds.map(({ id, ...rest }) => [id, rest])),
+    programmes: new Map(programmes.map(({ id, ...rest }) => [id, rest])),
+    sources: new Map(sources.map(({ id, ...rest }) => [id, rest])),
+  };
+}
+
+type Refuse = (
+  code: `error.${string}`,
+  status: number,
+  params?: Record<string, string | number | null>,
+) => CoreError;
+
+const refuse: Refuse = (code, status, params = {}) =>
+  new CoreError(code, status, params);
+
+function checkType(refs: References, typeId: string, fail: Refuse) {
+  const type = refs.types.get(typeId);
+  if (!type) throw fail("error.item.type_not_found", 400, { typeId });
+  if (type.archivedAt) throw fail("error.item.type_archived", 409, { typeId });
+}
+
+function checkKind(refs: References, kindId: string, fail: Refuse) {
+  const kind = refs.kinds.get(kindId);
+  if (!kind) throw fail("error.item.kind_not_found", 400, { kindId });
+  if (kind.archivedAt) throw fail("error.item.kind_archived", 409, { kindId });
+}
+
+function checkProgramme(refs: References, programmeId: string, fail: Refuse) {
+  const programme = refs.programmes.get(programmeId);
+  if (!programme) {
+    throw fail("error.item.programme_not_found", 400, { programmeId });
+  }
+  if (programme.archivedAt) {
+    throw fail("error.item.programme_archived", 409, { programmeId });
+  }
+}
+
+/**
+ * A source must be in the same organization, which Row-Level Security and
+ * the query both ensure, and not in the trash.
+ */
+function checkSource(refs: References, sourceId: string, fail: Refuse) {
+  const source = refs.sources.get(sourceId);
+  if (!source) throw fail("error.item.source_not_found", 400, { sourceId });
+  if (source.trashedAt) {
+    throw fail("error.item.source_trashed", 409, { sourceId });
+  }
+}
+
+/** Whether `itemId` is `sourceId` or one of its sources at any depth. */
+async function makesCycle(
+  tx: Transaction,
+  orgId: string,
+  itemId: string,
+  sourceId: string,
+): Promise<boolean> {
+  const { rows } = await tx.execute<{ cycle: boolean }>(sql`
+    with recursive up(id, depth) as (
+      select ${sourceId}::uuid, 0
+      union all
+      select i.made_from_id, up.depth + 1
+      from core.items i join up on i.id = up.id
+      where i.org_id = ${orgId} and i.made_from_id is not null
+        and up.depth < ${MAX_DEPTH}
+    )
+    select exists (select 1 from up where up.id = ${itemId}::uuid) as cycle`);
+  return rows[0]?.cycle === true;
+}
+
+/** Everything made from `rootId`, at every depth, with the depth. */
+async function descendants(
+  tx: Transaction,
+  orgId: string,
+  rootId: string,
+): Promise<Map<string, number>> {
+  const { rows } = await tx.execute<{ id: string; depth: number }>(sql`
+    with recursive down(id, depth) as (
+      select i.id, 1 from core.items i
+      where i.org_id = ${orgId} and i.made_from_id = ${rootId}::uuid
+      union all
+      select i.id, down.depth + 1
+      from core.items i join down on i.made_from_id = down.id
+      where i.org_id = ${orgId} and down.depth < ${MAX_DEPTH}
+    )
+    select id, depth from down limit ${MAX_DEPTH}`);
+  return new Map(rows.map((row) => [row.id, Number(row.depth)]));
+}
+
+/** Locks an item for a change, or refuses with `error.item.not_found`. */
+async function lockItem(
+  tx: Transaction,
+  orgId: string,
+  itemId: string,
+): Promise<ItemRow> {
+  const [row] = await tx
+    .select()
+    .from(items)
+    .where(and(eq(items.orgId, orgId), eq(items.id, itemId)))
+    .for("update");
+  if (!row) throw new CoreError("error.item.not_found", 404, { itemId });
+  return row;
+}
+
+async function getItems(
+  ctx: ModuleContext,
+  input: readonly string[],
+): Promise<ItemsFound> {
+  await checkRead(ctx);
+  const ids = [...new Set(parseInput(itemIds, input))];
+  const rows = await ctx.db.tx((tx) =>
+    tx
+      .select()
+      .from(items)
+      .where(and(eq(items.orgId, ctx.org.id), inArray(items.id, ids))),
+  );
+  const found = new Map(rows.map((row) => [row.id, row]));
+  return {
+    items: ids.flatMap((id) => {
+      const row = found.get(id);
+      return row ? [toItem(row)] : [];
+    }),
+    missing: ids.filter((id) => !found.has(id)),
+  };
+}
+
+async function listItems(
+  ctx: ModuleContext,
+  filterInput: unknown = {},
+  cursorInput?: string,
+): Promise<ItemPage> {
+  await checkRead(ctx);
+  const filter = parseInput(itemFilter, filterInput);
+  const cursor =
+    cursorInput === undefined ? undefined : parseInput(itemCursor, cursorInput);
+  const orgId = ctx.org.id;
+  const limit = filter.limit ?? ITEMS_PAGE_DEFAULT;
+  const text = filter.text?.trim();
+
+  const conditions: (SQL | undefined)[] = [
+    eq(items.orgId, orgId),
+    isNull(items.trashedAt),
+    filter.hasNoSource === undefined
+      ? undefined
+      : filter.hasNoSource
+        ? isNull(items.madeFromId)
+        : isNotNull(items.madeFromId),
+    // Also checked on the rows of a text search, so an index that is behind
+    // never lets through an item that no longer matches.
+    filter.typeId ? eq(items.typeId, filter.typeId) : undefined,
+    filter.programmeId ? eq(items.programmeId, filter.programmeId) : undefined,
+    filter.season === undefined ? undefined : eq(items.season, filter.season),
+    filter.madeFromKindId
+      ? eq(items.madeFromKindId, filter.madeFromKindId)
+      : undefined,
+  ];
+
+  if (text) {
+    // Matches come from the search provider, best first; the other filters
+    // it knows as attributes.
+    const search = await ctx.capability<Search>(SEARCH_CAPABILITY);
+    if (!search) throw new CoreError("error.service.unavailable", 503);
+    const filters: Record<string, string | number> = {};
+    if (filter.typeId) filters["type"] = filter.typeId;
+    if (filter.programmeId) filters["programme"] = filter.programmeId;
+    if (filter.season !== undefined) filters["season"] = filter.season;
+    if (filter.madeFromKindId) filters["madeFromKind"] = filter.madeFromKindId;
+    const result = await search.query({
+      text,
+      sources: [ITEMS_SEARCH_SOURCE],
+      filters,
+      limit,
+      ...(cursor === undefined ? {} : { cursor }),
+    });
+    const ids = result.hits.map((hit) => hit.id);
+    const { rows, depths } = await ctx.db.tx(async (tx) => {
+      const depths = filter.madeFromId
+        ? await descendants(tx, orgId, filter.madeFromId)
+        : undefined;
+      if (ids.length === 0) return { rows: [], depths };
+      const rows = await tx
+        .select()
+        .from(items)
+        .where(and(...conditions, inArray(items.id, ids)));
+      return { rows, depths };
+    });
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    return {
+      items: ids.flatMap((id): ListedItem[] => {
+        const row = byId.get(id);
+        if (!row) return [];
+        if (!depths) return [toItem(row)];
+        const depth = depths.get(id);
+        return depth === undefined ? [] : [{ ...toItem(row), depth }];
+      }),
+      nextCursor: result.nextCursor,
+    };
+  }
+
+  if (cursor !== undefined) {
+    const [at, id] = decodeCursor(cursor);
+    conditions.push(
+      sql`(${items.updatedAt}, ${items.id}) < (${at}::timestamptz, ${id}::uuid)`,
+    );
+  }
+
+  const { rows, depths } = await ctx.db.tx(async (tx) => {
+    const depths = filter.madeFromId
+      ? await descendants(tx, orgId, filter.madeFromId)
+      : undefined;
+    if (depths?.size === 0) return { rows: [], depths };
+    const rows = await tx
+      .select({
+        ...getTableColumns(items),
+        cursorAt: sql<string>`${items.updatedAt}::text`,
+      })
+      .from(items)
+      .where(
+        and(
+          ...conditions,
+          depths ? inArray(items.id, [...depths.keys()]) : undefined,
+        ),
+      )
+      .orderBy(desc(items.updatedAt), desc(items.id))
+      .limit(limit + 1);
+    return { rows, depths };
+  });
+
+  const page = rows.slice(0, limit);
+  const last = page.at(-1);
+  return {
+    items: page.map((row) => {
+      const depth = depths?.get(row.id);
+      return depth === undefined ? toItem(row) : { ...toItem(row), depth };
+    }),
+    nextCursor:
+      rows.length > limit && last
+        ? encodeCursor([last.cursorAt, last.id])
+        : null,
+  };
+}
+
+/** The new item's fields, checked against the rules of #91, section 2. */
+async function createItems(
+  ctx: ModuleContext,
+  input: unknown,
+  batch: boolean,
+): Promise<Item[]> {
+  const user = await requireUser(ctx, ITEM_PERMISSIONS.create);
+  const inputs: ItemInput[] = batch
+    ? parseInput(itemInputs, input)
+    : [parseInput(itemInput, input)];
+  const orgId = ctx.org.id;
+
+  const wanted = nothingWanted();
+  for (const entry of inputs) {
+    if (entry.typeId) wanted.types.add(entry.typeId);
+    if (entry.madeFromKindId) wanted.kinds.add(entry.madeFromKindId);
+    if (entry.programmeId) wanted.programmes.add(entry.programmeId);
+    if (entry.madeFromId) wanted.sources.add(entry.madeFromId);
+  }
+
+  return episodeChecked(ctx, (claims) =>
+    ctx.db.tx(async (tx) => {
+      // Before any row lock: a source is locked for share below.
+      if (wanted.sources.size > 0) await lockLinks(tx, orgId);
+      const refs = await loadReferences(tx, orgId, wanted);
+      const rows: (typeof items.$inferInsert & { id: string })[] = [];
+      /** The input that claims each episode number. */
+      const claimed = new Map<string, { index: number; key: EpisodeKey }>();
+
+      inputs.forEach((entry, index) => {
+        const fail: Refuse = (code, status, params = {}) =>
+          refuse(code, status, batch ? { ...params, index } : params);
+        const typeId = entry.typeId ?? null;
+        const programmeId = entry.programmeId ?? null;
+        const season = entry.season ?? null;
+        const episode = entry.episode ?? null;
+        const madeFromId = entry.madeFromId ?? null;
+        const madeFromKindId = entry.madeFromKindId ?? null;
+
+        if (madeFromId && !madeFromKindId) {
+          throw fail("error.item.kind_required", 400);
+        }
+        if (!madeFromId && madeFromKindId) {
+          throw fail("error.item.kind_without_source", 400);
+        }
+        if (
+          (season !== null || episode !== null) &&
+          (!programmeId || madeFromId)
+        ) {
+          throw fail("error.item.numbering_not_allowed", 400);
+        }
+        if (typeId) checkType(refs, typeId, fail);
+        if (madeFromKindId) checkKind(refs, madeFromKindId, fail);
+        if (madeFromId) checkSource(refs, madeFromId, fail);
+        let scope: number | null = null;
+        if (programmeId) {
+          checkProgramme(refs, programmeId, fail);
+          if (episode !== null) {
+            const numbering =
+              refs.programmes.get(programmeId)?.episodeNumbering;
+            scope = episodeScope(numbering ?? "per_season", season);
+            const key = { programmeId, scope, episode };
+            const earlier = claimed.get(keyOf(key));
+            if (earlier) {
+              throw fail("error.item.episode_taken", 409, {
+                episode,
+                itemId: null,
+                otherIndex: earlier.index,
+              });
+            }
+            claimed.set(keyOf(key), { index, key });
+            claims.push(batch ? { key, index } : { key });
+          }
+        }
+        rows.push({
+          id: randomUUID(),
+          orgId,
+          title: entry.title,
+          typeId,
+          programmeId,
+          season,
+          episode,
+          episodeScope: scope,
+          madeFromId,
+          madeFromKindId,
+          createdBy: user.id,
+        });
+      });
+
+      const holders = await episodeHolders(
+        tx,
+        orgId,
+        [...claimed.values()].map(({ key }) => key),
+      );
+      for (const [
+        key,
+        {
+          index,
+          key: { episode },
+        },
+      ] of claimed) {
+        const holder = holders.get(key);
+        if (holder) {
+          throw new CoreError("error.item.episode_taken", 409, {
+            episode,
+            itemId: holder,
+            ...(batch ? { index } : {}),
+          });
+        }
+      }
+
+      const inserted = await tx.insert(items).values(rows).returning();
+      const byId = new Map(inserted.map((row) => [row.id, row]));
+      const created = rows.map(({ id }) => byId.get(id) as ItemRow);
+      await recordChanges(
+        tx,
+        orgId,
+        user.id,
+        created.map((row) => ({
+          item: row,
+          event: ITEM_EVENTS.created,
+          history: changesBetween(NO_FIELDS, fieldValues(row)),
+        })),
+      );
+      return created.map(toItem);
+    }),
+  );
+}
+
+async function updateItem(
+  ctx: ModuleContext,
+  idInput: string,
+  patchInput: unknown,
+): Promise<Item> {
+  const user = await requireUser(ctx, ITEM_PERMISSIONS.update);
+  const itemId = parseInput(idSchema, idInput);
+  const patch = parseInput(itemPatch, patchInput);
+  const orgId = ctx.org.id;
+
+  return episodeChecked(ctx, (claims) =>
+    ctx.db.tx(async (tx) => {
+      // Before any row lock: the item, then its new source, are locked below.
+      if (patch.madeFromId) await lockLinks(tx, orgId);
+      const row = await lockItem(tx, orgId, itemId);
+      if (row.trashedAt)
+        throw new CoreError("error.item.trashed", 409, { itemId });
+
+      const pick = <K extends keyof typeof patch & keyof ItemRow>(key: K) =>
+        (patch[key] !== undefined ? patch[key] : row[key]) as ItemRow[K];
+      const next = {
+        title: pick("title"),
+        typeId: pick("typeId"),
+        programmeId: pick("programmeId"),
+        season: pick("season"),
+        episode: pick("episode"),
+        madeFromId: pick("madeFromId"),
+        madeFromKindId:
+          patch.madeFromKindId !== undefined
+            ? patch.madeFromKindId
+            : pick("madeFromId")
+              ? row.madeFromKindId
+              : null,
+      };
+      if (next.madeFromId && !next.madeFromKindId) {
+        throw refuse("error.item.kind_required", 400);
+      }
+      if (!next.madeFromId && next.madeFromKindId) {
+        throw refuse("error.item.kind_without_source", 400);
+      }
+      // Season and episode need a programme and no source; setting a source,
+      // or removing the programme, clears them.
+      if (!next.programmeId || next.madeFromId) {
+        if (
+          (patch.season ?? null) !== null ||
+          (patch.episode ?? null) !== null
+        ) {
+          throw refuse("error.item.numbering_not_allowed", 400);
+        }
+        next.season = null;
+        next.episode = null;
+      }
+
+      const changed = <K extends keyof typeof next>(key: K) =>
+        next[key] !== row[key];
+      const wanted = nothingWanted();
+      if (next.typeId && changed("typeId")) wanted.types.add(next.typeId);
+      if (next.madeFromKindId && changed("madeFromKindId")) {
+        wanted.kinds.add(next.madeFromKindId);
+      }
+      if (
+        next.programmeId &&
+        (changed("programmeId") || next.episode !== null)
+      ) {
+        wanted.programmes.add(next.programmeId);
+      }
+      if (next.madeFromId && changed("madeFromId")) {
+        wanted.sources.add(next.madeFromId);
+      }
+      const refs = await loadReferences(tx, orgId, wanted);
+      if (wanted.types.size > 0) checkType(refs, next.typeId ?? "", refuse);
+      if (wanted.kinds.size > 0) {
+        checkKind(refs, next.madeFromKindId ?? "", refuse);
+      }
+      if (next.programmeId && changed("programmeId")) {
+        checkProgramme(refs, next.programmeId, refuse);
+      }
+      if (next.madeFromId && changed("madeFromId")) {
+        if (next.madeFromId === itemId) {
+          throw refuse("error.item.cycle", 409, { sourceId: next.madeFromId });
+        }
+        checkSource(refs, next.madeFromId, refuse);
+        if (await makesCycle(tx, orgId, itemId, next.madeFromId)) {
+          throw refuse("error.item.cycle", 409, { sourceId: next.madeFromId });
+        }
+      }
+
+      let scope: number | null = null;
+      if (next.programmeId && next.episode !== null) {
+        const numbering = refs.programmes.get(
+          next.programmeId,
+        )?.episodeNumbering;
+        scope = episodeScope(numbering ?? "per_season", next.season);
+        const key = {
+          programmeId: next.programmeId,
+          scope,
+          episode: next.episode,
+        };
+        claims.push({ key });
+        const holder = (await episodeHolders(tx, orgId, [key], [itemId])).get(
+          keyOf(key),
+        );
+        if (holder) {
+          throw new CoreError("error.item.episode_taken", 409, {
+            episode: next.episode,
+            itemId: holder,
+          });
+        }
+      }
+
+      const changes = changesBetween(
+        fieldValues(row),
+        fieldValues({ ...row, ...next }),
+      );
+      const fields = Object.keys(changes) as (keyof typeof changes)[];
+      if (fields.length === 0) return toItem(row);
+      const [updated] = await tx
+        .update(items)
+        .set({
+          ...next,
+          episodeScope: scope,
+          version: row.version + 1,
+          updatedAt: sql`now()`,
+        })
+        .where(and(eq(items.orgId, orgId), eq(items.id, itemId)))
+        .returning();
+      const after = updated as ItemRow;
+      await recordChanges(tx, orgId, user.id, [
+        { item: after, event: ITEM_EVENTS.updated, fields, history: changes },
+      ]);
+      return toItem(after);
+    }),
+  );
+}
+
+async function itemLineage(
+  ctx: ModuleContext,
+  idInput: string,
+): Promise<ItemLineage> {
+  await checkRead(ctx);
+  const itemId = parseInput(idSchema, idInput);
+  const orgId = ctx.org.id;
+  return ctx.db.tx(async (tx) => {
+    const [row] = await tx
+      .select()
+      .from(items)
+      .where(and(eq(items.orgId, orgId), eq(items.id, itemId)));
+    if (!row) throw new CoreError("error.item.not_found", 404, { itemId });
+
+    const { rows: chain } = await tx.execute<{
+      id: string;
+      kind_id: string | null;
+      depth: number;
+    }>(sql`
+      with recursive up(id, kind_id, depth) as (
+        select i.made_from_id, i.made_from_kind_id, 1 from core.items i
+        where i.org_id = ${orgId} and i.id = ${itemId}::uuid
+          and i.made_from_id is not null
+        union all
+        select i.made_from_id, i.made_from_kind_id, up.depth + 1
+        from core.items i join up on i.id = up.id
+        where i.org_id = ${orgId} and i.made_from_id is not null
+          and up.depth < ${MAX_DEPTH}
+      )
+      select id, kind_id, depth from up order by depth`);
+    const depths = await descendants(tx, orgId, itemId);
+    const ids = [...chain.map((link) => link.id), ...depths.keys()];
+    const related =
+      ids.length === 0
+        ? []
+        : await tx
+            .select()
+            .from(items)
+            .where(and(eq(items.orgId, orgId), inArray(items.id, ids)));
+    const byId = new Map(related.map((r) => [r.id, r]));
+
+    return {
+      item: toItem(row),
+      sources: chain.map((link) => {
+        const source = byId.get(link.id);
+        return {
+          id: link.id,
+          depth: Number(link.depth),
+          kindId: link.kind_id,
+          item: source ? toItem(source) : null,
+        };
+      }),
+      derived: [...depths]
+        .flatMap(([id, depth]) => {
+          const derived = byId.get(id);
+          return derived ? [{ ...toItem(derived), depth }] : [];
+        })
+        .sort(
+          (a, b) =>
+            a.depth - b.depth ||
+            a.createdAt.localeCompare(b.createdAt) ||
+            a.id.localeCompare(b.id),
+        ),
+    };
+  });
+}
+
+/**
+ * Builds the `items` capability for one caller, as the caller's user. Every
+ * caller gets the same calls, so the caller itself is not needed.
+ */
+export function createItemsCapability(ctx: ModuleContext): Items {
+  return {
+    get: (ids) => getItems(ctx, ids),
+    list: (filter, cursor) => listItems(ctx, filter, cursor),
+    async create(input) {
+      const [created] = await createItems(ctx, input, false);
+      return created as Item;
+    },
+    createMany: (inputs) => createItems(ctx, inputs, true),
+    update: (id, patch) => updateItem(ctx, id, patch),
+    lineage: (id) => itemLineage(ctx, id),
+  };
+}
+
+/**
+ * Members trash and restore only the items they created; owners and admins
+ * any item (#91, section 4).
+ */
+function mayTrash(user: ModuleUser, row: ItemRow): boolean {
+  return (
+    user.role === "owner" || user.role === "admin" || row.createdBy === user.id
+  );
+}
+
+/** Core's own uses of items beyond the capability: the trash and history. */
+export function itemsAdmin(ctx: ModuleContext) {
+  const orgId = ctx.org.id;
+
+  return {
+    async trash(idInput: string): Promise<Item> {
+      const user = await requireUser(ctx, ITEM_PERMISSIONS.trash);
+      const itemId = parseInput(idSchema, idInput);
+      return ctx.db.tx(async (tx) => {
+        const row = await lockItem(tx, orgId, itemId);
+        if (!mayTrash(user, row)) throw denied();
+        if (row.trashedAt) return toItem(row);
+        const [updated] = await tx
+          .update(items)
+          .set({
+            trashedAt: sql`now()`,
+            version: row.version + 1,
+            updatedAt: sql`now()`,
+          })
+          .where(and(eq(items.orgId, orgId), eq(items.id, itemId)))
+          .returning();
+        const after = updated as ItemRow;
+        await recordChanges(tx, orgId, user.id, [
+          {
+            item: after,
+            event: ITEM_EVENTS.trashed,
+            history: changesBetween(fieldValues(row), fieldValues(after)),
+          },
+        ]);
+        return toItem(after);
+      });
+    },
+
+    /**
+     * Brings an item back from the trash. Refused while another item holds
+     * its episode number, naming that item.
+     */
+    async restore(idInput: string): Promise<Item> {
+      const user = await requireUser(ctx, ITEM_PERMISSIONS.trash);
+      const itemId = parseInput(idSchema, idInput);
+      return episodeChecked(ctx, (claims) =>
+        ctx.db.tx(async (tx) => {
+          const row = await lockItem(tx, orgId, itemId);
+          if (!mayTrash(user, row)) throw denied();
+          if (!row.trashedAt) return toItem(row);
+          let scope: number | null = null;
+          if (row.programmeId && row.episode !== null) {
+            const wanted = nothingWanted();
+            wanted.programmes.add(row.programmeId);
+            const refs = await loadReferences(tx, orgId, wanted);
+            const numbering = refs.programmes.get(
+              row.programmeId,
+            )?.episodeNumbering;
+            scope = episodeScope(numbering ?? "per_season", row.season);
+            const key = {
+              programmeId: row.programmeId,
+              scope,
+              episode: row.episode,
+            };
+            claims.push({ key });
+            const holder = (
+              await episodeHolders(tx, orgId, [key], [itemId])
+            ).get(keyOf(key));
+            if (holder) {
+              throw new CoreError("error.item.episode_taken", 409, {
+                episode: row.episode,
+                itemId: holder,
+              });
+            }
+          }
+          const [updated] = await tx
+            .update(items)
+            .set({
+              trashedAt: null,
+              episodeScope: scope,
+              version: row.version + 1,
+              updatedAt: sql`now()`,
+            })
+            .where(and(eq(items.orgId, orgId), eq(items.id, itemId)))
+            .returning();
+          const after = updated as ItemRow;
+          await recordChanges(tx, orgId, user.id, [
+            {
+              item: after,
+              event: ITEM_EVENTS.restored,
+              history: changesBetween(fieldValues(row), fieldValues(after)),
+            },
+          ]);
+          return toItem(after);
+        }),
+      );
+    },
+
+    /** Removes an item in the trash for good, with its history. */
+    async remove(idInput: string): Promise<void> {
+      const user = await requireUser(ctx, ITEM_PERMISSIONS.delete);
+      const itemId = parseInput(idSchema, idInput);
+      await ctx.db.tx(async (tx) => {
+        const row = await lockItem(tx, orgId, itemId);
+        if (!row.trashedAt) {
+          throw new CoreError("error.item.not_trashed", 409, { itemId });
+        }
+        await tx
+          .delete(items)
+          .where(and(eq(items.orgId, orgId), eq(items.id, itemId)));
+        await recordChanges(tx, orgId, user.id, [
+          {
+            item: { ...row, version: row.version + 1 },
+            event: ITEM_EVENTS.deleted,
+          },
+        ]);
+      });
+    },
+
+    /** Items in the trash, most recently trashed first. */
+    async listTrash(cursorInput?: string, limit = ITEMS_PAGE_DEFAULT) {
+      await checkRead(ctx);
+      const after =
+        cursorInput === undefined ? undefined : decodeCursor(cursorInput);
+      const rows = await ctx.db.tx((tx) =>
+        tx
+          .select({
+            ...getTableColumns(items),
+            cursorAt: sql<string>`${items.trashedAt}::text`,
+          })
+          .from(items)
+          .where(
+            and(
+              eq(items.orgId, orgId),
+              isNotNull(items.trashedAt),
+              after
+                ? sql`(${items.trashedAt}, ${items.id}) < (${after[0]}::timestamptz, ${after[1]}::uuid)`
+                : undefined,
+            ),
+          )
+          .orderBy(desc(items.trashedAt), desc(items.id))
+          .limit(limit + 1),
+      );
+      const page = rows.slice(0, limit);
+      const last = page.at(-1);
+      return {
+        items: page.map((row) => toItem(row)),
+        nextCursor:
+          rows.length > limit && last
+            ? encodeCursor([last.cursorAt, last.id])
+            : null,
+      };
+    },
+
+    /** An item's changes, newest first. */
+    async history(idInput: string, cursorInput?: string, limit = 50) {
+      await checkRead(ctx);
+      const itemId = parseInput(idSchema, idInput);
+      const after =
+        cursorInput === undefined ? undefined : decodeCursor(cursorInput);
+      const rows = await ctx.db.tx(async (tx) => {
+        const [exists] = await tx
+          .select({ id: items.id })
+          .from(items)
+          .where(and(eq(items.orgId, orgId), eq(items.id, itemId)));
+        if (!exists)
+          throw new CoreError("error.item.not_found", 404, { itemId });
+        return tx
+          .select({
+            id: itemHistory.id,
+            actorId: itemHistory.actorId,
+            at: itemHistory.at,
+            changes: itemHistory.changes,
+            cursorAt: sql<string>`${itemHistory.at}::text`,
+          })
+          .from(itemHistory)
+          .where(
+            and(
+              eq(itemHistory.orgId, orgId),
+              eq(itemHistory.itemId, itemId),
+              after
+                ? sql`(${itemHistory.at}, ${itemHistory.id}) < (${after[0]}::timestamptz, ${after[1]}::uuid)`
+                : undefined,
+            ),
+          )
+          .orderBy(desc(itemHistory.at), desc(itemHistory.id))
+          .limit(limit + 1);
+      });
+      const page = rows.slice(0, limit);
+      const last = page.at(-1);
+      return {
+        entries: page.map((entry) => ({
+          id: entry.id,
+          actorId: entry.actorId,
+          at: entry.at.toISOString(),
+          changes: entry.changes as Record<
+            string,
+            { old: string | number | null; new: string | number | null }
+          >,
+        })),
+        nextCursor:
+          rows.length > limit && last
+            ? encodeCursor([last.cursorAt, last.id])
+            : null,
+      };
+    },
+  };
+}

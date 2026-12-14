@@ -3,6 +3,8 @@ import { inArray, sql } from "drizzle-orm";
 import type { Redis } from "ioredis";
 import type { Database, Transaction } from "../db/client.ts";
 import { outbox } from "../db/schema.ts";
+import { ITEMS_INDEX_JOB } from "../items/common.ts";
+import { indexItems } from "../items/jobs.ts";
 import {
   NOTIFICATION_DELIVERY_JOB,
   deliverNotification,
@@ -235,6 +237,13 @@ export function createModuleRuntime({
 
   /** Runs one of core's own jobs. */
   async function runCore(queued: QueuedJob): Promise<void> {
+    if (queued.name === ITEMS_INDEX_JOB) {
+      await indexItems(
+        contextFor("core", queued.orgId, { jobId: queued.id }),
+        queued.data,
+      );
+      return;
+    }
     if (queued.name === NOTIFICATION_DELIVERY_JOB) {
       await deliverNotification(services, registry, queued);
       return;

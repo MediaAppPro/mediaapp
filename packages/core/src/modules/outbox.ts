@@ -64,13 +64,24 @@ export async function writeEvent(
   tx: Transaction,
   event: EventEnvelope,
 ): Promise<void> {
-  await tx.insert(outbox).values({
-    id: event.id,
-    orgId: event.orgId,
-    kind: "event",
-    name: event.name,
-    body: event,
-  });
+  await writeEvents(tx, [event]);
+}
+
+/** Writes events to the outbox in `tx`, in one statement. */
+export async function writeEvents(
+  tx: Transaction,
+  events: readonly EventEnvelope[],
+): Promise<void> {
+  if (events.length === 0) return;
+  await tx.insert(outbox).values(
+    events.map((event) => ({
+      id: event.id,
+      orgId: event.orgId,
+      kind: "event" as const,
+      name: event.name,
+      body: event,
+    })),
+  );
 }
 
 /**
