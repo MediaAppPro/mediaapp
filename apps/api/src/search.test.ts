@@ -121,6 +121,20 @@ describe("search", () => {
     expect(await ids(search, "جديد اعلان")).toEqual(["ad-1"]);
   });
 
+  it("finds Arabic text typed with Persian letters or another hamza form", async () => {
+    const search = await searchFor("news", orgA);
+    const letters = { sources: ["news.letters"] };
+    await search.index([
+      doc("letters-1", "كتاب الأسبوع", {}, "news.letters"),
+      doc("letters-2", "يوم الافتتاح", {}, "news.letters"),
+      doc("letters-3", "مسؤول التحرير", {}, "news.letters"),
+    ]);
+    expect(await ids(search, "کتاب", letters)).toEqual(["letters-1"]);
+    expect(await ids(search, "یوم", letters)).toEqual(["letters-2"]);
+    expect(await ids(search, "مسوول", letters)).toEqual(["letters-3"]);
+    expect(await ids(search, "مسؤول", letters)).toEqual(["letters-3"]);
+  });
+
   it("finds a word from a part of three characters or more inside it", async () => {
     const search = await searchFor("news", orgA);
     await search.index([

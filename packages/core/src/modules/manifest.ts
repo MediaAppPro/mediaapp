@@ -243,9 +243,10 @@ const MAX_ID_LENGTH = 63;
 
 /**
  * Ids whose schema name PostgreSQL or core already uses, the names of
- * capabilities core provides, whose permission keys and search sources are
- * core's, and the first part of core's own pages in the web app, where a
- * module's pages (`/<id>`) would collide with them.
+ * capabilities core declares or provides, whose permission keys and search
+ * sources are core's, the names of core's own features, and the first part
+ * of core's own pages in the web app, where a module's pages (`/<id>`) would
+ * collide with them.
  */
 const RESERVED_IDS: readonly string[] = [
   "account",
@@ -255,7 +256,12 @@ const RESERVED_IDS: readonly string[] = [
   "inbox",
   "information-schema",
   "items",
+  "notifications",
+  "programmes",
   "public",
+  "search",
+  "settings",
+  "trash",
 ];
 
 /**

@@ -16,8 +16,12 @@ function latinDigit(digit: string): string {
 
 /**
  * Text as search compares it: Unicode NFKC, lower case, the alef forms
- * أ إ آ ٱ as ا, ى as ي, ة as ه, without tashkeel or tatweel, and with
+ * أ إ آ ٱ as ا, ى as ي, ة as ه, the Persian kaf ک and yeh ی as ك and ي,
+ * ؤ as و and ئ as ي, without a lone hamza ء, tashkeel or tatweel, and with
  * Arabic-Indic digits as 0 to 9. Applying it twice changes nothing.
+ *
+ * Every document in a search index was stored through this function, so a
+ * change to it after an index is filled needs a full reindex.
  */
 export function normalizeSearchText(text: string): string {
   return text
@@ -25,7 +29,10 @@ export function normalizeSearchText(text: string): string {
     .toLowerCase()
     .replace(MARKS, "")
     .replace(ALEF_FORMS, "ا")
-    .replace(/ى/g, "ي")
+    .replace(/[ىیئ]/g, "ي")
+    .replace(/ک/g, "ك")
+    .replace(/ؤ/g, "و")
+    .replace(/ء/g, "")
     .replace(/ة/g, "ه")
     .replace(ARABIC_DIGITS, latinDigit);
 }
