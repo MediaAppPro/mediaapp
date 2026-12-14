@@ -78,7 +78,7 @@ export interface NotificationKind {
   to: (params: NotificationLinkParams, route?: string) => string;
 }
 
-/** A module's web manifest (module contract, section 14). */
+/** A module's web manifest (module contract, section 15). */
 export interface WebModule {
   /** The id of the module's server manifest. */
   id: string;
