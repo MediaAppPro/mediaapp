@@ -1,0 +1,253 @@
+// What core's items code shares: input parsing, permission checks, cursors,
+// and recording a change (history, events and the search job) in the
+// change's transaction.
+import { randomUUID } from "node:crypto";
+import {
+  ITEM_PERMISSIONS,
+  type Item,
+  type ItemField,
+  type SchemaIssue,
+  toValidationIssues,
+} from "@mediaapp/shared";
+import { sql } from "drizzle-orm";
+import type { Transaction } from "../db/client.ts";
+import { itemHistory, items } from "../db/schema.ts";
+import { CoreError } from "../errors.ts";
+import type { ModuleContext, ModuleUser } from "../modules/manifest.ts";
+import {
+  currentTransaction,
+  databaseNow,
+  writeEvents,
+  writeJob,
+} from "../modules/outbox.ts";
+
+/**
+ * Serializes, in one organization until the transaction ends, the changes
+ * that lock a source item for share (a new "made from" link) and the
+ * changes of a programme's numbering, which lock its numbered items for
+ * update. Two link changes then cannot each pass the cycle check and
+ * together make a cycle, and a link to a numbered item cannot wait on a
+ * numbering change that waits on the linking item. Taken before any row
+ * lock.
+ */
+export async function lockLinks(tx: Transaction, orgId: string): Promise<void> {
+  await tx.execute(
+    sql`select pg_advisory_xact_lock(hashtextextended(${`core.items.made_from:${orgId}`}, 0))`,
+  );
+}
+
+/** Keeps the items' documents in the `search` capability current. */
+export const ITEMS_INDEX_JOB = "core.items.index";
+
+export type ItemRow = typeof items.$inferSelect;
+
+/** A schema from `@mediaapp/shared`, as far as parsing needs it. */
+interface Schema<T> {
+  safeParse(
+    data: unknown,
+  ):
+    | { success: true; data: T }
+    | { success: false; error: { issues: readonly unknown[] } };
+}
+
+/**
+ * Parses what a module passed to the capability. A module gets the same
+ * refusal an HTTP request would.
+ */
+export function parseInput<T>(schema: Schema<T>, data: unknown): T {
+  const result = schema.safeParse(data);
+  if (result.success) return result.data;
+  throw new CoreError("error.request.invalid", 400, {
+    issues: toValidationIssues(
+      "body",
+      result.error.issues as readonly SchemaIssue[],
+      data,
+    ),
+  });
+}
+
+export const denied = () => new CoreError("error.permission.denied", 403);
+
+/** Reads are open to a handler or job without a user; a user needs `items.read`. */
+export async function checkRead(ctx: ModuleContext): Promise<void> {
+  checkNoTransaction(ctx);
+  if (ctx.user && !(await ctx.can(ITEM_PERMISSIONS.read))) throw denied();
+}
+
+/** Writes run as the current user, who must hold the permission. */
+export async function requireUser(
+  ctx: ModuleContext,
+  permission: string,
+): Promise<ModuleUser> {
+  checkNoTransaction(ctx);
+  if (!ctx.user || !(await ctx.can(permission))) throw denied();
+  return ctx.user;
+}
+
+function checkNoTransaction(ctx: ModuleContext): void {
+  if (currentTransaction(ctx.org.id)) {
+    throw new Error(
+      "items must not be called inside ctx.db.tx; call it before or after the transaction",
+    );
+  }
+}
+
+export function toItem(row: ItemRow): Item {
+  return {
+    id: row.id,
+    title: row.title,
+    typeId: row.typeId,
+    programmeId: row.programmeId,
+    season: row.season,
+    episode: row.episode,
+    madeFromId: row.madeFromId,
+    madeFromKindId: row.madeFromKindId,
+    createdBy: row.createdBy,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+    trashedAt: row.trashedAt?.toISOString() ?? null,
+    version: row.version,
+  };
+}
+
+export type FieldValues = Record<ItemField, string | number | null>;
+
+/** The core fields of an item, as history and events name them. */
+export function fieldValues(
+  row: Omit<ItemRow, "createdAt" | "updatedAt" | "version" | "createdBy">,
+): FieldValues {
+  return {
+    title: row.title,
+    typeId: row.typeId,
+    programmeId: row.programmeId,
+    season: row.season,
+    episode: row.episode,
+    madeFromId: row.madeFromId,
+    madeFromKindId: row.madeFromKindId,
+    trashedAt: row.trashedAt?.toISOString() ?? null,
+  };
+}
+
+export const NO_FIELDS: FieldValues = {
+  title: null,
+  typeId: null,
+  programmeId: null,
+  season: null,
+  episode: null,
+  madeFromId: null,
+  madeFromKindId: null,
+  trashedAt: null,
+};
+
+export type Changes = Partial<
+  Record<
+    ItemField,
+    { old: string | number | null; new: string | number | null }
+  >
+>;
+
+/** Each field whose value differs, with its old and new value. */
+export function changesBetween(
+  before: FieldValues,
+  after: FieldValues,
+): Changes {
+  const changes: Changes = {};
+  for (const field of Object.keys(after) as ItemField[]) {
+    if (before[field] !== after[field]) {
+      changes[field] = { old: before[field], new: after[field] };
+    }
+  }
+  return changes;
+}
+
+/** One change to record: the item after it, or as it was for a deletion. */
+export interface RecordedChange {
+  item: Pick<ItemRow, "id" | "programmeId" | "season" | "version">;
+  event: string;
+  /** For `items.item.updated`: the changed fields. */
+  fields?: readonly ItemField[];
+  /** Absent for a deletion, whose history goes with the item. */
+  history?: Changes;
+}
+
+/**
+ * Records changes in the transaction that makes them: a history row each, an
+ * event each through the outbox, and one job that brings the search
+ * documents up to date once the transaction has committed.
+ */
+export async function recordChanges(
+  tx: Transaction,
+  orgId: string,
+  actorId: string | null,
+  changes: readonly RecordedChange[],
+): Promise<void> {
+  if (changes.length === 0) return;
+  const history = changes.flatMap(({ item, history }) =>
+    history ? [{ orgId, itemId: item.id, actorId, changes: history }] : [],
+  );
+  if (history.length > 0) await tx.insert(itemHistory).values(history);
+
+  const occurredAt = new Date().toISOString();
+  await writeEvents(
+    tx,
+    changes.map(({ item, event, fields }) => ({
+      id: randomUUID(),
+      name: event,
+      version: 1,
+      orgId,
+      occurredAt,
+      actor: actorId ? { type: "user", id: actorId } : { type: "system" },
+      payload: {
+        id: item.id,
+        programmeId: item.programmeId,
+        season: item.season,
+        version: item.version,
+        ...(fields ? { fields } : {}),
+      },
+    })),
+  );
+
+  await writeJob(tx, {
+    id: randomUUID(),
+    orgId,
+    name: ITEMS_INDEX_JOB,
+    data: { ids: changes.map(({ item }) => item.id) },
+    queuedAt: (await databaseNow(tx)).toISOString(),
+    resumed: false,
+    progress: null,
+  });
+}
+
+/** Where the previous page ended: a timestamp as PostgreSQL wrote it, and an id. */
+export type PageCursor = [at: string, id: string];
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+/** A `timestamptz` as text: `2026-12-13 10:39:47.687202+00`. */
+const PG_TIMESTAMP =
+  /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:\.\d{1,6})?[+-]\d{2}(?::\d{2}){0,2}$/;
+
+export function encodeCursor(cursor: PageCursor): string {
+  return Buffer.from(JSON.stringify(cursor)).toString("base64url");
+}
+
+export function decodeCursor(cursor: string): PageCursor {
+  let value: unknown;
+  try {
+    value = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8"));
+  } catch {
+    value = undefined;
+  }
+  if (
+    !Array.isArray(value) ||
+    value.length !== 2 ||
+    typeof value[0] !== "string" ||
+    typeof value[1] !== "string" ||
+    !UUID.test(value[1]) ||
+    !PG_TIMESTAMP.test(value[0])
+  ) {
+    throw new CoreError("error.request.invalid", 400, {
+      issues: [{ in: "query", field: "cursor", code: "invalid_format" }],
+    });
+  }
+  return value as PageCursor;
+}

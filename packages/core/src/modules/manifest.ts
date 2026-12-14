@@ -1,4 +1,5 @@
 import {
+  ITEMS_CAPABILITY,
   type Role,
   type SettingsSchema,
   settingsSchemaProblems,
@@ -217,21 +218,30 @@ const POLICIES: readonly string[] = ["expire", "resume", "hold"];
 /** PostgreSQL limits identifiers to 63 bytes, and the id names a schema. */
 const MAX_ID_LENGTH = 63;
 
-/** Ids whose schema name PostgreSQL or core already uses. */
+/**
+ * Ids whose schema name PostgreSQL or core already uses, the names of
+ * capabilities core declares or provides, whose permission keys and search
+ * sources are core's, and the names of core's own features and pages.
+ */
 const RESERVED_IDS: readonly string[] = [
   "auth",
   "core",
   "drizzle",
   "information-schema",
+  "items",
+  "notifications",
+  "programmes",
   "public",
+  "search",
+  "settings",
+  "trash",
 ];
 
 /**
  * Capabilities core itself provides. They are always present, so modules never
- * list them under `uses`, and any module may subscribe to their events. None
- * yet; core adds them as it grows.
+ * list them under `uses`, and any module may subscribe to their events.
  */
-export const CORE_CAPABILITIES: readonly string[] = [];
+export const CORE_CAPABILITIES: readonly string[] = [ITEMS_CAPABILITY];
 
 /** `<capability>.<entity>.<past-tense-verb>`, each part lower-case kebab. */
 function isEventName(name: string): boolean {
