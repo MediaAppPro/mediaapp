@@ -3,11 +3,7 @@
 // module, each with a switch, and what they muted, each with "Remove".
 // Every type can be turned off. The settings are the user's own, in this
 // organization.
-import {
-  type Notification,
-  type Role,
-  notificationRoutes,
-} from "@mediaapp/shared";
+import { type Notification, notificationRoutes } from "@mediaapp/shared";
 import {
   Button,
   EmptyState,
@@ -73,7 +69,6 @@ export interface NotificationSettingsData {
 export async function loadNotificationSettings(
   api: Api,
   kinds: NotificationKinds,
-  role: Role,
 ): Promise<NotificationSettingsData> {
   const [types, mutes, latest, people] = await Promise.all([
     api(notificationRoutes.listNotificationTypes),
@@ -85,7 +80,7 @@ export async function loadNotificationSettings(
       // The mutes are still listed, without what they were about.
       (): Notification[] => [],
     ),
-    loadPeople(api, role),
+    loadPeople(api),
   ]);
   return {
     types: types.types.flatMap((setting) => {

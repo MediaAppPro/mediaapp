@@ -10,6 +10,7 @@ import {
   type Locale,
   type Programme,
   type SessionUser,
+  accountRoutes,
   itemRoutes,
   itemTypeRoutes,
   linkKindRoutes,
@@ -45,6 +46,10 @@ const installed = [notes, billing];
 const ORG = "0198f2c4-7b8e-7a51-9b3c-2f4d6e8a0c12";
 const ME = "0198f2c4-7b8e-7a51-9b3c-2f4d6e8a0c10";
 const OTHER = "0198f2c4-7b8e-7a51-9b3c-2f4d6e8a0c11";
+/** Someone who changed an item and has left the organization since. */
+const GONE = "0198f2c4-7b8e-7a51-9b3c-2f4d6e8a0c13";
+/** A member whose account has a blank name. */
+const BLANK = "0198f2c4-7b8e-7a51-9b3c-2f4d6e8a0c14";
 const PROGRAMME = "0198f2c4-7b8e-7a51-9b3c-2f4d6e8a0d01";
 const EPISODE_TYPE = "0198f2c4-7b8e-7a51-9b3c-2f4d6e8a0d02";
 const CUT = "0198f2c4-7b8e-7a51-9b3c-2f4d6e8a0d03";
@@ -125,6 +130,9 @@ const programmes: Programme[] = [
 /** An item with more history than one page: the older entries wait. */
 const longHistory = itemOf(id(4), { title: "A much-changed promo" });
 
+/** An item changed by another member, and by someone who has left. */
+const sharedHistory = itemOf(id(5), { title: "A shared promo" });
+
 /** The server, made up: it answers the items routes and nothing else. */
 const api = (async (route: unknown, options?: { params?: unknown }) => {
   if (route === itemRoutes.listItems) {
@@ -136,6 +144,17 @@ const api = (async (route: unknown, options?: { params?: unknown }) => {
   }
   if (route === itemRoutes.listItemHistory) {
     const { itemId } = (options?.params ?? {}) as { itemId?: string };
+    if (itemId === sharedHistory.id) {
+      return {
+        entries: [GONE, BLANK, OTHER].map((actorId, n) => ({
+          id: id(50 + n),
+          actorId,
+          at: "2026-12-11T09:00:00.000Z",
+          changes: { title: { old: `Promo ${n}`, new: `Promo ${n + 1}` } },
+        })),
+        nextCursor: null,
+      };
+    }
     if (itemId !== longHistory.id) return { entries: [], nextCursor: null };
     return {
       entries: [
@@ -155,6 +174,14 @@ const api = (async (route: unknown, options?: { params?: unknown }) => {
   if (route === itemTypeRoutes.list) return { entries: types };
   if (route === linkKindRoutes.list) return { entries: kinds };
   if (route === programmeRoutes.listProgrammes) return { programmes };
+  if (route === accountRoutes.listMemberNames) {
+    return {
+      members: [
+        { userId: OTHER, name: "Zainab Mostafavi" },
+        { userId: BLANK, name: "  " },
+      ],
+    };
+  }
   throw new ApiError(404, "error.request.invalid");
 }) as Api;
 
@@ -337,6 +364,21 @@ describe("the items pages", () => {
     expect(await renderAt(`/items/${episode45.id}`)).not.toContain(
       "Show older changes",
     );
+  });
+
+  it("names who changed an item for every role, and calls a former or nameless member a member", async () => {
+    for (const role of ["member", "admin", "owner"] as const) {
+      const page = await renderAt(`/items/${sharedHistory.id}`, { role });
+      const names = [...page.matchAll(/<bdi class="font-medium">([^<]*)</g)];
+      expect(names.map((match) => match[1])).toEqual([
+        "A member",
+        "A member",
+        "Zainab Mostafavi",
+      ]);
+    }
+    const arabic = await renderAt(`/items/${sharedHistory.id}`, {}, "ar");
+    expect(arabic).toContain('<bdi class="font-medium">عضو</bdi>');
+    expect(arabic).toContain('<bdi class="font-medium">Zainab Mostafavi</bdi>');
   });
 
   it("proposes the episode from the numbering the programme has now, and keeps one typed", () => {

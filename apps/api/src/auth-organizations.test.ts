@@ -20,6 +20,7 @@ import {
   cookiesFrom,
   createTestCache,
   createTestDatabase,
+  freshAddress,
   unreachableCache,
 } from "./testing.ts";
 
@@ -861,6 +862,139 @@ describe("organizations and invitations", () => {
         401,
         "error.auth.unauthenticated",
       );
+    });
+
+    describe("member names", () => {
+      const NAMES = "/api/organizations/current/member-names";
+
+      /** A new session with no organization chosen, from its own address. */
+      const freshSignIn = async (email: string) => {
+        const response = await app.inject({
+          method: "POST",
+          url: "/api/auth/sign-in/email",
+          remoteAddress: freshAddress(),
+          headers: ORIGIN,
+          payload: { email, password: PASSWORD },
+        });
+        expect(response.statusCode).toBe(200);
+        return cookiesFrom(response.headers["set-cookie"]);
+      };
+
+      it("gives every member the names of the organization's members", async () => {
+        for (const cookie of [owner, admin, member]) {
+          const response = await request("GET", NAMES, cookie);
+          expect(response.statusCode).toBe(200);
+          const { members } =
+            accountRoutes.listMemberNames.schema.response[200].parse(
+              response.json(),
+            );
+          expect(members.map(({ name }) => name).sort()).toEqual([
+            "Amal",
+            "Camille",
+            "Dana",
+            "Owner",
+            "bilal",
+          ]);
+          expect(new Set(members.map(({ userId }) => userId)).size).toBe(5);
+          expect(members.map(({ userId }) => userId)).toContain(
+            await userId("member1@epsilon.example"),
+          );
+        }
+      });
+
+      it("gives only ids and names: no email address and no role", async () => {
+        const response = await request("GET", NAMES, member);
+        expect(Object.keys(response.json())).toEqual(["members"]);
+        for (const listed of response.json().members) {
+          expect(Object.keys(listed).sort()).toEqual(["name", "userId"]);
+        }
+        expect(response.body).not.toContain("@");
+        expect(response.body).not.toContain("email");
+        expect(response.body).not.toContain("role");
+      });
+
+      it("never names members of another organization", async () => {
+        // A member of Epsilon and of a third organization, who works in
+        // the third one.
+        const created = await request("POST", "/api/organizations", owner, {
+          name: "Zeta",
+          slug: "zeta",
+        });
+        const orgZ: string = created.json().orgId;
+        expect((await select(owner, orgZ)).statusCode).toBe(204);
+        const both = await freshSignIn("member1@epsilon.example");
+        const accepted = await request(
+          "POST",
+          "/api/invitations/accept",
+          both,
+          await invite(owner, "member1@epsilon.example"),
+        );
+        expect(accepted.statusCode).toBe(200);
+        await join(await invite(owner, "only@zeta.example"), "Farid");
+        expect((await select(owner, orgD)).statusCode).toBe(204);
+
+        const namesIn = async (orgId: string) => {
+          expect((await select(both, orgId)).statusCode).toBe(204);
+          const response = await request("GET", NAMES, both);
+          expect(response.statusCode).toBe(200);
+          return response
+            .json()
+            .members.map((listed: { name: string }) => listed.name)
+            .sort();
+        };
+        expect(await namesIn(orgZ)).toEqual(["Amal", "Farid", "Owner"]);
+        expect(await namesIn(orgD)).toEqual([
+          "Amal",
+          "Camille",
+          "Dana",
+          "Owner",
+          "bilal",
+        ]);
+        // A member of Epsilon only never sees Zeta's.
+        const { members } = (await request("GET", NAMES, member)).json();
+        expect(
+          members.some((listed: { name: string }) => listed.name === "Farid"),
+        ).toBe(false);
+      });
+
+      it("refuses without a session, and without an organization chosen", async () => {
+        await expectRefused(
+          await request("GET", NAMES),
+          401,
+          "error.auth.unauthenticated",
+        );
+        // A fresh sign-in has no organization selected yet.
+        await expectRefused(
+          await request(
+            "GET",
+            NAMES,
+            await freshSignIn("member2@epsilon.example"),
+          ),
+          409,
+          "error.organization.not_selected",
+        );
+      });
+
+      it("refuses someone who is no longer a member of the chosen organization", async () => {
+        const leaver = await join(
+          await invite(owner, "leaver@epsilon.example"),
+          "Goli",
+        );
+        expect(
+          (
+            await request(
+              "DELETE",
+              `${MEMBERS}/${await userId("leaver@epsilon.example")}`,
+              owner,
+            )
+          ).statusCode,
+        ).toBe(204);
+        await expectRefused(
+          await request("GET", NAMES, leaver),
+          403,
+          "error.organization.not_member",
+        );
+      });
     });
 
     it("lets an admin make a member an admin, and nothing above", async () => {

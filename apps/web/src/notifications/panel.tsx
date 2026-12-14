@@ -96,7 +96,7 @@ function PanelList(props: {
 
 export function InboxButton(props: { count: number | null }) {
   const { t } = useTranslation();
-  const { api, role, unread } = useRouteContext({
+  const { api, unread } = useRouteContext({
     from: "__root__",
   });
   const [open, setOpen] = useState(false);
@@ -122,7 +122,7 @@ export function InboxButton(props: { count: number | null }) {
     // Only the latest question's answer is shown: an older one that comes
     // late would undo what was marked read since.
     const asked = ++asking.current;
-    loadInbox(api, role, "all", PANEL_LIMIT).then(
+    loadInbox(api, "all", PANEL_LIMIT).then(
       (data) => {
         if (asked !== asking.current) return;
         setShown({

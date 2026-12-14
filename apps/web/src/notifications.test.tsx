@@ -47,6 +47,8 @@ const installed = [notes, billing];
 
 const ME = "0198f2c4-7b8e-7a51-9b3c-2f4d6e8a0c10";
 const OTHER = "0198f2c4-7b8e-7a51-9b3c-2f4d6e8a0c11";
+/** Someone who caused a notification and has left the organization since. */
+const GONE = "0198f2c4-7b8e-7a51-9b3c-2f4d6e8a0c13";
 
 const member: Bootstrap = {
   orgId: "0198f2c4-7b8e-7a51-9b3c-2f4d6e8a0c12",
@@ -205,18 +207,8 @@ function fakeApi(notifications: Notification[], calls: unknown[][] = []): Api {
         ],
       };
     }
-    if (route === accountRoutes.listMembers) {
-      return {
-        members: [
-          {
-            userId: OTHER,
-            name: "Zainab Mostafavi",
-            email: "zainab@example.test",
-            role: "admin",
-            joinedAt: "2026-12-01T09:00:00.000Z",
-          },
-        ],
-      };
+    if (route === accountRoutes.listMemberNames) {
+      return { members: [{ userId: OTHER, name: "Zainab Mostafavi" }] };
     }
     throw new Error("no such route in the test");
   }) as Api;
@@ -377,7 +369,7 @@ describe("notification types", () => {
       ],
     });
     expect(plain(html)).toContain(
-      "A member shared the note “Lighting plan” with you",
+      "Zainab Mostafavi shared the note “Lighting plan” with you",
     );
     // What someone wrote keeps its own direction in the line.
     expect(html).toContain("\u2068Lighting plan\u2069");
@@ -419,16 +411,32 @@ describe("notification types", () => {
     ]);
   });
 
-  it("names the actor for owners and admins, in Arabic too", async () => {
-    const html = await renderAt("/inbox", {
-      bootstrap: { ...member, role: "owner" },
-      locale: "ar",
-      notifications: [notificationOf(1, { params: { title: "خطة الإضاءة" } })],
-    });
-    expect(plain(html)).toContain(
-      "شارك Zainab Mostafavi معك الملاحظة «خطة الإضاءة»",
+  it("names the actor for every role, in Arabic too", async () => {
+    for (const role of ["member", "admin", "owner"] as const) {
+      const html = await renderAt("/inbox", {
+        bootstrap: { ...member, role },
+        locale: "ar",
+        notifications: [
+          notificationOf(1, { params: { title: "خطة الإضاءة" } }),
+        ],
+      });
+      expect(plain(html)).toContain(
+        "شارك Zainab Mostafavi معك الملاحظة «خطة الإضاءة»",
+      );
+      expect(html).toContain(">الإشعارات<");
+    }
+  });
+
+  it("calls someone who is no longer a member a member", async () => {
+    const notifications = [
+      notificationOf(1, { actorId: GONE, params: { title: "Lighting plan" } }),
+    ];
+    expect(plain(await renderAt("/inbox", { notifications }))).toContain(
+      "A member shared the note “Lighting plan” with you",
     );
-    expect(html).toContain(">الإشعارات<");
+    expect(
+      plain(await renderAt("/inbox", { locale: "ar", notifications })),
+    ).toContain("شارك عضو معك الملاحظة «Lighting plan»");
   });
 
   it("links within the app only", () => {
@@ -614,7 +622,7 @@ describe("the notification settings", () => {
     expect(html).not.toContain('aria-disabled="true"');
     // A mute is named by the latest notification about it.
     expect(plain(html)).toContain(
-      "A member shared the note “Lighting plan” with you",
+      "Zainab Mostafavi shared the note “Lighting plan” with you",
     );
     expect(html).toContain(">Something you are no longer notified about<");
     expect(html.match(/>Remove</g)).toHaveLength(2);
