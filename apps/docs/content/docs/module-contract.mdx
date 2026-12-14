@@ -450,12 +450,16 @@ finds the same results whichever provider answers:
 - Unicode NFKC, then lower case.
 - Alef forms أ إ آ ٱ become ا.
 - ى becomes ي; ة becomes ه.
+- The Persian ک (U+06A9) and ی (U+06CC) become ك and ي.
+- ؤ becomes و and ئ becomes ي; a lone ء is removed.
 - Tashkeel (U+064B to U+065F, U+0670) and tatweel (U+0640) are removed.
 - Arabic-Indic digits (U+0660 to U+0669) and extended Arabic-Indic digits
   (U+06F0 to U+06F9) become 0 to 9.
 
-Searching "اعلان" finds "إعلان", and a part of a word finds the word. A part
-of one or two characters matches only the start of a word.
+Searching "اعلان" finds "إعلان", "کتاب" finds "كتاب", "مسوول" finds
+"مسؤول", and a part of a word finds the word. A part of one or two characters
+matches only the start of a word. Every index holds text normalized this way,
+so a change to the function needs a full reindex.
 
 A module may provide `search` in place of core's default, as for any required
 capability. A module provider that falls back to core's default when its own

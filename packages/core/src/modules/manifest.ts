@@ -111,8 +111,20 @@ export interface RequestModuleContext extends ModuleContext {
   readonly user: ModuleUser;
 }
 
-/** Builds a capability's implementation for one request. */
-export type CapabilityFactory = (ctx: ModuleContext) => unknown;
+/** Who asked for a capability: a module's id, or `core`. */
+export interface CapabilityCaller {
+  readonly moduleId: string;
+}
+
+/**
+ * Builds a capability's implementation for one request. `ctx` is the
+ * provider's own, for the caller's organization and user; `caller` says who
+ * asked, for a provider that limits what each caller may touch.
+ */
+export type CapabilityFactory = (
+  ctx: ModuleContext,
+  caller: CapabilityCaller,
+) => unknown;
 
 export type EventHandler = (
   ctx: ModuleContext,

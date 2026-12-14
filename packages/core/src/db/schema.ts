@@ -1,7 +1,7 @@
 // Tables owned by core; drizzle-kit generates migrations from this file.
 // Triggers, FORCE ROW LEVEL SECURITY and the instance row are in the custom
 // migration that follows the generated one.
-import { sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
 import {
   boolean,
   check,
@@ -25,6 +25,7 @@ export * from "./auth-schema.ts";
 export const coreSchema = pgSchema("core");
 
 const bytea = customType<{ data: Buffer }>({ dataType: () => "bytea" });
+const tsvector = customType<{ data: string }>({ dataType: () => "tsvector" });
 
 /** The organization set with `set_config('app.org_id', ..., true)`. */
 const currentOrg = sql`nullif(current_setting('app.org_id', true), '')::uuid`;
@@ -282,6 +283,52 @@ export const parkedJob = coreSchema
         sql`${table.policy} in ('expire', 'resume', 'hold')`,
       ),
       pgPolicy("parked_job_current", {
+        for: "all",
+        using: sql`${table.orgId} = ${currentOrg}`,
+        withCheck: sql`${table.orgId} = ${currentOrg}`,
+      }),
+    ],
+  )
+  .enableRLS();
+
+/**
+ * The documents of core's PostgreSQL search provider (#91, decision 8). The
+ * text is stored normalized by `normalizeSearchText`; `tsv` and the trigram
+ * index are built from it. `pg_trgm` is enabled by the same migration.
+ */
+export const searchDocuments = coreSchema
+  .table(
+    "search_documents",
+    {
+      orgId: uuid("org_id")
+        .notNull()
+        .references(() => organization.orgId, { onDelete: "cascade" }),
+      /** `<owner>.<kind>`, such as `items.item`. */
+      source: text("source").notNull(),
+      id: text("id").notNull(),
+      text: text("text").notNull(),
+      tsv: tsvector("tsv")
+        .notNull()
+        .generatedAlwaysAs(
+          (): SQL =>
+            sql`to_tsvector('simple'::regconfig, ${searchDocuments.text})`,
+        ),
+      attributes: jsonb("attributes")
+        .$type<Record<string, string | number | null>>()
+        .notNull()
+        .default({}),
+      updatedAt: timestamp("updated_at", { withTimezone: true })
+        .notNull()
+        .defaultNow(),
+    },
+    (table) => [
+      primaryKey({ columns: [table.orgId, table.source, table.id] }),
+      index("search_documents_tsv_idx").using("gin", table.tsv),
+      index("search_documents_text_trgm_idx").using(
+        "gin",
+        table.text.op("gin_trgm_ops"),
+      ),
+      pgPolicy("search_documents_current", {
         for: "all",
         using: sql`${table.orgId} = ${currentOrg}`,
         withCheck: sql`${table.orgId} = ${currentOrg}`,

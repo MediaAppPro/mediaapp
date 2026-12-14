@@ -179,6 +179,7 @@ export function createModuleContext(input: ModuleContextInput): ModuleContext {
         !uses.includes(name) &&
         !provides.includes(name) &&
         !CORE_CAPABILITIES.includes(name) &&
+        !registry.isRequired(name) &&
         provider?.kind !== "core"
       ) {
         throw new Error(
@@ -208,6 +209,7 @@ export function createModuleContext(input: ModuleContextInput): ModuleContext {
             providerId === moduleId
               ? self
               : createModuleContext({ ...input, moduleId: providerId }),
+            { moduleId },
           ),
         );
       }

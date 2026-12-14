@@ -71,6 +71,20 @@
       "when": 1797090676800,
       "tag": "0009_module_enabled_at",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797156089540,
+      "tag": "0010_search_documents",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797156096089,
+      "tag": "0011_search_documents_rls",
+      "breakpoints": true
     }
   ]
 }

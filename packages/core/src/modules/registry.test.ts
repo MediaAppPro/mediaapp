@@ -14,10 +14,22 @@ function startupProblems(run: () => unknown): readonly string[] {
 }
 
 describe("createModuleRegistry", () => {
-  it("starts with no modules and no required capabilities", () => {
+  it("starts with no modules and core's defaults for its required capabilities", () => {
     const registry = createModuleRegistry([]);
     expect(registry.modules).toEqual([]);
     expect(registry.provider("work-items")).toBeUndefined();
+    expect(registry.provider("search")?.kind).toBe("core");
+  });
+
+  it("lets an installed module replace core's search provider", () => {
+    const registry = createModuleRegistry([
+      { id: "opensearch", provides: { search: factory } },
+    ]);
+    expect(registry.provider("search")).toEqual({
+      kind: "module",
+      moduleId: "opensearch",
+      create: factory,
+    });
   });
 
   it("registers installed modules and their capabilities", () => {

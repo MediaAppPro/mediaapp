@@ -1,3 +1,5 @@
+import { SEARCH_CAPABILITY } from "@mediaapp/shared";
+import { createPostgresSearch } from "../search/postgres.ts";
 import {
   CORE_CAPABILITIES,
   type CapabilityFactory,
@@ -16,8 +18,10 @@ export interface RequiredCapability {
   coreDefault?: CapabilityFactory;
 }
 
-/** The capabilities core requires. None yet; core adds them as it grows. */
-export const CORE_REQUIRED_CAPABILITIES: readonly RequiredCapability[] = [];
+/** The capabilities core requires, each with core's default provider. */
+export const CORE_REQUIRED_CAPABILITIES: readonly RequiredCapability[] = [
+  { name: SEARCH_CAPABILITY, coreDefault: createPostgresSearch },
+];
 
 /** What core declares to the registry. Defaults to core's own lists. */
 export interface CoreDeclarations {
@@ -42,6 +46,12 @@ export interface ModuleRegistry {
    * an organization is decided elsewhere.
    */
   provider(capability: string): CapabilityProvider | undefined;
+  /**
+   * Whether core requires the capability. Like a capability core provides,
+   * it is always present, so modules use it without listing it under `uses`,
+   * whoever provides it.
+   */
+  isRequired(capability: string): boolean;
 }
 
 /** Thrown when the installed modules cannot run together. */
@@ -137,5 +147,6 @@ export function createModuleRegistry(
     modules: [...modules.values()],
     module: (id) => modules.get(id),
     provider: (capability) => providers.get(capability),
+    isRequired: (capability) => requiredNames.has(capability),
   };
 }
