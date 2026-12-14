@@ -120,6 +120,12 @@ organization over, make the other person an owner first, then step down.
 Owners and admins can list the organization's members: each one's name, email
 address, role and the day they joined.
 
+Every member, whatever their role, can read the names of the organization's
+members, so that the app can show who changed an item or caused a
+notification. That list holds each member's user id and name and nothing
+else: no email address and no role. It covers only the organization chosen
+for the session; the members of your other organizations are never in it.
+
 When you belong to several organizations, you choose the one you work in. A
 member who is removed loses access on their very next request, also when a
 request of theirs was under way at that moment.
@@ -185,6 +191,7 @@ An invitation:
 | `GET /api/organizations/current`                | The chosen organization and your role                      |
 | `POST /api/organizations/current/invitations`   | Invite someone                                             |
 | `GET /api/organizations/current/members`        | The members, for owners and admins                         |
+| `GET /api/organizations/current/member-names`   | The members' ids and names, for every member               |
 | `PATCH /api/organizations/current/members/:id`  | Change a member's role with `{ "role": "admin" }`          |
 | `DELETE /api/organizations/current/members/:id` | Remove a member, or leave                                  |
 | `POST /api/invitations/preview`                 | What an invitation offers, for `{ "org": …, "token": … }`  |

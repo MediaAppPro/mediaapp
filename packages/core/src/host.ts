@@ -156,6 +156,7 @@ export {
   createFirstOrganization,
   createOrganization,
   findRole,
+  listMemberNames,
   listMembers,
   listOrganizations,
   mayChangeRole,
@@ -164,6 +165,7 @@ export {
 } from "./organizations/organizations.ts";
 export type {
   Member,
+  MemberName,
   MembershipServices,
   OrganizationInput,
   OrganizationSummary,
