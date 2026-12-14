@@ -1,5 +1,5 @@
 // What the web app loads after sign-in: the modules enabled for the current
-// organization and the user's permissions (module contract, section 14).
+// organization and the user's permissions (module contract, section 15).
 import * as z from "zod";
 import { id, role } from "./common.ts";
 import { moduleId } from "./modules.ts";
