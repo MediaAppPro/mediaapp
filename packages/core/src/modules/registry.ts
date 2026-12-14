@@ -9,7 +9,7 @@ import {
 } from "./manifest.ts";
 
 /**
- * A capability core cannot run without (module contract, section 15). Core
+ * A capability core cannot run without (module contract, section 16). Core
  * declares it and usually ships a default; an installed module may provide it
  * instead.
  */

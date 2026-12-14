@@ -134,7 +134,9 @@ refreshes the graph, but it does not typecheck or check formatting.
    events and capabilities whose interfaces and schemas live in
    `packages/shared/src/contracts`, named after the capability, never after
    the module. A module never queries another module's tables and never adds
-   a foreign key to them; foreign keys to core tables are allowed.
+   a foreign key to them. Foreign keys to core's organization and user
+   tables are allowed, but never to core's items table: a module stores an
+   item's id as a plain value.
 3. **Every module has a manifest.** The server package exports one
    `defineModule(...)`; a web package exports one `defineWebModule(...)`.
    A module lists the capabilities it can use under `uses`; it may never

@@ -6,7 +6,7 @@ import type { MembershipServices } from "../organizations/organizations.ts";
 import type { ModuleRegistry } from "./registry.ts";
 
 /**
- * What the web app needs after sign-in (module contract, section 14): the
+ * What the web app needs after sign-in (module contract, section 15): the
  * installed modules the organization has enabled, in installation order, and
  * the permissions the role grants among theirs. A disabled module's
  * permissions grant nothing, as with `ctx.can()`.
