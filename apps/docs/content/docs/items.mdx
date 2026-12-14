@@ -152,7 +152,9 @@ best match first.
   or, from three characters on, any part of a word: `orn` finds "Morning".
 - **Short words match only word starts.** `mo` finds "Morning", not "Promo".
 - **Arabic is normalized** on both sides: أ إ آ ٱ count as ا, ى as ي and ة as
-  ه, and tashkeel and tatweel are ignored. `اعلان` finds "إعلان".
+  ه; the Persian ک and ی count as ك and ي; ؤ counts as و and ئ as ي, and a
+  lone ء is ignored, as are tashkeel and tatweel. `اعلان` finds "إعلان",
+  `کتاب` finds "كتاب" and `مسوول` finds "مسؤول".
 - **Digits:** Arabic-Indic digits count as 0 to 9, so `٤٥` finds "45" and the
   other way round.
 - Case does not matter. Items in the trash are never found.

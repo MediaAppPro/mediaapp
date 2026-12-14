@@ -219,9 +219,9 @@ const POLICIES: readonly string[] = ["expire", "resume", "hold"];
 const MAX_ID_LENGTH = 63;
 
 /**
- * Ids whose schema name PostgreSQL or core already uses, and the names of
- * capabilities core provides, whose permission keys and search sources are
- * core's.
+ * Ids whose schema name PostgreSQL or core already uses, the names of
+ * capabilities core declares or provides, whose permission keys and search
+ * sources are core's, and the names of core's own features and pages.
  */
 const RESERVED_IDS: readonly string[] = [
   "auth",
@@ -229,7 +229,12 @@ const RESERVED_IDS: readonly string[] = [
   "drizzle",
   "information-schema",
   "items",
+  "notifications",
+  "programmes",
   "public",
+  "search",
+  "settings",
+  "trash",
 ];
 
 /**
