@@ -117,6 +117,11 @@ export default defineModule({
   migrations: new URL("./migrations/", import.meta.url),
   settings: projectsSettingsSchema, // per-organization settings
   workflowSteps: [assignTaskStep], // step types offered to the workflow engine
+  notifications: {
+    // sent with ctx.notify; the full key is projects.task_assigned
+    task_assigned: { default: "on" },
+    task_changed: { default: "off" },
+  },
 
   onEnable: reconcile, // per organization; see section 9
   onDisable: async (ctx) => {},
@@ -141,8 +146,13 @@ Rules:
 - **A module subscribes only to events it may know about:** events of a
   capability listed under its `uses`, of a capability it provides, or of a
   capability core declares.
+- **Notification types are declared under `notifications`,** keyed by a
+  lower-case snake type such as `task_assigned`, each with `default: "on"`
+  or `"off"` and no other field. The full key is `<module-id>.<type>`. A
+  malformed declaration is rejected at startup, and a module sends only the
+  types it declares (section 5).
 - **Reserved for later, not in the first version:** MCP tools, dashboard
-  widgets, notification types.
+  widgets.
 
 ## 5. The module context
 
@@ -157,8 +167,23 @@ a cache client or another module directly.
 | `ctx.can(permission, resource?)` | Ask core whether the current user may do something                 |
 | `ctx.settings.get()`             | Read this module's settings for the current organization           |
 | `ctx.queue(name)`                | Enqueue a job on one of the module's own queues                    |
+| `ctx.notify(type, input)`        | Notify users through the outbox; called inside a transaction       |
 | `ctx.log`                        | Logger with module and request context                             |
 | `ctx.org`, `ctx.user`            | Current organization and user                                      |
+
+`ctx.notify(type, { to, params, target, groupKey })` writes one outbox row in
+the open transaction and sends nothing itself. Core's delivery job then writes
+one inbox row per recipient: it drops the notification if the module is
+disabled for the organization, keeps only members, leaves out the user who
+caused it and those who turned the type off or muted the `groupKey`, and adds
+nothing when the same notification is delivered again. `params` and `target`
+are bounded JSON; `target` is a route key of the module and its parameters
+(`{ route, params }`), never a URL. A module never reads or writes the
+notification tables. A disabled module's notifications are kept, but hidden
+from the inbox and the unread count until it is enabled again.
+
+The user who caused it is the signed-in user, or in an event handler the user
+behind the event. A job that acts for a user passes `actorId` in the input.
 
 ## 6. Transactions
 
@@ -624,6 +649,7 @@ per organization and changed in the admin panel.
 | D12 | Workflow concurrency                                 | Shared lock and versioned definitions; guarantee fixed now, built with the engine                                                                                                                                                                                                                                                                            |
 | D13 | Items                                                | In core, with the `items` capability and its events. Modules attach data by `item_id` as a plain value, with no foreign key into core's items table. The trash changes nothing in modules; on removal for good each module deletes its own data on `items.item.deleted`, or in `onEnable` if it was disabled. Items made from a deleted item are not deleted |
 | D14 | Search                                               | A required `search` capability declared by core, with PostgreSQL as the default provider. Documents are kept current through jobs. Every provider uses the one shared `normalizeSearchText` from `packages/shared` on documents and queries                                                                                                                  |
+| D15 | Notifications                                        | Declared in the manifest; sent with `ctx.notify` through the outbox, delivered by core per recipient. Row-Level Security by organization and recipient; hidden while the module is off; kept 90 days                                                                                                                                                         |
 
 ## 18. Adding a module: checklist
 

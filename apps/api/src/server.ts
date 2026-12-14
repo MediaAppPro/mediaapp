@@ -83,7 +83,8 @@ const runtime = createModuleRuntime({
     : { slowTransactionMs: SLOW_TRANSACTION_MS }),
 });
 app.addHook("onClose", () => runtime.close());
-// Core's daily work, such as emptying the trash of items.
+// Core's daily work, such as emptying the trash of items and the notification
+// retention.
 const dailyJobs = createDailyJobs({
   connection: queueConnection,
   jobs: coreDailyJobs(database.db),
