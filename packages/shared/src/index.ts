@@ -161,9 +161,11 @@ export {
   linkKindRoutes,
   programme,
   programmeRoutes,
+  programmeSeason,
 } from "./schemas/items.ts";
 export type {
   ItemHistoryEntry,
   ItemListEntry,
   Programme,
+  ProgrammeSeason,
 } from "./schemas/items.ts";

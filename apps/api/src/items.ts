@@ -202,6 +202,37 @@ export function registerItems(
       ),
   });
 
+  routes.route({
+    ...p.listProgrammeSeasons,
+    handler: async (request) => ({
+      seasons: await (
+        await catalogOf(request)
+      ).listSeasons(request.params.programmeId),
+    }),
+  });
+
+  routes.route({
+    ...p.listSeasonItems,
+    async handler(request) {
+      const { season, cursor, limit } = request.query;
+      return (await catalogOf(request)).listSeasonItems(
+        request.params.programmeId,
+        season ?? null,
+        cursor,
+        limit,
+      );
+    },
+  });
+
+  routes.route({
+    ...p.getNextEpisode,
+    handler: async (request) =>
+      (await catalogOf(request)).nextEpisode(
+        request.params.programmeId,
+        request.query.season ?? null,
+      ),
+  });
+
   for (const [list, defs, param] of [
     ["types", itemTypeRoutes, "typeId"],
     ["kinds", linkKindRoutes, "kindId"],

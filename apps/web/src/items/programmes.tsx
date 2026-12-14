@@ -1,14 +1,16 @@
 // The Programmes view beside the list of all items, and a programme's page
-// (#91, section 5): its items by season, in episode order, its name and
-// episode numbering for owners and admins, and a new item with the next
-// free episode number proposed.
+// (#91, section 5): its seasons, each read on demand a page at a time in
+// episode order, its name and episode numbering for owners and admins, and
+// a new item with the next free episode number the server proposes.
 import {
   EPISODE_MAX,
   EPISODE_NUMBERINGS,
   type EpisodeNumbering,
   ITEM_TITLE_MAX,
+  type ItemPage,
   PROGRAMME_NAME_MAX,
   type Programme,
+  type ProgrammeSeason,
   SEASON_MAX,
   itemRoutes,
   programmeRoutes,
@@ -34,20 +36,25 @@ import {
   getRouteApi,
   useRouter,
 } from "@tanstack/react-router";
-import { PlusIcon } from "lucide-react";
-import { type ReactNode, useId, useState } from "react";
+import { ChevronRightIcon, PlusIcon } from "lucide-react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { Api } from "../api.ts";
 import { Failed, Loading } from "../pages/states.tsx";
 import {
   type ItemAbilities,
   type ProgrammePageData,
-  groupBySeason,
+  type Proposal,
+  currentProposal,
   itemAbilities,
+  latestSeason,
+  loadNextEpisode,
+  loadSeasonPage,
   proposedEpisode,
 } from "./data.ts";
 import { ItemFailure, type Refusal, explainRefusal } from "./failure.tsx";
 import { typeName, autoDirection } from "./labels.ts";
+import { useMorePages } from "./more.ts";
 import { ItemsHeader, WrittenTitle } from "./nav.tsx";
 
 const listRoute = getRouteApi("/items/programmes");
@@ -307,11 +314,45 @@ const validNumber = (value: string, max: number) =>
   value === "" || (/^\d+$/.test(value) && Number(value) <= max);
 
 /**
- * A new item in this programme, with the next free episode number in its
- * season proposed until the number is typed over.
+ * Asks the server for the next free episode number whenever the season or
+ * the page's data (with the numbering) changes. An answer that arrives
+ * after either changed again is dropped.
+ */
+function useProposal(
+  ask: (season: number | null) => Promise<number | null>,
+  of: unknown,
+  season: number | null | undefined,
+): Proposal | null {
+  const [proposal, setProposal] = useState<Proposal | null>(null);
+  const asking = useRef(ask);
+  useEffect(() => {
+    asking.current = ask;
+  });
+  useEffect(() => {
+    if (season === undefined) return;
+    let current = true;
+    asking.current(season).then(
+      (episode) => {
+        if (current) setProposal({ of, season, episode, failed: false });
+      },
+      () => {
+        if (current) setProposal({ of, season, episode: null, failed: true });
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [of, season]);
+  return proposal;
+}
+
+/**
+ * A new item in this programme, with the next free episode number of its
+ * season, as the server proposes it, until the number is typed over.
  */
 function AddToProgramme(props: {
   data: ProgrammePageData;
+  nextEpisode: (season: number | null) => Promise<number | null>;
   onAdd: (input: {
     title: string;
     season: number | null;
@@ -320,34 +361,37 @@ function AddToProgramme(props: {
 }) {
   const { t } = useTranslation();
   const { data } = props;
-  const numbering = data.programme.episodeNumbering;
-  const latest = groupBySeason(data.items)
-    .map(({ season }) => season)
-    .filter((season): season is number => season !== null)
-    .at(-1);
+  const latest = latestSeason(data.seasons);
   const [title, setTitle] = useState("");
   const [season, setSeason] = useState(
-    latest === undefined ? "" : String(latest),
+    latest === undefined || latest === null ? "" : String(latest),
   );
   // The number typed over the proposal; until then the proposal follows the
-  // season, the items and the numbering as the page reads them now.
+  // season, and the page's data with its numbering, as they are now.
   const [typed, setTyped] = useState<string | null>(null);
-  const episode = proposedEpisode({
-    items: data.items,
-    numbering,
-    more: data.more,
-    season: !validNumber(season, SEASON_MAX)
-      ? undefined
-      : season === ""
-        ? null
-        : Number(season),
-    typed,
-  });
+  const asked = !validNumber(season, SEASON_MAX)
+    ? undefined
+    : season === ""
+      ? null
+      : Number(season);
+  const proposal = useProposal(props.nextEpisode, data, asked);
+  const question = { of: data, season: asked, proposal };
+  const episode = proposedEpisode({ ...question, typed });
+  const answer = currentProposal(question);
+  // Waiting for the server's number: adding now would leave it out.
+  const waiting = typed === null && asked !== undefined && answer === null;
+  const noneLeft = typed === null && answer?.episode === null && !answer.failed;
+  // The server could not be asked: the number is typed, or left out by
+  // typing over the field.
+  const unread = typed === null && answer?.failed === true;
   const [busy, setBusy] = useState(false);
   const valid =
     title.trim() !== "" &&
+    !waiting &&
+    !unread &&
     validNumber(season, SEASON_MAX) &&
     validNumber(episode, EPISODE_MAX);
+  const hint = useId();
   return (
     <Card>
       <h2 className="text-base font-semibold">
@@ -406,6 +450,8 @@ function AddToProgramme(props: {
               value={episode}
               maxLength={5}
               className="inline-28"
+              aria-busy={waiting}
+              {...(noneLeft || unread ? { "aria-describedby": hint } : {})}
               onChange={(event) => setTyped(event.currentTarget.value.trim())}
             />
           )}
@@ -415,7 +461,150 @@ function AddToProgramme(props: {
           {t("app.items.create")}
         </Button>
       </form>
+      {noneLeft || unread ? (
+        <p id={hint} className="ps-4 text-sm text-muted-foreground">
+          {noneLeft
+            ? t("app.items.programme.no_next", { max: EPISODE_MAX })
+            : t("app.items.programme.next_failed")}
+        </p>
+      ) : null}
     </Card>
+  );
+}
+
+/** Where a season's pages start: no cursor yet. */
+const FIRST_PAGE = "";
+
+/**
+ * One season of the programme, or its items with no season: a heading with
+ * the number of items, which opens to the items in episode order, read a
+ * page at a time. Read again, the page starts the season over.
+ */
+function SeasonSection(props: {
+  of: ProgrammePageData;
+  season: ProgrammeSeason;
+  open: boolean;
+  load: (season: number | null, cursor?: string) => Promise<ItemPage>;
+  onError: (error: unknown) => void;
+}) {
+  const { t } = useTranslation();
+  const { season, items: count } = props.season;
+  const [open, setOpen] = useState(props.open);
+  const pages = useMorePages<ProgrammePageData, ItemPage>(
+    props.of,
+    FIRST_PAGE,
+    (cursor) => props.load(season, cursor === FIRST_PAGE ? undefined : cursor),
+    props.onError,
+  );
+  const list = useId();
+  // The data the first page was asked for, so it is asked for once.
+  const started = useRef<unknown>(null);
+  const latest = useRef({ open, pages });
+  useEffect(() => {
+    latest.current = { open, pages };
+  });
+  const start = () => {
+    const now = latest.current.pages;
+    if (started.current === props.of || now.pages.length > 0) return;
+    started.current = props.of;
+    now.more();
+  };
+  // Open from the start, or open while the page is read again.
+  useEffect(() => {
+    // Only when the data changes: opening by hand starts it itself.
+    if (latest.current.open) start();
+  }, [props.of]);
+
+  // An item that moved between two pages is shown once.
+  const items = [
+    ...new Map(
+      pages.pages.flatMap((page) => page.items).map((item) => [item.id, item]),
+    ).values(),
+  ];
+  return (
+    <section className="flex flex-col gap-2">
+      <h2>
+        <Button
+          variant="ghost"
+          aria-expanded={open}
+          aria-controls={list}
+          className="inline-full justify-start text-base font-semibold aria-expanded:bg-transparent hover:aria-expanded:bg-block"
+          onClick={() => {
+            latest.current = { ...latest.current, open: !open };
+            setOpen(!open);
+            if (!open) start();
+          }}
+        >
+          <ChevronRightIcon
+            aria-hidden="true"
+            className={
+              open
+                ? "rotate-90 text-muted-foreground transition-transform duration-fast motion-reduce:transition-none"
+                : "text-muted-foreground transition-transform duration-fast motion-reduce:transition-none rtl:rotate-180"
+            }
+          />
+          <span className="min-inline-0 truncate">
+            {season === null
+              ? t("app.items.season.none")
+              : t("app.items.season.number", { season })}
+          </span>
+          <span className="text-sm font-normal text-muted-foreground">
+            {t("app.items.season.count", { count })}
+          </span>
+        </Button>
+      </h2>
+      {open ? (
+        <div id={list} className="flex flex-col gap-2">
+          {items.length > 0 ? (
+            <ItemGroup role="list">
+              {items.map((item) => (
+                <Row
+                  key={item.id}
+                  role="listitem"
+                  render={
+                    <Link to="/items/$itemId" params={{ itemId: item.id }} />
+                  }
+                >
+                  <span className="inline-24 shrink-0 text-sm text-muted-foreground">
+                    {item.episode === null
+                      ? null
+                      : t("app.items.episode.number", {
+                          episode: item.episode,
+                        })}
+                  </span>
+                  <ItemContent>
+                    <ItemTitle className="flex">
+                      <bdi className="min-inline-0 truncate">{item.title}</bdi>
+                    </ItemTitle>
+                    {item.typeId ? (
+                      <ItemDescription>
+                        {typeName(t, props.of.types, item)}
+                      </ItemDescription>
+                    ) : null}
+                  </ItemContent>
+                </Row>
+              ))}
+            </ItemGroup>
+          ) : pages.loading ? (
+            <p className="ps-4 text-sm text-muted-foreground">
+              {t("app.loading")}
+            </p>
+          ) : null}
+          {pages.cursor !== null && !(pages.loading && items.length === 0) ? (
+            <div>
+              <Button
+                variant="secondary"
+                disabled={pages.loading}
+                aria-busy={pages.loading}
+                onClick={() => pages.more()}
+              >
+                {t(pages.loading ? "app.loading" : "app.items.more")}
+              </Button>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </section>
   );
 }
 
@@ -424,6 +613,8 @@ export function ProgrammeView(props: {
   data: ProgrammePageData;
   abilities: ItemAbilities;
   api?: Api;
+  loadSeason: (season: number | null, cursor?: string) => Promise<ItemPage>;
+  nextEpisode: (season: number | null) => Promise<number | null>;
   onSave: (change: {
     name?: string;
     episodeNumbering?: EpisodeNumbering;
@@ -451,8 +642,8 @@ export function ProgrammeView(props: {
         throw error;
       }
     };
-  const seasons = groupBySeason(data.items);
   const archived = programme.archivedAt !== null;
+  const opened = latestSeason(data.seasons);
   return (
     <>
       <div>
@@ -481,62 +672,32 @@ export function ProgrammeView(props: {
         <AddToProgramme
           key={`${programme.id}:${added}`}
           data={data}
+          nextEpisode={props.nextEpisode}
           onAdd={async (input) => {
             await attempt(props.onAdd)(input);
             setAdded((count) => count + 1);
           }}
         />
       ) : null}
-      {seasons.length === 0 ? (
+      {data.seasons.length === 0 ? (
         <EmptyState
           title={t("app.items.programme.empty.title")}
           description={t("app.items.programme.empty")}
         />
       ) : (
-        seasons.map(({ season, items }) => (
-          <section key={season ?? "none"} className="flex flex-col gap-2">
-            <h2 className="text-base font-semibold">
-              {season === null
-                ? t("app.items.season.none")
-                : t("app.items.season.number", { season })}
-            </h2>
-            <ItemGroup role="list">
-              {items.map((item) => (
-                <Row
-                  key={item.id}
-                  role="listitem"
-                  render={
-                    <Link to="/items/$itemId" params={{ itemId: item.id }} />
-                  }
-                >
-                  <span className="inline-24 shrink-0 text-sm text-muted-foreground">
-                    {item.episode === null
-                      ? null
-                      : t("app.items.episode.number", {
-                          episode: item.episode,
-                        })}
-                  </span>
-                  <ItemContent>
-                    <ItemTitle className="flex">
-                      <bdi className="min-inline-0 truncate">{item.title}</bdi>
-                    </ItemTitle>
-                    {item.typeId ? (
-                      <ItemDescription>
-                        {typeName(t, data.types, item)}
-                      </ItemDescription>
-                    ) : null}
-                  </ItemContent>
-                </Row>
-              ))}
-            </ItemGroup>
-          </section>
+        data.seasons.map((season) => (
+          <SeasonSection
+            key={season.season ?? "none"}
+            of={data}
+            season={season}
+            open={season.season === opened}
+            load={props.loadSeason}
+            onError={(error) => {
+              void refusalOf(props.api, error).then(setFailure);
+            }}
+          />
         ))
       )}
-      {data.more ? (
-        <p className="text-sm text-muted-foreground">
-          {t("app.items.programme.more")}
-        </p>
-      ) : null}
     </>
   );
 }
@@ -553,6 +714,10 @@ export function ProgrammePage() {
       data={data}
       api={api}
       abilities={itemAbilities(permissions)}
+      loadSeason={(season, cursor) =>
+        loadSeasonPage(api, programmeId, season, cursor)
+      }
+      nextEpisode={(season) => loadNextEpisode(api, programmeId, season)}
       onSave={async (change) => {
         await api(programmeRoutes.updateProgramme, {
           params: { programmeId },

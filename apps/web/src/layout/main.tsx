@@ -38,6 +38,8 @@ import {
   kinds,
   lineage,
   programmes,
+  seasonItems,
+  seasonsOf,
   trashed,
   types,
 } from "./items.ts";
@@ -125,6 +127,27 @@ function fakeApi(mode: "answer" | "wait" | "fail"): Api {
     if (route === linkKindRoutes.list) return { entries: kinds };
     if (route === programmeRoutes.listProgrammes) return { programmes };
     if (route === programmeRoutes.getProgramme) return programmes[0];
+    if (route === programmeRoutes.listProgrammeSeasons) {
+      return { seasons: seasonsOf(programmes[0]?.id ?? "") };
+    }
+    if (route === programmeRoutes.listSeasonItems) {
+      const { season, cursor } = (input?.query ?? {}) as {
+        season?: number;
+        cursor?: string;
+      };
+      return {
+        items: seasonItems(programmes[0]?.id ?? "", season ?? null),
+        // The latest season has more than one page, to show Load more.
+        nextCursor: season === 5 && !cursor ? "more" : null,
+      };
+    }
+    if (route === programmeRoutes.getNextEpisode) {
+      const { season } = (input?.query ?? {}) as { season?: number };
+      const numbers = seasonItems(programmes[0]?.id ?? "", season ?? null)
+        .map((one) => one.episode ?? 0)
+        .concat(0);
+      return { episode: Math.max(...numbers) + 1 };
+    }
     if (route === notificationRoutes.listNotifications) {
       const { filter } = (input?.query ?? {}) as { filter?: string };
       const listed =

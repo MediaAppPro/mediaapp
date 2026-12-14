@@ -1,14 +1,15 @@
 // Core's items on the web side (#91): what the items pages read from the
 // API, and the rules they show by. The server checks every rule again.
 import {
-  type EpisodeNumbering,
   ITEM_PERMISSIONS,
   type Item,
   type ItemHistoryEntry,
   type ItemLineage,
   type ItemListEntry,
+  type ItemPage,
   type ListedItem,
   type Programme,
+  type ProgrammeSeason,
   type Role,
   accountRoutes,
   itemRoutes,
@@ -220,105 +221,107 @@ export async function loadPeople(api: Api): Promise<Map<string, string>> {
   }
 }
 
-/** The most items of one programme its page reads. */
-export const PROGRAMME_ITEMS_MAX = 1_000;
-
-/** A programme and its items, which its page groups by season. */
+/** A programme and its seasons, whose items its page reads on demand. */
 export interface ProgrammePageData extends ItemLists {
   programme: Programme;
-  items: ListedItem[];
-  /** Whether the programme has more items than the page reads. */
-  more: boolean;
+  /** In season order, the items with no season last. */
+  seasons: ProgrammeSeason[];
 }
 
 export async function loadProgrammePage(
   api: Api,
   programmeId: string,
 ): Promise<ProgrammePageData> {
-  const [programme, lists] = await Promise.all([
+  const [programme, lists, { seasons }] = await Promise.all([
     api(programmeRoutes.getProgramme, { params: { programmeId } }),
     loadLists(api),
+    api(programmeRoutes.listProgrammeSeasons, { params: { programmeId } }),
   ]);
-  const items: ListedItem[] = [];
-  let cursor: string | undefined;
-  do {
-    const page = await api(itemRoutes.listItems, {
-      query: {
-        programmeId,
-        limit: 100,
-        ...(cursor ? { cursor } : {}),
-      } as never,
-    });
-    items.push(...page.items);
-    cursor = page.nextCursor ?? undefined;
-  } while (cursor && items.length < PROGRAMME_ITEMS_MAX);
-  return { ...lists, programme, items, more: cursor !== undefined };
+  return { ...lists, programme, seasons };
 }
 
-/** A season of a programme's page: its number, or null for no season. */
-export interface Season {
-  season: number | null;
-  items: ListedItem[];
-}
-
-/**
- * A programme's items by season, in season order, each ordered by episode
- * (items without one after, by title). Items with no season come last.
- */
-export function groupBySeason(items: readonly ListedItem[]): Season[] {
-  const seasons = new Map<number | null, ListedItem[]>();
-  for (const item of items) {
-    const list = seasons.get(item.season) ?? [];
-    list.push(item);
-    seasons.set(item.season, list);
-  }
-  const byEpisode = (a: ListedItem, b: ListedItem) =>
-    (a.episode ?? Number.MAX_SAFE_INTEGER) -
-      (b.episode ?? Number.MAX_SAFE_INTEGER) || a.title.localeCompare(b.title);
-  return [...seasons]
-    .sort(
-      ([a], [b]) =>
-        (a ?? Number.MAX_SAFE_INTEGER) - (b ?? Number.MAX_SAFE_INTEGER),
-    )
-    .map(([season, list]) => ({ season, items: list.sort(byEpisode) }));
-}
-
-/**
- * The episode number to propose for a new item: one past the highest taken
- * in its numbering scope. A programme that restarts each season counts
- * within the season; an item with no season forms its own scope there.
- */
-export function nextFreeEpisode(
-  items: readonly Pick<Item, "season" | "episode" | "madeFromId">[],
-  numbering: EpisodeNumbering,
+/** A page of one season's items (null: no season), in episode order. */
+export function loadSeasonPage(
+  api: Api,
+  programmeId: string,
   season: number | null,
-): number {
-  let highest = 0;
-  for (const item of items) {
-    if (item.episode === null) continue;
-    if (numbering === "per_season" && item.season !== season) continue;
-    highest = Math.max(highest, item.episode);
-  }
-  return highest + 1;
+  cursor?: string,
+): Promise<ItemPage> {
+  return api(programmeRoutes.listSeasonItems, {
+    params: { programmeId },
+    query: {
+      ...(season === null ? {} : { season }),
+      ...(cursor ? { cursor } : {}),
+    },
+  });
+}
+
+/** The server's next free episode number for the season; null for none. */
+export async function loadNextEpisode(
+  api: Api,
+  programmeId: string,
+  season: number | null,
+): Promise<number | null> {
+  const { episode } = await api(programmeRoutes.getNextEpisode, {
+    params: { programmeId },
+    query: season === null ? {} : { season },
+  });
+  return episode;
+}
+
+/**
+ * The season a programme's page opens and proposes for a new item: the
+ * highest numbered one, otherwise the items with no season. Undefined for a
+ * programme with no items.
+ */
+export function latestSeason(
+  seasons: readonly ProgrammeSeason[],
+): number | null | undefined {
+  const numbered = seasons.filter(({ season }) => season !== null);
+  return (numbered.at(-1) ?? seasons.at(-1))?.season;
+}
+
+/**
+ * What the server proposed, and for which question: the page's data as it
+ * was read (which carries the numbering) and the season. `episode` is null
+ * when no number is left, or when the server could not be asked.
+ */
+export interface Proposal {
+  of: unknown;
+  season: number | null;
+  episode: number | null;
+  failed: boolean;
 }
 
 /**
  * The episode number a new item's form shows: the number typed, if one was;
- * otherwise the next free one for the season, counted from the items and
- * the numbering the page has now. Nothing is proposed for a season that is
- * not a number (`undefined`), or when the programme has more items than
- * the page read.
+ * otherwise the server's proposal for the season and data the form has
+ * now. A proposal for another season, or for the page as it was before it
+ * was read again, is not shown. Nothing is proposed for a season that is
+ * not a number (`undefined`).
  */
 export function proposedEpisode(input: {
-  items: readonly Pick<Item, "season" | "episode" | "madeFromId">[];
-  numbering: EpisodeNumbering;
-  more: boolean;
+  of: unknown;
   season: number | null | undefined;
+  proposal: Proposal | null;
   typed: string | null;
 }): string {
   if (input.typed !== null) return input.typed;
-  if (input.more || input.season === undefined) return "";
-  return String(nextFreeEpisode(input.items, input.numbering, input.season));
+  const answer = currentProposal(input);
+  return answer?.episode == null ? "" : String(answer.episode);
+}
+
+/** The proposal, if it answers the form's question now. */
+export function currentProposal(input: {
+  of: unknown;
+  season: number | null | undefined;
+  proposal: Proposal | null;
+}): Proposal | null {
+  const { proposal } = input;
+  if (input.season === undefined || !proposal) return null;
+  return proposal.of === input.of && proposal.season === input.season
+    ? proposal
+    : null;
 }
 
 /** What the viewer may do with items, from the bootstrap's permissions. */
