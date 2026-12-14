@@ -1,0 +1,643 @@
+// The inbox in the web app (#92): the bottom bar, the unread count, the
+// types the app knows, opening a notification, and the inbox and settings
+// pages. No browser is needed: the router loads routes in memory against a
+// made-up API, React renders to a string, and the count is given its own
+// window, document and timers.
+import {
+  type Bootstrap,
+  ITEM_PERMISSIONS,
+  type Locale,
+  type Notification,
+  accountRoutes,
+  notificationRoutes,
+} from "@mediaapp/shared";
+import { webModuleMessageProblems } from "@mediaapp/ui";
+import { createMemoryHistory } from "@tanstack/react-router";
+import { renderToString } from "react-dom/server";
+import type { Api } from "./api.ts";
+import { App } from "./app.tsx";
+import billing from "./fixtures/billing/index.ts";
+import notes from "./fixtures/notes/index.ts";
+import { createI18n, loadModuleMessages } from "./i18n.ts";
+import { installed as appModules } from "./modules.ts";
+import type { NavigationItem } from "./navigation.ts";
+import {
+  countLabel,
+  createUnreadCount,
+  UNREAD_EVERY_MS,
+} from "./notifications/count.ts";
+import {
+  groupByDay,
+  groupByObject,
+  loadNotifications,
+  openNotifications,
+  withNextPage,
+  withReadAll,
+} from "./notifications/data.ts";
+import {
+  notificationKindsFor,
+  notificationLink,
+  shownNotifications,
+} from "./notifications/kinds.ts";
+import { CountBadge } from "./notifications/parts.tsx";
+import { createAppRouter } from "./router.tsx";
+import { shellDestinations } from "./shell/bottom-bar.tsx";
+
+const installed = [notes, billing];
+
+const ME = "0198f2c4-7b8e-7a51-9b3c-2f4d6e8a0c10";
+const OTHER = "0198f2c4-7b8e-7a51-9b3c-2f4d6e8a0c11";
+
+const member: Bootstrap = {
+  orgId: "0198f2c4-7b8e-7a51-9b3c-2f4d6e8a0c12",
+  role: "member",
+  modules: ["notes"],
+  permissions: [ITEM_PERMISSIONS.read],
+};
+
+const id = (n: number) =>
+  `0198f2c4-7b8e-7a51-9b3c-2f4d6e8a0f${String(n).padStart(2, "0")}`;
+
+/** A notification, made up. */
+function notificationOf(
+  n: number,
+  fields: Partial<Notification> = {},
+): Notification {
+  return {
+    id: id(n),
+    type: "notes.note_shared",
+    moduleId: "notes",
+    actorId: OTHER,
+    params: { title: `Note ${n}` },
+    target: { route: "note", params: { noteId: `n${n}` } },
+    groupKey: `note-${n}`,
+    createdAt: "2026-12-12T09:00:00.000Z",
+    readAt: null,
+    ...fields,
+  };
+}
+
+const kinds = notificationKindsFor(installed, member);
+
+describe("the bottom bar", () => {
+  const entry = (n: number): NavigationItem => ({
+    moduleId: "notes",
+    key: `notes.nav.entry${n}`,
+    path: `/notes/${n}`,
+  });
+
+  it("is Home, Items and Inbox, whatever modules are on", async () => {
+    const i18n = await createI18n("en", installed);
+    for (const navigation of [[], [entry(1)], [1, 2, 3, 4, 5].map(entry)]) {
+      const { bar, rest } = shellDestinations({
+        t: i18n.t,
+        items: true,
+        navigation,
+        role: "member",
+        unreadCount: 3,
+      });
+      expect(bar.map((destination) => destination.key)).toEqual([
+        "home",
+        "items",
+        "inbox",
+      ]);
+      // The modules' entries are in "More", in their order.
+      expect(rest.map((destination) => destination.key)).toEqual([
+        ...navigation.map((item) => item.key),
+        "notification-settings",
+      ]);
+    }
+  });
+
+  it("has no Items entry without the permission to read items", async () => {
+    const i18n = await createI18n("en", installed);
+    const { bar } = shellDestinations({
+      t: i18n.t,
+      items: false,
+      navigation: [entry(1)],
+      role: "owner",
+      unreadCount: null,
+    });
+    expect(bar.map((destination) => destination.key)).toEqual([
+      "home",
+      "inbox",
+    ]);
+  });
+
+  it("names the Inbox entry with its unread count", async () => {
+    const i18n = await createI18n("en", installed);
+    const inbox = (unreadCount: number | null) =>
+      shellDestinations({
+        t: i18n.t,
+        items: true,
+        navigation: [],
+        role: "member",
+        unreadCount,
+      }).bar.find((destination) => destination.key === "inbox");
+    expect(inbox(4)?.name).toBe("Inbox, 4 unread");
+    expect(inbox(0)?.name).toBeUndefined();
+    expect(inbox(null)?.label).toBe("Inbox");
+  });
+
+  it("puts the organization's pages in More for owners and admins", async () => {
+    const i18n = await createI18n("ar", installed);
+    const { rest } = shellDestinations({
+      t: i18n.t,
+      items: true,
+      navigation: [],
+      role: "admin",
+      unreadCount: null,
+    });
+    expect(rest.map((destination) => destination.label)).toEqual([
+      "إعدادات الإشعارات",
+      "الأعضاء",
+      "الوحدات",
+    ]);
+  });
+});
+
+/** A made-up server for the notification routes. */
+function fakeApi(notifications: Notification[], calls: unknown[][] = []): Api {
+  return (async (route: unknown, input?: unknown) => {
+    calls.push([route, input]);
+    if (route === notificationRoutes.listNotifications) {
+      const filter = (input as { query?: { filter?: string } })?.query?.filter;
+      return {
+        notifications:
+          filter === "unread"
+            ? notifications.filter((n) => n.readAt === null)
+            : notifications,
+        nextCursor: null,
+      };
+    }
+    if (route === notificationRoutes.countUnread) return { count: 2 };
+    if (route === notificationRoutes.markRead) return { count: 1 };
+    if (route === notificationRoutes.listNotificationTypes) {
+      return {
+        types: [
+          {
+            type: "notes.note_shared",
+            moduleId: "notes",
+            default: "on",
+            enabled: true,
+          },
+          {
+            type: "notes.note_due",
+            moduleId: "notes",
+            default: "on",
+            enabled: false,
+          },
+          // A type the web app has no words for is not offered.
+          {
+            type: "notes.note_archived",
+            moduleId: "notes",
+            default: "off",
+            enabled: false,
+          },
+        ],
+      };
+    }
+    if (route === notificationRoutes.listMutes) {
+      return {
+        mutes: [
+          { groupKey: "note-1", createdAt: "2026-12-11T09:00:00.000Z" },
+          { groupKey: "gone", createdAt: "2026-12-10T09:00:00.000Z" },
+        ],
+      };
+    }
+    if (route === accountRoutes.listMembers) {
+      return {
+        members: [
+          {
+            userId: OTHER,
+            name: "Zainab Mostafavi",
+            email: "zainab@example.test",
+            role: "admin",
+            joinedAt: "2026-12-01T09:00:00.000Z",
+          },
+        ],
+      };
+    }
+    throw new Error("no such route in the test");
+  }) as Api;
+}
+
+async function renderAt(
+  path: string,
+  options: {
+    bootstrap?: Bootstrap;
+    locale?: Locale;
+    notifications?: Notification[];
+  } = {},
+) {
+  const bootstrap = options.bootstrap ?? member;
+  const i18n = await createI18n(options.locale ?? "en", installed);
+  await loadModuleMessages(i18n, bootstrap.modules);
+  const router = createAppRouter({
+    modules: installed,
+    bootstrap,
+    user: { id: ME, name: "Sara", email: "sara@example.test" },
+    api: fakeApi(options.notifications ?? []),
+    history: createMemoryHistory({ initialEntries: [path] }),
+  });
+  await router.load();
+  return renderToString(<App i18n={i18n} router={router} />);
+}
+
+/** The page without the marks that set written text apart (FSI and PDI). */
+const plain = (html: string) => html.replace(/[\u2068\u2069]/g, "");
+
+describe("the Home page", () => {
+  it("lists the enabled modules' entries", async () => {
+    const html = await renderAt("/");
+    const main = /<main[^>]*>.*<\/main>/s.exec(html)?.[0] ?? "";
+    expect(main).toContain('href="/notes/list"');
+    expect(main).toContain(">Notes<");
+    expect(main).not.toContain("/billing");
+  });
+});
+
+describe("the unread count", () => {
+  it("shows nothing at 0 and 99+ above 99", () => {
+    expect(countLabel(null)).toBe("");
+    expect(countLabel(0)).toBe("");
+    expect(countLabel(1)).toBe("1");
+    expect(countLabel(99)).toBe("99");
+    expect(countLabel(100)).toBe("99+");
+    expect(renderToString(<CountBadge count={0} />)).toBe("");
+    expect(renderToString(<CountBadge count={null} />)).toBe("");
+    expect(renderToString(<CountBadge count={250} />)).toMatch(
+      /<span aria-hidden="true" dir="ltr"[^>]*>99\+<\/span>/,
+    );
+  });
+
+  it("asks again when the tab regains focus or is shown again", async () => {
+    const win = new EventTarget();
+    const doc = Object.assign(new EventTarget(), {
+      visibilityState: "visible",
+    });
+    const intervals: { run: () => void; ms: number }[] = [];
+    const cleared: unknown[] = [];
+    let answers = 0;
+    const load = vi.fn(async () => ++answers);
+    const count = createUnreadCount({
+      load,
+      window: win,
+      document: doc,
+      timers: {
+        setInterval: (run, ms) => intervals.push({ run, ms }),
+        clearInterval: (handle) => cleared.push(handle),
+      },
+    });
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+    const listener = vi.fn();
+    // Nothing is asked while no one shows the count.
+    expect(load).toHaveBeenCalledTimes(0);
+    const stop = count.subscribe(listener);
+    await settle();
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(count.get()).toBe(1);
+    expect(listener).toHaveBeenCalledTimes(1);
+
+    win.dispatchEvent(new Event("focus"));
+    await settle();
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(count.get()).toBe(2);
+
+    // Hidden, the tab asks nothing; shown again, it asks.
+    doc.visibilityState = "hidden";
+    doc.dispatchEvent(new Event("visibilitychange"));
+    intervals[0]?.run();
+    await settle();
+    expect(load).toHaveBeenCalledTimes(2);
+    doc.visibilityState = "visible";
+    doc.dispatchEvent(new Event("visibilitychange"));
+    await settle();
+    expect(load).toHaveBeenCalledTimes(3);
+
+    // Every 60 seconds while shown.
+    expect(intervals).toHaveLength(1);
+    expect(intervals[0]?.ms).toBe(UNREAD_EVERY_MS);
+    expect(UNREAD_EVERY_MS).toBe(60_000);
+    intervals[0]?.run();
+    await settle();
+    expect(load).toHaveBeenCalledTimes(4);
+
+    stop();
+    expect(cleared).toEqual([1]);
+    win.dispatchEvent(new Event("focus"));
+    await settle();
+    expect(load).toHaveBeenCalledTimes(4);
+  });
+
+  it("keeps the last count when one does not arrive", async () => {
+    let fail = false;
+    const count = createUnreadCount({
+      load: async () => {
+        if (fail) throw new Error("offline");
+        return 5;
+      },
+      window: new EventTarget(),
+      timers: { setInterval: () => 0, clearInterval: () => {} },
+    });
+    const stop = count.subscribe(() => {});
+    await count.refresh();
+    expect(count.get()).toBe(5);
+    fail = true;
+    await count.refresh();
+    expect(count.get()).toBe(5);
+    stop();
+  });
+});
+
+describe("notification types", () => {
+  it("shows only types the enabled modules' web manifests declare", () => {
+    const shown = shownNotifications(kinds, [
+      notificationOf(1),
+      // Not declared by the notes web manifest.
+      notificationOf(2, { type: "notes.note_archived" }),
+      // The billing module is off.
+      notificationOf(3, { type: "billing.invoice_paid", moduleId: "billing" }),
+      // A module the app does not have.
+      notificationOf(4, { type: "studio.task_assigned", moduleId: "studio" }),
+      // A type that claims another module's name.
+      notificationOf(5, { type: "notes.note_shared", moduleId: "billing" }),
+    ]);
+    expect(shown.map((n) => n.id)).toEqual([id(1)]);
+  });
+
+  it("shows an unknown type on the inbox page with one generic line", async () => {
+    const html = await renderAt("/inbox", {
+      notifications: [
+        notificationOf(1, { params: { title: "Lighting plan" } }),
+        notificationOf(2, {
+          type: "notes.note_archived",
+          params: { title: "Hidden plan" },
+        }),
+      ],
+    });
+    expect(plain(html)).toContain(
+      "A member shared the note “Lighting plan” with you",
+    );
+    // What someone wrote keeps its own direction in the line.
+    expect(html).toContain("\u2068Lighting plan\u2069");
+    // The row is there, so the unread count matches what the inbox shows,
+    // but the app has no words for it: its parameters are not shown.
+    expect(plain(html)).toContain("You have a notification");
+    expect(html).not.toContain("Hidden plan");
+    expect(html).not.toContain("note_archived");
+  });
+
+  it("shows the generic line in Arabic too", async () => {
+    const html = await renderAt("/inbox", {
+      locale: "ar",
+      notifications: [
+        notificationOf(2, {
+          type: "studio.task_assigned",
+          moduleId: "studio",
+        }),
+      ],
+    });
+    expect(plain(html)).toContain("لديك إشعار");
+  });
+
+  it("keeps every row the server sends in a page, whatever its type", async () => {
+    const page = {
+      notifications: [
+        notificationOf(1),
+        notificationOf(2, { type: "notes.note_archived" }),
+        notificationOf(3, { type: "studio.task_assigned", moduleId: "studio" }),
+      ],
+      nextCursor: null,
+    };
+    const api = (() => Promise.resolve(page)) as unknown as Api;
+    const loaded = await loadNotifications(api, "unread");
+    expect(loaded.notifications.map((n) => n.id)).toEqual([
+      id(1),
+      id(2),
+      id(3),
+    ]);
+  });
+
+  it("names the actor for owners and admins, in Arabic too", async () => {
+    const html = await renderAt("/inbox", {
+      bootstrap: { ...member, role: "owner" },
+      locale: "ar",
+      notifications: [notificationOf(1, { params: { title: "خطة الإضاءة" } })],
+    });
+    expect(plain(html)).toContain(
+      "شارك Zainab Mostafavi معك الملاحظة «خطة الإضاءة»",
+    );
+    expect(html).toContain(">الإشعارات<");
+  });
+
+  it("links within the app only", () => {
+    expect(notificationLink(kinds, notificationOf(7))).toBe(
+      "/notes/list?note=n7",
+    );
+    expect(
+      notificationLink(kinds, notificationOf(8, { type: "notes.note_due" })),
+    ).toBe("/notes/list");
+    const away = notificationKindsFor(
+      [
+        {
+          ...notes,
+          notifications: {
+            note_shared: { to: () => "//elsewhere.example/" },
+            note_due: {
+              to: () => {
+                throw new Error("no note id");
+              },
+            },
+          },
+        },
+      ],
+      member,
+    );
+    expect(notificationLink(away, notificationOf(9))).toBeNull();
+    expect(
+      notificationLink(away, notificationOf(9, { type: "notes.note_due" })),
+    ).toBeNull();
+  });
+});
+
+describe("opening a notification", () => {
+  it("marks it read and goes to its link", async () => {
+    const calls: unknown[][] = [];
+    const api = fakeApi([], calls);
+    const go = vi.fn();
+    const onRead = vi.fn();
+    const unread = notificationOf(1);
+    const read = notificationOf(2, { readAt: "2026-12-12T10:00:00.000Z" });
+    await openNotifications({
+      api,
+      notifications: [unread, read],
+      link: notificationLink(kinds, unread),
+      go,
+      onRead,
+    });
+    expect(go).toHaveBeenCalledWith("/notes/list?note=n1");
+    expect(calls).toEqual([
+      [notificationRoutes.markRead, { body: { ids: [id(1)], read: true } }],
+    ]);
+    expect(onRead).toHaveBeenCalledWith([id(1)]);
+  });
+
+  it("goes even when marking it read fails, and asks nothing for a read one", async () => {
+    const go = vi.fn();
+    const failing = (async () => {
+      throw new Error("offline");
+    }) as unknown as Api;
+    await openNotifications({
+      api: failing,
+      notifications: [notificationOf(1)],
+      link: "/notes/list",
+      go,
+    });
+    expect(go).toHaveBeenCalledWith("/notes/list");
+    const calls: unknown[][] = [];
+    await openNotifications({
+      api: fakeApi([], calls),
+      notifications: [notificationOf(2, { readAt: "2026-12-12T10:00:00Z" })],
+      link: null,
+      go,
+    });
+    expect(calls).toEqual([]);
+    expect(go).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("grouping", () => {
+  it("groups the panel by object, at the place of the newest", () => {
+    const groups = groupByObject([
+      notificationOf(1, { groupKey: "a" }),
+      notificationOf(2, { groupKey: "b", readAt: "2026-12-12T10:00:00Z" }),
+      notificationOf(3, { groupKey: "a", readAt: "2026-12-12T10:00:00Z" }),
+      notificationOf(4, { groupKey: null }),
+      notificationOf(5, { groupKey: null }),
+      // Another module's object with the same key is another object.
+      notificationOf(6, {
+        groupKey: "a",
+        type: "billing.invoice_paid",
+        moduleId: "billing",
+      }),
+    ]);
+    expect(
+      groups.map((group) => [
+        group.notifications.map((n) => n.id),
+        group.unread,
+      ]),
+    ).toEqual([
+      [[id(1), id(3)], true],
+      [[id(2)], false],
+      [[id(4)], true],
+      [[id(5)], true],
+      [[id(6)], true],
+    ]);
+  });
+
+  it("groups the page by local day", () => {
+    const at = (day: number, hour: number) =>
+      new Date(2026, 11, day, hour).toISOString();
+    const days = groupByDay([
+      notificationOf(1, { createdAt: at(12, 18) }),
+      notificationOf(2, { createdAt: at(12, 1) }),
+      notificationOf(3, { createdAt: at(11, 23) }),
+    ]);
+    expect(days.map((day) => day.notifications.map((n) => n.id))).toEqual([
+      [id(1), id(2)],
+      [id(3)],
+    ]);
+  });
+});
+
+describe("answers that come late", () => {
+  const data = (...notifications: Notification[]) => ({
+    notifications,
+    nextCursor: null,
+    people: new Map<string, string>(),
+  });
+  const at = "2026-12-12T10:00:00.000Z";
+
+  it("shows the panel read after Mark all only for loads asked before it", () => {
+    const answer = data(
+      notificationOf(1),
+      notificationOf(2, { createdAt: "2026-12-12T11:00:00.000Z" }),
+    );
+    // No Mark all: the answer as it came.
+    expect(withReadAll(answer, 3, null)).toBe(answer);
+    // Asked before Mark all went through: what came before it is read.
+    expect(
+      withReadAll(answer, 3, { at, through: 3 }).notifications.map(
+        (n) => n.readAt,
+      ),
+    ).toEqual([at, null]);
+    // Asked after: the server's answer is trusted, unread again included.
+    expect(withReadAll(answer, 4, { at, through: 3 })).toBe(answer);
+  });
+
+  it("drops a next page asked for under another first page", () => {
+    const first = data(notificationOf(1));
+    const state = {
+      of: first,
+      more: [notificationOf(2)],
+      cursor: "c1",
+      muted: new Set<string>(),
+    };
+    const page = { notifications: [notificationOf(3)], nextCursor: "c2" };
+    expect(withNextPage(state, first, page)).toEqual({
+      ...state,
+      more: [notificationOf(2), notificationOf(3)],
+      cursor: "c2",
+    });
+    // The filter changed while it was on its way: the new list stays.
+    const unread = { ...state, of: data(notificationOf(4)), more: [] };
+    expect(withNextPage(unread, first, page)).toBe(unread);
+  });
+});
+
+describe("the notification settings", () => {
+  it("lists the known types by module, with a switch each, and the mutes", async () => {
+    const html = await renderAt("/account/notifications", {
+      notifications: [
+        notificationOf(1, { params: { title: "Lighting plan" } }),
+      ],
+    });
+    expect(html).toContain(">Notification settings<");
+    expect(html).toMatch(/<h3[^>]*>Notes<\/h3>/);
+    expect(html).toContain(">A note is shared with me<");
+    expect(html).toContain(">A note of mine is due<");
+    expect(html).not.toContain("note_archived");
+    expect(html.match(/data-slot="switch"/g)).toHaveLength(2);
+    // Every type can be turned off: none of the switches is disabled.
+    expect(html).not.toContain(' data-disabled=""');
+    expect(html).not.toContain('aria-disabled="true"');
+    // A mute is named by the latest notification about it.
+    expect(plain(html)).toContain(
+      "A member shared the note “Lighting plan” with you",
+    );
+    expect(html).toContain(">Something you are no longer notified about<");
+    expect(html.match(/>Remove</g)).toHaveLength(2);
+  });
+});
+
+describe("web manifests' notification messages", () => {
+  it("ship in both languages", async () => {
+    for (const module of [...installed, ...appModules]) {
+      expect(await webModuleMessageProblems(module)).toEqual([]);
+    }
+  });
+
+  it("are missed when a type has no words", async () => {
+    const problems = await webModuleMessageProblems({
+      ...notes,
+      notifications: { ...notes.notifications, note_moved: { to: () => "/" } },
+    });
+    expect(problems).toEqual([
+      'web module "notes" has no "notes.notifications.note_moved" in "en"',
+      'web module "notes" has no "notes.notifications.note_moved.label" in "en"',
+      'web module "notes" has no "notes.notifications.note_moved" in "ar"',
+      'web module "notes" has no "notes.notifications.note_moved.label" in "ar"',
+    ]);
+  });
+});

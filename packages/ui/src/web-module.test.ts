@@ -1,4 +1,9 @@
-import { WebModuleDefinitionError, defineWebModule } from "./web-module.ts";
+import {
+  WebModuleDefinitionError,
+  defineWebModule,
+  webModuleMessageKeys,
+  webModuleMessageProblems,
+} from "./web-module.ts";
 
 const messages = {
   en: async () => ({}),
@@ -83,5 +88,62 @@ describe("defineWebModule", () => {
         'web module "projects" item panel "panel.steps" has no loader',
       ].join("; "),
     );
+  });
+
+  it("refuses notification types that are not lower-case snake or have no link", () => {
+    const to = () => "/projects/tasks";
+    expect(
+      defineWebModule({
+        id: "projects",
+        notifications: { task_assigned: { to } },
+        messages,
+      }).notifications,
+    ).toHaveProperty("task_assigned");
+    expect(() =>
+      defineWebModule({
+        id: "projects",
+        notifications: {
+          TaskAssigned: { to },
+          [`t${"x".repeat(63)}`]: { to },
+          task_due: {} as never,
+        },
+        messages,
+      }),
+    ).toThrow(
+      [
+        'web module "projects" notification type "TaskAssigned" must be lower-case snake, at most 63 characters',
+        `web module "projects" notification type "t${"x".repeat(63)}" must be lower-case snake, at most 63 characters`,
+        'web module "projects" notification type "task_due" has no link',
+      ].join("; "),
+    );
+  });
+
+  it("names the messages a manifest needs, and finds the missing ones", async () => {
+    const manifest = defineWebModule({
+      id: "projects",
+      navigation: [{ key: "projects.nav.tasks", path: "/projects/tasks" }],
+      notifications: { task_assigned: { to: () => "/projects/tasks" } },
+      messages: {
+        en: async () => ({
+          "projects.nav.tasks": "Tasks",
+          "projects.notifications.task_assigned_one":
+            "{{actor}} assigned you a task",
+          "projects.notifications.task_assigned_other":
+            "{{actor}} assigned you {{count}} tasks",
+          "projects.notifications.task_assigned.label":
+            "A task is assigned to me",
+        }),
+        ar: async () => ({ default: { "projects.nav.tasks": "المهام" } }),
+      },
+    });
+    expect(webModuleMessageKeys(manifest)).toEqual([
+      "projects.nav.tasks",
+      "projects.notifications.task_assigned",
+      "projects.notifications.task_assigned.label",
+    ]);
+    expect(await webModuleMessageProblems(manifest)).toEqual([
+      'web module "projects" has no "projects.notifications.task_assigned" in "ar"',
+      'web module "projects" has no "projects.notifications.task_assigned.label" in "ar"',
+    ]);
   });
 });

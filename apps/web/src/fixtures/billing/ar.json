@@ -3,5 +3,7 @@
   "billing.nav.admin": "إعدادات الفوترة",
   "billing.page.title": "كل الفواتير",
   "billing.panel": "فواتير هذا العنصر",
-  "billing.panel.body": "لا فواتير."
+  "billing.panel.body": "لا فواتير.",
+  "billing.notifications.invoice_paid": "دُفعت الفاتورة «{{number}}»",
+  "billing.notifications.invoice_paid.label": "دفع فاتورة"
 }

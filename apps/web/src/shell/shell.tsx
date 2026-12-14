@@ -22,6 +22,8 @@ import { isAdmin } from "../module-admin.ts";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { NavigationItem } from "../navigation.ts";
+import { type UnreadCount, useUnreadCount } from "../notifications/count.ts";
+import { InboxButton } from "../notifications/panel.tsx";
 import { AccountMenu } from "./account-menu.tsx";
 import { BottomBar } from "./bottom-bar.tsx";
 import { ReportDialog, type ReportKind } from "./feedback.tsx";
@@ -95,13 +97,15 @@ function RailButton(props: {
 }
 
 /**
- * The icon rail: the logo, the navigation with the sliding indicator on the
- * current page, and the bug report, feedback and account buttons.
+ * The icon rail: the logo, the Inbox with its unread count, the navigation
+ * with the sliding indicator on the current page, and the bug report,
+ * feedback and account buttons.
  */
 function Rail(props: {
   navigation: readonly NavigationItem[];
   role: Role;
   items: boolean;
+  unreadCount: number | null;
   user?: SessionUser;
   onSignOut?: () => Promise<void>;
   onReport: (kind: ReportKind) => void;
@@ -119,54 +123,60 @@ function Rail(props: {
       >
         <Logo />
       </Link>
-      <nav
-        aria-label={t("app.nav.label")}
-        className="min-block-0 overflow-y-auto rounded-full [scrollbar-width:none]"
-      >
-        <ul className="relative isolate flex flex-col gap-1 rounded-full bg-card p-1.5 inset-shadow-rim">
-          <RailLink to="/" exact label={t("app.nav.home")}>
-            <HouseIcon aria-hidden="true" className="block-5.5 inline-5.5" />
-          </RailLink>
-          {props.items ? (
-            // Core's own entry, after Home (#91). The list's views, the item
-            // pages and the programme pages are all under it.
-            <RailLink to="/items" label={t("app.nav.items")}>
-              <LayersIcon aria-hidden="true" className="block-5.5 inline-5.5" />
+      <div className="flex min-block-0 flex-col items-center gap-3">
+        <InboxButton count={props.unreadCount} />
+        <nav
+          aria-label={t("app.nav.label")}
+          className="min-block-0 overflow-y-auto rounded-full [scrollbar-width:none]"
+        >
+          <ul className="relative isolate flex flex-col gap-1 rounded-full bg-card p-1.5 inset-shadow-rim">
+            <RailLink to="/" exact label={t("app.nav.home")}>
+              <HouseIcon aria-hidden="true" className="block-5.5 inline-5.5" />
             </RailLink>
-          ) : null}
-          {props.navigation.map((item) => {
-            const label = t(item.key, { ns: item.moduleId });
-            return (
-              <RailLink key={item.key} to={item.path} label={label}>
-                {item.icon ? (
-                  <item.icon
-                    aria-hidden="true"
-                    className="block-5.5 inline-5.5"
-                  />
-                ) : (
-                  // No icon in the manifest: the label's first letter.
-                  <span aria-hidden="true">{Array.from(label)[0]}</span>
-                )}
+            {props.items ? (
+              // Core's own entry, after Home (#91). The list's views, the item
+              // pages and the programme pages are all under it.
+              <RailLink to="/items" label={t("app.nav.items")}>
+                <LayersIcon
+                  aria-hidden="true"
+                  className="block-5.5 inline-5.5"
+                />
               </RailLink>
-            );
-          })}
-          {isAdmin(props.role) ? (
-            // The settings' first page, not `/settings`, which only sends
-            // there: a press adds no entry to the history of its own.
-            <RailLink
-              to="/settings/members"
-              section="/settings"
-              label={t("app.nav.settings")}
-            >
-              <SettingsIcon
-                aria-hidden="true"
-                className="block-5.5 inline-5.5"
-              />
-            </RailLink>
-          ) : null}
-          <SlidingIndicator className="rounded-full bg-primary" />
-        </ul>
-      </nav>
+            ) : null}
+            {props.navigation.map((item) => {
+              const label = t(item.key, { ns: item.moduleId });
+              return (
+                <RailLink key={item.key} to={item.path} label={label}>
+                  {item.icon ? (
+                    <item.icon
+                      aria-hidden="true"
+                      className="block-5.5 inline-5.5"
+                    />
+                  ) : (
+                    // No icon in the manifest: the label's first letter.
+                    <span aria-hidden="true">{Array.from(label)[0]}</span>
+                  )}
+                </RailLink>
+              );
+            })}
+            {isAdmin(props.role) ? (
+              // The settings' first page, not `/settings`, which only sends
+              // there: a press adds no entry to the history of its own.
+              <RailLink
+                to="/settings/members"
+                section="/settings"
+                label={t("app.nav.settings")}
+              >
+                <SettingsIcon
+                  aria-hidden="true"
+                  className="block-5.5 inline-5.5"
+                />
+              </RailLink>
+            ) : null}
+            <SlidingIndicator className="rounded-full bg-primary" />
+          </ul>
+        </nav>
+      </div>
       <div className="flex shrink-0 flex-col items-center gap-2">
         <RailButton
           label={t("app.report.bug")}
@@ -205,11 +215,14 @@ export function Shell(props: {
   role: Role;
   /** Whether the user reads items: the "Items" entry. */
   items: boolean;
+  /** The unread count. Absent where there is no session. */
+  unread?: UnreadCount;
   user?: SessionUser;
   onSignOut?: () => Promise<void>;
 }) {
   const [report, setReport] = useState<ReportKind | null>(null);
   const small = useSmallScreen();
+  const unreadCount = useUnreadCount(props.unread);
   const account = {
     ...(props.user ? { user: props.user } : {}),
     ...(props.onSignOut ? { onSignOut: props.onSignOut } : {}),
@@ -225,6 +238,7 @@ export function Shell(props: {
           navigation={props.navigation}
           role={props.role}
           items={props.items}
+          unreadCount={unreadCount}
           onReport={setReport}
           {...account}
         />
@@ -245,6 +259,7 @@ export function Shell(props: {
           navigation={props.navigation}
           role={props.role}
           items={props.items}
+          unreadCount={unreadCount}
           {...account}
         />
       ) : (

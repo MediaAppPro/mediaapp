@@ -204,9 +204,13 @@ export async function loadItemDetails(
 
 /**
  * The members' names, for owners and admins: only they may read the list.
- * Without it the history says "you" or "another member".
+ * Without it the history says "you" or "another member", and the inbox
+ * "a member".
  */
-async function loadPeople(api: Api, role: Role): Promise<Map<string, string>> {
+export async function loadPeople(
+  api: Api,
+  role: Role,
+): Promise<Map<string, string>> {
   if (!isAdmin(role)) return new Map();
   try {
     const { members } = await api(accountRoutes.listMembers);

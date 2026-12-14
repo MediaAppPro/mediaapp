@@ -29,6 +29,10 @@ export default defineWebModule({
       },
     },
   ],
+  notifications: {
+    note_shared: { to: ({ noteId }) => `/notes/list?note=${String(noteId)}` },
+    note_due: { to: () => "/notes/list" },
+  },
   messages: {
     en: () => {
       loads.push("notes.en");

@@ -14,6 +14,7 @@ import {
   itemTypeRoutes,
   linkKindRoutes,
   moduleAdminRoutes,
+  notificationRoutes,
   programmeRoutes,
 } from "@mediaapp/shared";
 import { createMemoryHistory } from "@tanstack/react-router";
@@ -40,6 +41,7 @@ import {
   trashed,
   types,
 } from "./items.ts";
+import { mutes, notificationTypes, notifications } from "./notifications.ts";
 import { studio } from "./studio.tsx";
 import { LAYOUT_PAGES, type LayoutPage } from "./pages.ts";
 
@@ -120,6 +122,45 @@ function fakeApi(mode: "answer" | "wait" | "fail"): Api {
     if (route === linkKindRoutes.list) return { entries: kinds };
     if (route === programmeRoutes.listProgrammes) return { programmes };
     if (route === programmeRoutes.getProgramme) return programmes[0];
+    if (route === notificationRoutes.listNotifications) {
+      const { filter } = (input?.query ?? {}) as { filter?: string };
+      const listed =
+        page === "inbox-empty"
+          ? []
+          : notifications.filter(
+              (one) => filter !== "unread" || one.readAt === null,
+            );
+      return {
+        notifications: listed,
+        nextCursor: listed.length ? "more" : null,
+      };
+    }
+    if (route === notificationRoutes.countUnread) {
+      return { count: page === "inbox-empty" ? 0 : 128 };
+    }
+    if (
+      route === notificationRoutes.markRead ||
+      route === notificationRoutes.markAllRead
+    ) {
+      return { count: 1 };
+    }
+    if (route === notificationRoutes.listNotificationTypes) {
+      return { types: notificationTypes };
+    }
+    if (route === notificationRoutes.setNotificationPreference) {
+      const type = (input as { params?: { type?: string } }).params?.type;
+      const enabled = (input as { body?: { enabled?: boolean } }).body?.enabled;
+      const found = notificationTypes.find((one) => one.type === type);
+      return { ...found, enabled };
+    }
+    if (route === notificationRoutes.listMutes) return { mutes };
+    if (route === notificationRoutes.addMute) {
+      return {
+        groupKey: (input as { body?: { groupKey?: string } }).body?.groupKey,
+        createdAt: new Date().toISOString(),
+      };
+    }
+    if (route === notificationRoutes.removeMute) return undefined;
     throw new ApiError(404, "error.request.invalid");
   }) as Api;
 }
@@ -168,6 +209,15 @@ const inside: Partial<Record<LayoutPage, Inside>> = {
     api: "answer",
   },
   trash: { path: "/items/trash", bootstrap: owner(ALL), api: "answer" },
+  inbox: { path: "/inbox", bootstrap: owner(ALL), api: "answer" },
+  "inbox-empty": { path: "/inbox", bootstrap: owner(ALL), api: "answer" },
+  // The panel opens beside the rail, from 1024px wide (see below).
+  "inbox-panel": { path: "/", bootstrap: owner(ALL), api: "answer" },
+  "notification-settings": {
+    path: "/account/notifications",
+    bootstrap: owner(ALL),
+    api: "answer",
+  },
 };
 
 /** A page before the app: the steps of the session. */
@@ -228,6 +278,7 @@ if (root && app) {
       <App i18n={i18n} router={router} />
     </StrictMode>,
   );
+  if (page === "inbox-panel") openInboxPanel();
 } else if (root) {
   const state = before[page] ?? "failed";
   createRoot(root).render(
@@ -246,4 +297,17 @@ if (root && app) {
       />
     </StrictMode>,
   );
+}
+
+/**
+ * Opens the inbox panel as a press on the rail's Inbox button would, once
+ * the button is there. Below 1024px there is no rail: the page is Home.
+ */
+function openInboxPanel() {
+  const press = () => {
+    const button = document.querySelector<HTMLElement>("[data-inbox-trigger]");
+    if (button) button.click();
+    else requestAnimationFrame(press);
+  };
+  requestAnimationFrame(press);
 }

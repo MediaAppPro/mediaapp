@@ -124,6 +124,8 @@ export { UI_NAMESPACE, uiMessages } from "./messages.ts";
 export {
   WebModuleDefinitionError,
   defineWebModule,
+  webModuleMessageKeys,
+  webModuleMessageProblems,
   webModuleProblems,
 } from "./web-module.ts";
 export type {
@@ -133,5 +135,7 @@ export type {
   MessagesLoader,
   NavigationEntry,
   NavigationIcon,
+  NotificationKind,
+  NotificationLinkParams,
   WebModule,
 } from "./web-module.ts";

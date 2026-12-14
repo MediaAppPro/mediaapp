@@ -1,6 +1,6 @@
-// A made-up module for layout.html: five destinations, so the bottom bar is
-// full and "More" has some of its own, and a page with the shapes a module
-// page uses (stat cards, a list, a highlighted card).
+// A made-up module for layout.html: five destinations, which the bottom bar
+// leaves to "More" and Home, a page with the shapes a module page uses (stat
+// cards, a list, a highlighted card), and the notifications it sends.
 import {
   Card,
   CardDescription,
@@ -48,6 +48,18 @@ const en = {
   "studio.name": "Studio",
   "studio.description":
     "Plans the day's production work and follows it as it happens.",
+  "studio.notifications.task_assigned": "{{actor}} assigned you “{{task}}”",
+  "studio.notifications.task_assigned.label": "A task is assigned to me",
+  "studio.notifications.review_requested":
+    "{{actor}} asked you to review “{{task}}”",
+  "studio.notifications.review_requested.label": "My review is asked for",
+  "studio.notifications.comment_added": "{{actor}} commented on “{{task}}”",
+  "studio.notifications.comment_added.label":
+    "Someone comments on a task of mine",
+  "studio.notifications.due_soon": "“{{task}}” is due tomorrow",
+  "studio.notifications.due_soon.label": "A task of mine is due soon",
+  "studio.notifications.task_changed": "{{actor}} changed “{{task}}”",
+  "studio.notifications.task_changed.label": "A task I follow changes",
 };
 
 const ar: typeof en = {
@@ -67,6 +79,17 @@ const ar: typeof en = {
   "studio.panel.row": "المونتاج · حسن عبد الرحمن المنصوري · موعده الجمعة",
   "studio.name": "الاستوديو",
   "studio.description": "يخطط أعمال الإنتاج اليومية ويتابعها أثناء تنفيذها.",
+  "studio.notifications.task_assigned": "أسند إليك {{actor}} «{{task}}»",
+  "studio.notifications.task_assigned.label": "إسناد مهمة إليّ",
+  "studio.notifications.review_requested":
+    "طلب منك {{actor}} مراجعة «{{task}}»",
+  "studio.notifications.review_requested.label": "طلب مراجعتي",
+  "studio.notifications.comment_added": "علّق {{actor}} على «{{task}}»",
+  "studio.notifications.comment_added.label": "تعليق على مهمة لي",
+  "studio.notifications.due_soon": "موعد «{{task}}» غدًا",
+  "studio.notifications.due_soon.label": "اقتراب موعد مهمة لي",
+  "studio.notifications.task_changed": "غيّر {{actor}} «{{task}}»",
+  "studio.notifications.task_changed.label": "تغيير مهمة أتابعها",
 };
 
 function Page() {
@@ -133,6 +156,13 @@ export const studio = defineWebModule({
     icon,
   })),
   itemPanels: [{ key: "studio.panel", load: async () => ({ default: Steps }) }],
+  notifications: {
+    task_assigned: { to: () => "/studio/today" },
+    review_requested: { to: () => "/studio/review" },
+    comment_added: { to: () => "/studio/projects" },
+    due_soon: { to: () => "/studio/today" },
+    task_changed: { to: () => "/studio/projects" },
+  },
   messages: {
     en: async () => en,
     ar: async () => ar,
