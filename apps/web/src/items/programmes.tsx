@@ -274,7 +274,9 @@ function ProgrammeSettings(props: {
             aria-labelledby={numberingLabel}
             value={numbering}
             onValueChange={(value) => setNumbering(value as EpisodeNumbering)}
-            className="max-lg:grid max-lg:inline-full"
+            // The two labels do not fit side by side on a small screen, so
+            // there they are stacked.
+            className="max-sm:grid-flow-row max-sm:rounded-3xl"
           >
             {EPISODE_NUMBERINGS.map((option) => (
               <SegmentedControlItem key={option} value={option}>
