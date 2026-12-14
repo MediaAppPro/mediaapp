@@ -16,6 +16,7 @@ import {
   findRole,
   isSetupOpen,
   isSetupToken,
+  listMemberNames,
   listMembers,
   listOrganizations,
   previewInvitation,
@@ -366,6 +367,15 @@ export function registerAuth(
           joinedAt: joinedAt.toISOString(),
         })),
       };
+    },
+  });
+
+  // Names only, so that every member can tell who did what.
+  routes.route({
+    ...s.listMemberNames,
+    async handler(request) {
+      const { orgId } = await requireOrganization(request);
+      return { members: await listMemberNames(db, orgId) };
     },
   });
 

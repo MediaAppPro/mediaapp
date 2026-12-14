@@ -258,6 +258,30 @@ export function listMembers(db: Database, orgId: string): Promise<Member[]> {
   );
 }
 
+export interface MemberName {
+  userId: string;
+  name: string;
+}
+
+/**
+ * The names of an organization's members, for any member to read. Only the
+ * id and the name are selected, so nothing else of the identity leaves the
+ * database; the memberships are read in the organization's context.
+ */
+export function listMemberNames(
+  db: Database,
+  orgId: string,
+): Promise<MemberName[]> {
+  return withOrgContext(db, orgId, (tx) =>
+    tx
+      .select({ userId: membership.userId, name: user.name })
+      .from(membership)
+      .innerJoin(user, eq(user.id, membership.userId))
+      .where(eq(membership.orgId, orgId))
+      .orderBy(sql`lower(${user.name})`, membership.userId),
+  );
+}
+
 /**
  * Whether `actor` may give `target` the role `next`. No one grants or
  * touches a role above their own: an owner may give anyone any role; an

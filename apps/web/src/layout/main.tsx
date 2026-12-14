@@ -97,6 +97,9 @@ function fakeApi(mode: "answer" | "wait" | "fail"): Api {
     if (mode === "wait") return new Promise(() => {});
     if (mode === "fail") throw new ApiError(503, "error.service.unavailable");
     if (route === accountRoutes.listMembers) return { members };
+    if (route === accountRoutes.listMemberNames) {
+      return { members: members.map(({ userId, name }) => ({ userId, name })) };
+    }
     if (route === moduleAdminRoutes.listModules) {
       return { modules: page === "modules-empty" ? [] : moduleStates };
     }

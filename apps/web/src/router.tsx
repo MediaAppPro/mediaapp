@@ -236,7 +236,7 @@ function createRouteTree(moduleRoutes: (root: AnyRoute) => AnyRoute[]) {
     beforeLoad: readsItems,
     loader: ({ context, params }) => {
       if (!context.api) throw notFound();
-      return loadItemDetails(context.api, params.itemId, context.role);
+      return loadItemDetails(context.api, params.itemId);
     },
     component: ItemPage,
     pendingComponent: ItemLoading,
@@ -252,7 +252,7 @@ function createRouteTree(moduleRoutes: (root: AnyRoute) => AnyRoute[]) {
     }),
     loader: ({ context, deps }) => {
       if (!context.api) throw notFound();
-      return loadInbox(context.api, context.role, deps.filter);
+      return loadInbox(context.api, deps.filter);
     },
     component: InboxPage,
     pendingComponent: InboxLoading,
@@ -263,11 +263,7 @@ function createRouteTree(moduleRoutes: (root: AnyRoute) => AnyRoute[]) {
     path: "account/notifications",
     loader: ({ context }) => {
       if (!context.api) throw notFound();
-      return loadNotificationSettings(
-        context.api,
-        context.notificationKinds,
-        context.role,
-      );
+      return loadNotificationSettings(context.api, context.notificationKinds);
     },
     component: NotificationSettingsPage,
     pendingComponent: NotificationSettingsLoading,

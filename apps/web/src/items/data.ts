@@ -179,20 +179,19 @@ export interface ItemPageData extends ItemLists {
   lineage: ItemLineage;
   history: ItemHistoryEntry[];
   historyCursor: string | null;
-  /** Names of the people in the history, where the viewer may see them. */
+  /** Names of the organization's members, by user id. */
   people: Map<string, string>;
 }
 
 export async function loadItemDetails(
   api: Api,
   itemId: string,
-  role: Role,
 ): Promise<ItemPageData> {
   const [lineage, history, lists, people] = await Promise.all([
     api(itemRoutes.getItemLineage, { params: { itemId } }),
     api(itemRoutes.listItemHistory, { params: { itemId }, query: {} }),
     loadLists(api),
-    loadPeople(api, role),
+    loadPeople(api),
   ]);
   return {
     ...lists,
@@ -204,18 +203,19 @@ export async function loadItemDetails(
 }
 
 /**
- * The members' names, for owners and admins: only they may read the list.
- * Without it the history says "you" or "another member", and the inbox
- * "a member".
+ * The members' names, which every member may read. Someone who is no longer
+ * a member has none: the history calls them "a member", and so does the
+ * inbox. Without the names, as when the request fails, everyone is.
  */
-export async function loadPeople(
-  api: Api,
-  role: Role,
-): Promise<Map<string, string>> {
-  if (!isAdmin(role)) return new Map();
+export async function loadPeople(api: Api): Promise<Map<string, string>> {
   try {
-    const { members } = await api(accountRoutes.listMembers);
-    return new Map(members.map((member) => [member.userId, member.name]));
+    const { members } = await api(accountRoutes.listMemberNames);
+    // A blank name says nothing: that member is "a member" too.
+    return new Map(
+      members.flatMap(({ userId, name }) =>
+        name.trim() ? [[userId, name] as const] : [],
+      ),
+    );
   } catch {
     return new Map();
   }

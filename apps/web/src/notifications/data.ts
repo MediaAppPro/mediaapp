@@ -1,11 +1,7 @@
 // What the inbox panel, the inbox page and the settings page read, and how
 // they group it (#92). The server sends codes and values; the words come
 // from the sending module's messages.
-import {
-  type Notification,
-  type Role,
-  notificationRoutes,
-} from "@mediaapp/shared";
+import { type Notification, notificationRoutes } from "@mediaapp/shared";
 import { dateTimeFormat, formatDay } from "@mediaapp/ui";
 import type { TFunction } from "i18next";
 import type { Api } from "../api.ts";
@@ -31,8 +27,7 @@ export interface InboxData {
   notifications: Notification[];
   nextCursor: string | null;
   /**
-   * Members' names, for owners and admins only: only they may read the
-   * member list. Anyone else is "a member".
+   * Members' names, by user id. Someone who has left since is "a member".
    */
   people: ReadonlyMap<string, string>;
 }
@@ -58,13 +53,12 @@ export async function loadNotifications(
 
 export async function loadInbox(
   api: Api,
-  role: Role,
   filter: InboxFilter,
   limit = PAGE_LIMIT,
 ): Promise<InboxData> {
   const [page, people] = await Promise.all([
     api(notificationRoutes.listNotifications, { query: { filter, limit } }),
-    loadPeople(api, role),
+    loadPeople(api),
   ]);
   return {
     notifications: page.notifications,

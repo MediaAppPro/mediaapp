@@ -115,6 +115,20 @@ export const accountRoutes = defineRoutes({
     },
   },
 
+  // Who did what, for every member: only names, never email addresses or
+  // roles, so that any member may read it.
+  listMemberNames: {
+    method: "GET",
+    url: "/api/organizations/current/member-names",
+    schema: {
+      response: {
+        200: z.object({
+          members: z.array(z.object({ userId: id, name: z.string() })),
+        }),
+      },
+    },
+  },
+
   changeMemberRole: {
     method: "PATCH",
     url: "/api/organizations/current/members/:userId",
