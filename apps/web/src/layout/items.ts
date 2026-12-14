@@ -8,6 +8,7 @@ import type {
   ItemListEntry,
   ListedItem,
   Programme,
+  ProgrammeSeason,
 } from "@mediaapp/shared";
 
 const uuid = (group: string, n: number) =>
@@ -165,6 +166,39 @@ export const items: ListedItem[] = [
   loose,
   extra,
 ];
+
+/**
+ * A programme's seasons as the server counts them: the made-up items, and
+ * as many again as a long-running season would have, so the counts read as
+ * a large programme's.
+ */
+export function seasonsOf(programmeId: string): ProgrammeSeason[] {
+  const counts = new Map<number | null, number>();
+  for (const one of items) {
+    if (one.programmeId !== programmeId) continue;
+    counts.set(one.season, (counts.get(one.season) ?? 0) + 1);
+  }
+  return [...counts]
+    .sort(([a], [b]) => (a ?? Infinity) - (b ?? Infinity))
+    .map(([season, count]) => ({
+      season,
+      items: season === null ? count : count + 1_200,
+    }));
+}
+
+/** One season's made-up items (null: no season), in episode order. */
+export function seasonItems(
+  programmeId: string,
+  season: number | null,
+): ListedItem[] {
+  return items
+    .filter((one) => one.programmeId === programmeId && one.season === season)
+    .sort(
+      (a, b) =>
+        (a.episode ?? Infinity) - (b.episode ?? Infinity) ||
+        a.createdAt.localeCompare(b.createdAt),
+    );
+}
 
 export const lineage: ItemLineage = {
   item,

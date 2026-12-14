@@ -30,8 +30,10 @@ import { loads } from "./fixtures/loads.ts";
 import notes from "./fixtures/notes/index.ts";
 import { createI18n, loadModuleMessages } from "./i18n.ts";
 import {
-  groupBySeason,
-  nextFreeEpisode,
+  currentProposal,
+  latestSeason,
+  loadNextEpisode,
+  loadSeasonPage,
   parseItemSearch,
   proposedEpisode,
 } from "./items/data.ts";
@@ -155,6 +157,16 @@ const api = (async (route: unknown, options?: { params?: unknown }) => {
   if (route === itemTypeRoutes.list) return { entries: types };
   if (route === linkKindRoutes.list) return { entries: kinds };
   if (route === programmeRoutes.listProgrammes) return { programmes };
+  if (route === programmeRoutes.getProgramme) return programmes[0];
+  if (route === programmeRoutes.listProgrammeSeasons) {
+    return {
+      seasons: [
+        { season: 4, items: 1_200 },
+        { season: 5, items: 40 },
+        { season: null, items: 1 },
+      ],
+    };
+  }
   throw new ApiError(404, "error.request.invalid");
 }) as Api;
 
@@ -282,28 +294,56 @@ describe("the items pages", () => {
     }
   });
 
-  it("groups a programme's items by season, and proposes the next free episode", () => {
-    const items = [
-      itemOf(id(11), { season: 2, episode: 3 }),
-      itemOf(id(12), { season: null, episode: 1 }),
-      itemOf(id(13), { season: 1, episode: 7 }),
-      itemOf(id(14), { season: 2, episode: 1 }),
-      itemOf(id(15), { season: 2, episode: null }),
-    ];
+  it("opens the latest season, and asks the server for one season at a time", async () => {
     expect(
-      groupBySeason(items).map(({ season, items }) => [
-        season,
-        items.map((item) => item.episode),
+      latestSeason([
+        { season: 1, items: 500 },
+        { season: 12, items: 480 },
+        { season: null, items: 3 },
       ]),
-    ).toEqual([
-      [1, [7]],
-      [2, [1, 3, null]],
-      [null, [1]],
+    ).toBe(12);
+    expect(latestSeason([{ season: null, items: 3 }])).toBeNull();
+    expect(latestSeason([])).toBeUndefined();
+
+    const asked: unknown[] = [];
+    const recording = (async (route: unknown, input?: unknown) => {
+      asked.push(input);
+      return route === programmeRoutes.getNextEpisode
+        ? { episode: 8 }
+        : { items: [], nextCursor: null };
+    }) as Api;
+    expect(await loadNextEpisode(recording, PROGRAMME, 3)).toBe(8);
+    await loadNextEpisode(recording, PROGRAMME, null);
+    await loadSeasonPage(recording, PROGRAMME, 3, "c2");
+    await loadSeasonPage(recording, PROGRAMME, null);
+    // No season is asked for by leaving the season out.
+    expect(asked).toEqual([
+      { params: { programmeId: PROGRAMME }, query: { season: 3 } },
+      { params: { programmeId: PROGRAMME }, query: {} },
+      {
+        params: { programmeId: PROGRAMME },
+        query: { season: 3, cursor: "c2" },
+      },
+      { params: { programmeId: PROGRAMME }, query: {} },
     ]);
-    expect(nextFreeEpisode(items, "per_season", 2)).toBe(4);
-    expect(nextFreeEpisode(items, "per_season", 3)).toBe(1);
-    expect(nextFreeEpisode(items, "per_season", null)).toBe(2);
-    expect(nextFreeEpisode(items, "across_seasons", 3)).toBe(8);
+  });
+
+  it("shows a programme's seasons with their counts, in both languages", async () => {
+    const page = await renderAt(`/items/programmes/${PROGRAMME}`);
+    expect(page).toContain("Season 4");
+    expect(page).toContain("1200 items");
+    expect(page).toContain("No season");
+    expect(page).toContain("1 item");
+    expect(page).toMatch(
+      /aria-expanded="true"[^>]*>(?:(?!<\/button>).)*Season 5/,
+    );
+    expect(page).not.toMatch(
+      /aria-expanded="true"[^>]*>(?:(?!<\/button>).)*Season 4/,
+    );
+    const arabic = await renderAt(`/items/programmes/${PROGRAMME}`, {}, "ar");
+    expect(arabic).toContain("الموسم 4");
+    expect(arabic).toContain("عنصر واحد");
+    expect(arabic).toContain("بلا موسم");
   });
 
   it("drops a next page that arrives after the filters changed", () => {
@@ -339,31 +379,28 @@ describe("the items pages", () => {
     );
   });
 
-  it("proposes the episode from the numbering the programme has now, and keeps one typed", () => {
-    const items = [
-      itemOf(id(21), { season: 1, episode: 1 }),
-      itemOf(id(22), { season: 1, episode: 2 }),
-      itemOf(id(23), { season: 2, episode: 1 }),
-    ];
-    const form = { items, more: false, season: 2, typed: null };
-    expect(proposedEpisode({ ...form, numbering: "per_season" })).toBe("2");
-    // Numbered across seasons now: 2 is season 1's, so 3 is proposed.
-    expect(proposedEpisode({ ...form, numbering: "across_seasons" })).toBe("3");
-    // A number typed over the proposal stays, whatever the numbering.
+  it("shows only the server's proposal for the question the form asks now, and keeps a number typed", () => {
+    const data = { programme: "as read" };
+    const proposal = { of: data, season: 2, episode: 3, failed: false };
+    const form = { of: data, season: 2, proposal, typed: null };
+    expect(proposedEpisode(form)).toBe("3");
+    // Asked for another season, or before the page was read again (with
+    // another numbering): the answer is not shown.
+    expect(proposedEpisode({ ...form, season: 3 })).toBe("");
+    expect(proposedEpisode({ ...form, season: null })).toBe("");
+    expect(proposedEpisode({ ...form, of: { programme: "read again" } })).toBe(
+      "",
+    );
+    expect(currentProposal({ ...form, season: 3 })).toBeNull();
+    // A number typed over the proposal stays, whatever the season.
+    expect(proposedEpisode({ ...form, typed: "9" })).toBe("9");
+    expect(proposedEpisode({ ...form, season: 3, typed: "9" })).toBe("9");
+    expect(proposedEpisode({ ...form, typed: "" })).toBe("");
+    // No number left, or a season that is not a number: nothing proposed.
     expect(
-      proposedEpisode({ ...form, numbering: "across_seasons", typed: "9" }),
-    ).toBe("9");
-    expect(
-      proposedEpisode({ ...form, numbering: "across_seasons", typed: "" }),
+      proposedEpisode({ ...form, proposal: { ...proposal, episode: null } }),
     ).toBe("");
-    // More items than the page read, or a season that is not a number:
-    // nothing is proposed.
-    expect(
-      proposedEpisode({ ...form, numbering: "per_season", more: true }),
-    ).toBe("");
-    expect(
-      proposedEpisode({ ...form, numbering: "per_season", season: undefined }),
-    ).toBe("");
+    expect(proposedEpisode({ ...form, season: undefined })).toBe("");
   });
 
   it("renders in Arabic, with the default types translated", async () => {

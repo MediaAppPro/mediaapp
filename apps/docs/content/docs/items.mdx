@@ -47,9 +47,13 @@ that holds it.
 ### Programmes
 
 A programme groups items one level deep, such as "The Morning Magazine". Its
-page lists its items by season, in episode order, with items that have no
-season last. **Add an item to this programme** proposes the next free episode
-number. Owners and admins create programmes, rename them and choose their
+page lists its seasons, each with how many items it has, and the items with
+no season last. The latest season is open; open any other to read its items,
+in episode order, and **Load more** brings the next page of a season, so a
+programme of any size can be read in full. **Add an item to this programme**
+proposes the next free episode number of the season typed, as the server
+counts it (see [the next free number](#the-next-free-number)); a number typed
+over the proposal stays. Owners and admins create programmes, rename them and choose their
 episode numbering: **Restart each season** or **Continue across seasons**. A
 change that would give two items the same number is refused, with the items
 listed.
@@ -118,6 +122,27 @@ oldest first:
   "params": { "clashes": [{ "episode": 45, "itemIds": ["…", "…"] }] }
 }
 ```
+
+### The next free number
+
+The number proposed for a new item is **one more than the highest number held
+in its scope**: in the season under `per_season` (or among the items with no
+season), in the whole programme under `across_seasons`. A free number below
+the highest, such as 3 when 1, 2 and 5 are taken, is not proposed; it can
+still be typed. This is how comparable products number the next episode.
+
+- A programme, or a season, with no numbered items starts at **1**.
+- Items in the trash hold no number, so they do not count.
+- When the highest number is 99999, the largest an episode may have, nothing
+  is proposed (`episode` is `null`); type a free number.
+
+```json
+GET /api/items/programmes/…/next-episode?season=5
+{ "episode": 46 }
+```
+
+The proposal is not a reservation: when someone takes the number first,
+creating the item is refused with `error.item.episode_taken`.
 
 Programme names are unique within the organization. Case, spacing and the
 Arabic letter forms listed under [Search](#search) do not make two names
@@ -223,38 +248,56 @@ and the rules for modules.
 
 ## API routes
 
-| Route                                      | Purpose                                                         |
-| ------------------------------------------ | --------------------------------------------------------------- |
-| `GET /api/items`                           | List items, filtered, a page at a time                          |
-| `POST /api/items`                          | Create an item                                                  |
-| `POST /api/items/batch`                    | Create up to 500 items: all of them, or none                    |
-| `POST /api/items/get`                      | Up to 500 items by id, with the ids not found                   |
-| `GET /api/items/:itemId`                   | One item                                                        |
-| `PATCH /api/items/:itemId`                 | Change an item; a field left out stays, `null` clears it        |
-| `GET /api/items/:itemId/lineage`           | What the item was made from, and everything made from it        |
-| `GET /api/items/:itemId/history`           | The item's changes, newest first                                |
-| `POST /api/items/:itemId/trash`            | Move an item to the trash                                       |
-| `POST /api/items/:itemId/restore`          | Restore an item from the trash                                  |
-| `DELETE /api/items/:itemId`                | Remove an item in the trash for good                            |
-| `GET /api/items/trash`                     | Items in the trash, most recently trashed first                 |
-| `GET /api/items/programmes`                | Every programme, archived ones too, by name                     |
-| `POST /api/items/programmes`               | Create a programme                                              |
-| `GET /api/items/programmes/:programmeId`   | One programme                                                   |
-| `PATCH /api/items/programmes/:programmeId` | Rename, archive or restore a programme, or change its numbering |
-| `GET /api/items/types`                     | The types, archived ones too, in order                          |
-| `POST /api/items/types`                    | Add a type                                                      |
-| `PATCH /api/items/types/:typeId`           | Rename, archive or restore a type                               |
-| `PUT /api/items/types/order`               | Put every type in a new order                                   |
-| `GET /api/items/kinds`                     | The kinds, archived ones too, in order                          |
-| `POST /api/items/kinds`                    | Add a kind                                                      |
-| `PATCH /api/items/kinds/:kindId`           | Rename, archive or restore a kind                               |
-| `PUT /api/items/kinds/order`               | Put every kind in a new order                                   |
+| Route                                                 | Purpose                                                         |
+| ----------------------------------------------------- | --------------------------------------------------------------- |
+| `GET /api/items`                                      | List items, filtered, a page at a time                          |
+| `POST /api/items`                                     | Create an item                                                  |
+| `POST /api/items/batch`                               | Create up to 500 items: all of them, or none                    |
+| `POST /api/items/get`                                 | Up to 500 items by id, with the ids not found                   |
+| `GET /api/items/:itemId`                              | One item                                                        |
+| `PATCH /api/items/:itemId`                            | Change an item; a field left out stays, `null` clears it        |
+| `GET /api/items/:itemId/lineage`                      | What the item was made from, and everything made from it        |
+| `GET /api/items/:itemId/history`                      | The item's changes, newest first                                |
+| `POST /api/items/:itemId/trash`                       | Move an item to the trash                                       |
+| `POST /api/items/:itemId/restore`                     | Restore an item from the trash                                  |
+| `DELETE /api/items/:itemId`                           | Remove an item in the trash for good                            |
+| `GET /api/items/trash`                                | Items in the trash, most recently trashed first                 |
+| `GET /api/items/programmes`                           | Every programme, archived ones too, by name                     |
+| `POST /api/items/programmes`                          | Create a programme                                              |
+| `GET /api/items/programmes/:programmeId`              | One programme                                                   |
+| `PATCH /api/items/programmes/:programmeId`            | Rename, archive or restore a programme, or change its numbering |
+| `GET /api/items/programmes/:programmeId/seasons`      | The programme's seasons, each with its number of items          |
+| `GET /api/items/programmes/:programmeId/items`        | One season's items, a page at a time, in episode order          |
+| `GET /api/items/programmes/:programmeId/next-episode` | The next free episode number of a season                        |
+| `GET /api/items/types`                                | The types, archived ones too, in order                          |
+| `POST /api/items/types`                               | Add a type                                                      |
+| `PATCH /api/items/types/:typeId`                      | Rename, archive or restore a type                               |
+| `PUT /api/items/types/order`                          | Put every type in a new order                                   |
+| `GET /api/items/kinds`                                | The kinds, archived ones too, in order                          |
+| `POST /api/items/kinds`                               | Add a kind                                                      |
+| `PATCH /api/items/kinds/:kindId`                      | Rename, archive or restore a kind                               |
+| `PUT /api/items/kinds/order`                          | Put every kind in a new order                                   |
 
 `GET /api/items` takes `text`, `typeId`, `programmeId`, `season`,
 `madeFromKindId`, `hasNoSource`, `madeFromId` (everything made from that
 item, at every depth), `limit` (up to 100, 50 by default) and `cursor`.
 Without `text`, items come by last change, newest first. Pass a page's
 `nextCursor` back as `cursor` for the next page.
+
+The three routes of a programme's seasons count only items outside the
+trash, and answer `error.programme.not_found` for a programme that does not
+exist in the organization:
+
+- `…/seasons` answers `{ "seasons": [{ "season": 5, "items": 480 }, …] }`, in
+  season order, with `"season": null` for the items with no season last.
+- `…/items` takes `season`, `limit` (up to 100, 50 by default) and `cursor`,
+  and answers a page like `GET /api/items`. Items come by episode number,
+  those without one after them, oldest first.
+- `…/next-episode` takes `season` and answers `{ "episode": 46 }`, or
+  `{ "episode": null }` when no number is left above the highest.
+
+`…/items` and `…/next-episode` take the season as `season`; leave it out for
+the items with no season.
 
 For example, a new programme and its first episode:
 
