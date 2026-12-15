@@ -13,6 +13,8 @@ else is configured in the admin panel and stored in the database.
 | `ENCRYPTION_KEY`  | Always                     | 32 random bytes, base64-encoded: `openssl rand -base64 32`                       |
 | `PUBLIC_URL`      | When `NODE_ENV=production` | The address users reach the API at, such as `https://media.example.com`          |
 | `TRUSTED_PROXIES` | Behind a reverse proxy     | Addresses or CIDR ranges of the proxies in front of the API, separated by commas |
+| `SMTP_URL`        | To send email              | The mail server, such as `smtps://user:password@mail.example.com:465`            |
+| `EMAIL_FROM`      | To send email              | The sender, such as `MediaApp <noreply@example.com>`                             |
 
 ## Encryption key
 
@@ -94,6 +96,37 @@ set its own `X-Forwarded-For`.
   address could then choose the client address it reports.
 - The API refuses to start if an entry is not an IP address or CIDR range,
   such as `10.0.0.5`, `172.16.0.0/12` or `fd00::/8`.
+
+## Email
+
+Outgoing email is set once for the whole install, in `SMTP_URL` and
+`EMAIL_FROM`. Set both to turn email on. With neither set, the API works
+without email.
+
+```sh
+SMTP_URL=smtps://user:password@mail.example.com:465
+EMAIL_FROM=MediaApp <noreply@example.com>
+```
+
+- `smtps://` uses TLS from the start, on port 465 unless the URL names
+  another.
+- `smtp://` connects on port 587 unless the URL names another, then requires
+  STARTTLS. If the server does not offer it, sending fails.
+- `user:password@` is optional, for servers that need no sign-in. URL-encode
+  both parts: `@` becomes `%40` and `:` becomes `%3A`.
+- The server's certificate is checked. For an internal server with a
+  self-signed certificate, add `?tls=unverified`. To send with no TLS at all,
+  add `?tls=off`; it works only with `smtp://`.
+- `EMAIL_FROM` is an address, optionally with a name:
+  `noreply@example.com` or `MediaApp <noreply@example.com>`.
+
+A value that is not valid does not stop the API. Email stays off, and the
+API logs one line at startup naming the variable and what is wrong with it,
+never the value.
+
+For a mail server on the same machine, write `127.0.0.1`, not `localhost`:
+`smtp://127.0.0.1:1025?tls=off`. The mail client looks the name up itself,
+and `localhost` can fail to resolve and time out where `127.0.0.1` works.
 
 ## Requirements
 

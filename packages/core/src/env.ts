@@ -1,4 +1,5 @@
 import { isIP } from "node:net";
+import { readEmailConfig, type EmailConfig } from "./email/config.ts";
 
 /** The only values MediaApp reads from the environment. */
 export interface Env {
@@ -17,6 +18,8 @@ export interface Env {
    * ranges. Empty trusts none.
    */
   trustedProxies: string[];
+  /** Outgoing email. Never stops boot: unset or invalid turns email off. */
+  email: EmailConfig;
 }
 
 type Source = Readonly<Record<string, string | undefined>>;
@@ -80,7 +83,10 @@ function decodeProxies(value: string | undefined): string[] {
   return entries;
 }
 
-/** Reads and validates the boot configuration. Fails fast on anything missing. */
+/**
+ * Reads and validates the boot configuration. Fails fast on anything missing,
+ * except email, which reports its own status.
+ */
 export function loadEnv(source: Source = process.env): Env {
   const production = source["NODE_ENV"]?.trim() === "production";
   const publicUrl = production
@@ -93,5 +99,6 @@ export function loadEnv(source: Source = process.env): Env {
     multiTenant: source["MEDIAAPP_MULTI_TENANT"]?.trim() === "true",
     ...(publicUrl ? { publicUrl: decodePublicUrl(publicUrl) } : {}),
     trustedProxies: decodeProxies(source["TRUSTED_PROXIES"]),
+    email: readEmailConfig(source),
   };
 }

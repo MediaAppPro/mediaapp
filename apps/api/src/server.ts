@@ -92,6 +92,12 @@ const dailyJobs = createDailyJobs({
 });
 app.addHook("onClose", () => dailyJobs.close());
 
+// Email never stops boot. An invalid value turns it off, with one line that
+// names the variable and the reason, never the value.
+if (env.email.status === "invalid") {
+  app.log.warn(`Email is off: ${env.email.variable} ${env.email.reason}`);
+}
+
 reportConnectionError = (error) =>
   app.log.warn({ err: error }, "database connection closed");
 reportCacheError = (operation, error) =>

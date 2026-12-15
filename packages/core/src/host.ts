@@ -37,6 +37,30 @@ export { ROLES } from "./db/schema.ts";
 export type { Role } from "./db/schema.ts";
 export { loadEnv } from "./env.ts";
 export type { Env } from "./env.ts";
+export type {
+  EmailConfig,
+  EmailSender,
+  EmailVariable,
+  SmtpSettings,
+} from "./email/config.ts";
+export {
+  SMTP_TIMEOUTS,
+  createSmtpTransport,
+  toEmailError,
+} from "./email/smtp.ts";
+export type {
+  SmtpClient,
+  SmtpClientFactory,
+  SmtpClientOptions,
+  SmtpTimeouts,
+  SmtpTransportOptions,
+} from "./email/smtp.ts";
+export { EMAIL_STEPS, EmailError } from "./email/transport.ts";
+export type {
+  EmailMessage,
+  EmailStep,
+  EmailTransport,
+} from "./email/transport.ts";
 export {
   CORE_CAPABILITIES,
   ModuleDefinitionError,
