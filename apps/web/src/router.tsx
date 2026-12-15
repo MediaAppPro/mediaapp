@@ -63,6 +63,8 @@ import {
   NotificationSettingsPage,
   loadNotificationSettings,
 } from "./notifications/settings-page.tsx";
+import { getEmailStatus, isOwner } from "./email-admin.ts";
+import { EmailFailed, EmailLoading, EmailPage } from "./pages/email.tsx";
 import { Home, NotFound } from "./pages/home.tsx";
 import {
   MembersFailed,
@@ -197,6 +199,23 @@ function createRouteTree(moduleRoutes: (root: AnyRoute) => AnyRoute[]) {
     pendingComponent: ModulesLoading,
     errorComponent: ModulesFailed,
   });
+  // The install's email (#104), for owners only. For anyone else the
+  // address is not found.
+  const email = createRoute({
+    getParentRoute: () => root,
+    path: "settings/email",
+    beforeLoad: ({ context }) => {
+      if (!isOwner(context.role)) throw notFound();
+    },
+    loader: ({ context }) => {
+      const { api } = context;
+      if (!api) throw notFound();
+      return getEmailStatus(api);
+    },
+    component: EmailPage,
+    pendingComponent: EmailLoading,
+    errorComponent: EmailFailed,
+  });
   // Core's items (#91). Every member reads them; a role without the
   // permission finds the addresses missing.
   const readsItems = ({ context }: { context: AppContext }) => {
@@ -314,6 +333,7 @@ function createRouteTree(moduleRoutes: (root: AnyRoute) => AnyRoute[]) {
     settings,
     members,
     modules,
+    email,
     items,
     programmes,
     programme,

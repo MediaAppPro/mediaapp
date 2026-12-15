@@ -1,7 +1,8 @@
 import { SlidingIndicator, useSmallScreen } from "@mediaapp/ui";
-import { Link } from "@tanstack/react-router";
+import { Link, useRouteContext } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { isOwner } from "../email-admin.ts";
 
 const item =
   "inline-flex min-block-11 items-center rounded-full px-4 text-sm font-medium text-muted-foreground transition-colors duration-base ease-out hover:text-foreground aria-[current=page]:bg-block aria-[current=page]:text-foreground";
@@ -14,6 +15,7 @@ const segment =
 export function SettingsNav() {
   const { t } = useTranslation();
   const small = useSmallScreen();
+  const { role } = useRouteContext({ from: "__root__" });
   const links = (className: string) => (
     <>
       <Link to="/settings/members" className={className}>
@@ -22,6 +24,11 @@ export function SettingsNav() {
       <Link to="/settings/modules" className={className}>
         <span className="truncate">{t("app.modules.title")}</span>
       </Link>
+      {isOwner(role) ? (
+        <Link to="/settings/email" className={className}>
+          <span className="truncate">{t("app.email.title")}</span>
+        </Link>
+      ) : null}
     </>
   );
   if (small) {

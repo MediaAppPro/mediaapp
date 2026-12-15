@@ -22,6 +22,7 @@ import { APIError } from "better-auth/api";
 import { translateAuthError } from "./auth-errors.ts";
 import { type AuthServices, createAccess, registerAuth } from "./auth.ts";
 import { registerBootstrap } from "./bootstrap.ts";
+import { registerEmail } from "./email.ts";
 import { registerItems } from "./items.ts";
 import { registerModuleAdmin } from "./module-admin.ts";
 import { mountModuleRoutes } from "./module-routes.ts";
@@ -144,6 +145,7 @@ export function buildApp(
     registerAuth(app, services);
     const access = createAccess(services);
     registerProfile(app, services, access);
+    registerEmail(app, services, access);
     registerBootstrap(app, registry, services, access);
     registerModuleAdmin(app, registry, services, access);
     registerItems(app, registry, services, access);

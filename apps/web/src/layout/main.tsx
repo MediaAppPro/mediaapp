@@ -10,6 +10,7 @@ import {
   LOCALES,
   type SessionUser,
   accountRoutes,
+  emailRoutes,
   itemRoutes,
   itemTypeRoutes,
   linkKindRoutes,
@@ -108,6 +109,10 @@ function fakeApi(mode: "answer" | "wait" | "fail"): Api {
     if (route === accountRoutes.listMemberNames) {
       return { members: members.map(({ userId, name }) => ({ userId, name })) };
     }
+    if (route === emailRoutes.getEmailStatus) {
+      return { status: page === "email-invalid" ? "invalid" : "configured" };
+    }
+    if (route === emailRoutes.sendTestEmail) return { sent: true };
     if (route === moduleAdminRoutes.listModules) {
       return { modules: page === "modules-empty" ? [] : moduleStates };
     }
@@ -222,6 +227,12 @@ const inside: Partial<Record<LayoutPage, Inside>> = {
   modules: { path: "/settings/modules", bootstrap: owner(ALL), api: "answer" },
   "modules-empty": {
     path: "/settings/modules",
+    bootstrap: owner(ALL),
+    api: "answer",
+  },
+  email: { path: "/settings/email", bootstrap: owner(ALL), api: "answer" },
+  "email-invalid": {
+    path: "/settings/email",
     bootstrap: owner(ALL),
     api: "answer",
   },

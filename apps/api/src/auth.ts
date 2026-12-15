@@ -3,7 +3,9 @@ import {
   CLIENT_IP_HEADER,
   type Cache,
   CoreError,
+  type Cooldown,
   type Database,
+  type EmailService,
   type InvitationSender,
   type Role,
   acceptInvitation,
@@ -38,6 +40,10 @@ export interface AuthServices {
   multiTenant: boolean;
   /** Absent while no email sender is configured: links are copied instead. */
   sendInvitation?: InvitationSender;
+  /** The install's outgoing email. Absent means not configured. */
+  email?: EmailService;
+  /** Spaces out each owner's test emails. Defaults to one kept in Valkey. */
+  testEmailCooldown?: Cooldown;
   onCacheError?: (operation: string, error: unknown) => void;
   /**
    * Warn when a module's transaction is still open after this many
