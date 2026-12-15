@@ -47,8 +47,21 @@ export const organization = coreSchema
       createdAt: timestamp("created_at", { withTimezone: true })
         .notNull()
         .defaultNow(),
+      /**
+       * The number the next workspace gets (#105, "Workspace numbers").
+       * Workspace 0 is created with the organization; each later one takes
+       * this value and raises it in the same transaction, so a number is
+       * never given twice, even after its workspace is archived.
+       */
+      nextWorkspaceNumber: integer("next_workspace_number")
+        .notNull()
+        .default(1),
     },
     (table) => [
+      check(
+        "organization_next_workspace_number",
+        sql`${table.nextWorkspaceNumber} >= 1`,
+      ),
       pgPolicy("organization_current", {
         for: "all",
         using: sql`${table.orgId} = ${currentOrg}`,
@@ -788,6 +801,137 @@ export const itemHistory = coreSchema
       }).onDelete("cascade"),
       index("item_history_item_idx").on(table.orgId, table.itemId, table.at),
       orgPolicy("item_history_current", table.orgId),
+    ],
+  )
+  .enableRLS();
+
+/**
+ * The organization's workspaces (module contract, section 20). Same list
+ * shape as the item types: workspace 0 starts with `key = 'default'`, which
+ * the web app translates, until it is renamed. Archived, never deleted.
+ * Workspace 0 can never be archived (the check below) or deleted (a trigger
+ * in the custom migration), so every organization keeps one open workspace.
+ */
+export const workspaces = coreSchema
+  .table(
+    "workspaces",
+    {
+      ...itemListColumns(),
+      /**
+       * Shown in URLs and wherever a person sees a workspace's id; the uuid
+       * stays internal. Taken from `organization.next_workspace_number`,
+       * never computed from the existing rows.
+       */
+      number: integer("number").notNull(),
+    },
+    (table) => [
+      ...itemListConstraints("workspaces", table),
+      uniqueIndex("workspaces_number_unique").on(table.orgId, table.number),
+      check("workspaces_number", sql`${table.number} >= 0`),
+      check(
+        "workspaces_main_open",
+        sql`${table.number} <> 0 or ${table.archivedAt} is null`,
+      ),
+    ],
+  )
+  .enableRLS();
+
+/**
+ * The organization's workspace roles, one list for all its workspaces
+ * (module contract, section 20). The starting roles have a `key`; a role
+ * an owner or admin adds or renames has a `name`.
+ */
+export const workspaceRoles = coreSchema
+  .table("workspace_roles", itemListColumns(), (table) =>
+    itemListConstraints("workspace_roles", table),
+  )
+  .enableRLS();
+
+/**
+ * Direct membership of a workspace, with one role. Leaving the
+ * organization ends every workspace membership (the membership key
+ * cascades).
+ */
+export const workspaceMembers = coreSchema
+  .table(
+    "workspace_members",
+    {
+      orgId: uuid("org_id")
+        .notNull()
+        .references(() => organization.orgId, { onDelete: "cascade" }),
+      workspaceId: uuid("workspace_id").notNull(),
+      userId: uuid("user_id").notNull(),
+      roleId: uuid("role_id").notNull(),
+      createdAt: timestamp("created_at", { withTimezone: true })
+        .notNull()
+        .defaultNow(),
+    },
+    (table) => [
+      primaryKey({ columns: [table.orgId, table.workspaceId, table.userId] }),
+      foreignKey({
+        name: "workspace_members_workspace_fk",
+        columns: [table.orgId, table.workspaceId],
+        foreignColumns: [workspaces.orgId, workspaces.id],
+      }),
+      foreignKey({
+        name: "workspace_members_membership_fk",
+        columns: [table.orgId, table.userId],
+        foreignColumns: [membership.orgId, membership.userId],
+      }).onDelete("cascade"),
+      foreignKey({
+        name: "workspace_members_role_fk",
+        columns: [table.orgId, table.roleId],
+        foreignColumns: [workspaceRoles.orgId, workspaceRoles.id],
+      }),
+      index("workspace_members_user_idx").on(table.orgId, table.userId),
+      orgPolicy("workspace_members_current", table.orgId),
+    ],
+  )
+  .enableRLS();
+
+/** What an access change was made to. */
+export const ACCESS_SUBJECTS = ["workspace", "workspace_role", "team"] as const;
+export type AccessSubject = (typeof ACCESS_SUBJECTS)[number];
+
+/**
+ * Every access change, one row each, written in the same transaction as the
+ * change (#105, section 2). `subject_id` has no foreign key: subjects are
+ * archived, never deleted.
+ */
+export const accessHistory = coreSchema
+  .table(
+    "access_history",
+    {
+      id: uuid("id").notNull().defaultRandom(),
+      orgId: uuid("org_id")
+        .notNull()
+        .references(() => organization.orgId, { onDelete: "cascade" }),
+      at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+      /** The person who made the change; null when no person caused it. */
+      actorId: uuid("actor_id").references(() => user.id, {
+        onDelete: "set null",
+      }),
+      subjectType: text("subject_type").$type<AccessSubject>().notNull(),
+      subjectId: uuid("subject_id").notNull(),
+      /** `action` plus the ids and the old and new values involved. */
+      change: jsonb("change")
+        .$type<{ action: string } & Record<string, unknown>>()
+        .notNull(),
+    },
+    (table) => [
+      primaryKey({ columns: [table.orgId, table.id] }),
+      index("access_history_subject_idx").on(
+        table.orgId,
+        table.subjectType,
+        table.subjectId,
+        table.at,
+      ),
+      index("access_history_at_idx").on(table.orgId, table.at),
+      check(
+        "access_history_subject_type",
+        sql`${table.subjectType} in ('workspace', 'workspace_role', 'team')`,
+      ),
+      orgPolicy("access_history_current", table.orgId),
     ],
   )
   .enableRLS();
