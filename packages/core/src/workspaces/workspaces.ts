@@ -30,11 +30,12 @@ export type StartingWorkspaceRole = (typeof STARTING_WORKSPACE_ROLES)[number];
 
 /**
  * Runs `work` in `tx` acting for the whole organization (`app.whole_org`),
- * so `core.workspace_visible()` lets core's own writes see and write every
- * workspace's rows, then puts the setting back as it was. Local to the
+ * so `core.visible_workspaces()` lets core's own writes see and write every
+ * workspace's rows, then puts the setting back as it was, also when `work`
+ * fails and the caller goes on with the transaction. Local to the
  * transaction, like `app.org_id`.
  */
-async function asWholeOrganization<T>(
+export async function asWholeOrganization<T>(
   tx: Transaction,
   work: () => Promise<T>,
 ): Promise<T> {
@@ -42,11 +43,22 @@ async function asWholeOrganization<T>(
     sql`select current_setting('app.whole_org', true) as previous`,
   );
   await tx.execute(sql`select set_config('app.whole_org', 'on', true)`);
-  const result = await work();
-  await tx.execute(
-    sql`select set_config('app.whole_org', ${rows[0]?.previous ?? ""}, true)`,
-  );
-  return result;
+  let failed = false;
+  try {
+    return await work();
+  } catch (error) {
+    failed = true;
+    throw error;
+  } finally {
+    const restore = tx.execute(
+      sql`select set_config('app.whole_org', ${rows[0]?.previous ?? ""}, true)`,
+    );
+    // After a failed statement the transaction refuses every query until it
+    // rolls back, and the rollback undoes the setting anyway; the original
+    // error is the one to report.
+    if (failed) await restore.catch(() => undefined);
+    else await restore;
+  }
 }
 
 async function startingRoleId(
@@ -91,7 +103,9 @@ async function addWorkspaceMember(
 
 /**
  * Gives a new organization workspace 0 and the starting roles, and adds its
- * creator to workspace 0 as manager, in `tx`.
+ * creator to workspace 0 as contributor, in `tx`. Workspace roles are
+ * independent of organization roles: owners and admins hold every workspace
+ * permission through their organization role.
  */
 export async function insertWorkspaceDefaults(
   tx: Transaction,
@@ -109,18 +123,20 @@ export async function insertWorkspaceDefaults(
         })),
       )
       .returning({ id: workspaceRoles.id, key: workspaceRoles.key });
-    const manager = roles.find((role) => role.key === "manager");
+    const contributor = roles.find((role) => role.key === "contributor");
     const [main] = await tx
       .insert(workspaces)
       .values({ orgId, key: MAIN_WORKSPACE_KEY, number: 0, position: 0 })
       .returning({ id: workspaces.id });
-    if (!manager || !main) throw new Error("Workspace defaults not written.");
+    if (!contributor || !main) {
+      throw new Error("Workspace defaults not written.");
+    }
     await addWorkspaceMember(
       tx,
       orgId,
       main.id,
       creatorId,
-      manager.id,
+      contributor.id,
       creatorId,
     );
   });

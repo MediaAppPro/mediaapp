@@ -1,12 +1,14 @@
 // Workspaces in core (#105, PR 2): workspace 0 and its protection, numbers
-// that are never given twice, direct membership, the access history and
-// Row-Level Security by organization.
+// that are never given twice, direct membership, the access history, and
+// Row-Level Security by organization and by workspace.
 import { randomUUID } from "node:crypto";
 import {
   type Cache,
   MAIN_WORKSPACE_KEY,
   STARTING_WORKSPACE_ROLES,
   acceptInvitation,
+  asWholeOrganization,
+  changeMemberRole,
   createInvitation,
   createOrganization,
   createWorkspace,
@@ -26,6 +28,20 @@ interface WorkspaceRow extends Record<string, unknown> {
   number: number;
   key: string | null;
   archived_at: Date | null;
+}
+
+/** A node of `EXPLAIN (FORMAT JSON)`. */
+interface PlanNode {
+  "Node Type": string;
+  "Subplan Name"?: string;
+  "Actual Loops"?: number;
+  Output?: string[];
+  Filter?: string;
+  Plans?: PlanNode[];
+}
+
+function planNodes(node: PlanNode): PlanNode[] {
+  return [node, ...(node.Plans ?? []).flatMap(planNodes)];
 }
 
 interface HistoryRow extends Record<string, unknown> {
@@ -136,7 +152,7 @@ describe("workspaces", () => {
   });
 
   describe("creating an organization", () => {
-    it("creates workspace 0 and the starting roles, and adds the creator as manager", async () => {
+    it("creates workspace 0 and the starting roles, and adds the creator as contributor", async () => {
       const owner = await addUser("Owner");
       const orgId = await newOrganization(owner);
 
@@ -157,7 +173,7 @@ describe("workspaces", () => {
       ]);
 
       expect(await membersOf(orgId)).toEqual([
-        { workspace_id: main?.id, user_id: owner, role: "manager" },
+        { workspace_id: main?.id, user_id: owner, role: "contributor" },
       ]);
 
       const [counter] = await inOrg<{ next: number }>(
@@ -390,6 +406,185 @@ describe("workspaces", () => {
         }),
       );
     });
+  });
+
+  describe("organization roles", () => {
+    it("never changes a workspace role when an organization role changes", async () => {
+      const owner = await addUser("Owner");
+      const orgId = await newOrganization(owner);
+      const admin = await addUser("Admin");
+      const [main] = await workspacesOf(orgId);
+      await inOrg(
+        orgId,
+        sql`insert into core.membership (org_id, user_id, role) values (${orgId}, ${admin}, 'admin')`,
+      );
+      await inOrg(
+        orgId,
+        sql`insert into core.workspace_members (org_id, workspace_id, user_id, role_id)
+            select ${orgId}, ${main?.id}, ${admin}, id from core.workspace_roles
+             where org_id = ${orgId} and key = 'reviewer'`,
+      );
+      const roleOf = async () =>
+        (await membersOf(orgId)).find((row) => row.user_id === admin)?.role;
+
+      await changeMemberRole(
+        { db: db(), cache },
+        orgId,
+        owner,
+        admin,
+        "member",
+      );
+      expect(await roleOf()).toBe("reviewer");
+      await changeMemberRole({ db: db(), cache }, orgId, owner, admin, "owner");
+      expect(await roleOf()).toBe("reviewer");
+    });
+  });
+
+  describe("acting for the whole organization", () => {
+    it("ends when the work fails, even if the caller goes on with the transaction", async () => {
+      const orgId = await newOrganization(await addUser("Owner"));
+      const after = await withOrgContext(db(), orgId, async (tx) => {
+        await expect(
+          asWholeOrganization(tx, async () => {
+            await tx.execute(sql`select 1`);
+            throw new Error("work failed");
+          }),
+        ).rejects.toThrow("work failed");
+        const { rows: flag } = await tx.execute<{ value: string | null }>(
+          sql`select current_setting('app.whole_org', true) as value`,
+        );
+        const { rows: seen } = await tx.execute(
+          sql`select 1 from core.workspaces`,
+        );
+        return { flag: flag[0]?.value ?? "", seen: seen.length };
+      });
+      expect(after).toEqual({ flag: "", seen: 0 });
+    });
+
+    it("puts back a setting that was already on", async () => {
+      const orgId = await newOrganization(await addUser("Owner"));
+      const flag = await withOrgContext(db(), orgId, async (tx) => {
+        await tx.execute(sql`select set_config('app.whole_org', 'on', true)`);
+        await asWholeOrganization(tx, async () => undefined);
+        const { rows } = await tx.execute<{ value: string }>(
+          sql`select current_setting('app.whole_org', true) as value`,
+        );
+        return rows[0]?.value;
+      });
+      expect(flag).toBe("on");
+    });
+  });
+
+  // The policies list the visible workspaces once per statement, not once
+  // per row (#105, section 3): the scalar subquery is an InitPlan that runs
+  // once, and no row filter calls a function.
+  describe("visibility at scale", () => {
+    const WORKSPACES = 100;
+    const PEOPLE = 1_000;
+    let orgId: string;
+    let owner: string;
+    let member: string;
+
+    beforeAll(async () => {
+      owner = await addUser("Owner");
+      orgId = await newOrganization(owner);
+      const prefix = randomUUID();
+      await db().execute(
+        sql`insert into auth.user (id, name, email, email_verified)
+            select gen_random_uuid(), 'Person ' || n, ${prefix} || '-' || n || '@example.com', true
+              from generate_series(1, ${PEOPLE}) n`,
+      );
+      await inOrg(
+        orgId,
+        sql`insert into core.membership (org_id, user_id, role)
+            select ${orgId}, id, 'member' from auth.user where email like ${`${prefix}-%`}`,
+      );
+      await inOrg(
+        orgId,
+        sql`with numbers as (
+              update core.organization set next_workspace_number = ${WORKSPACES + 1}
+               where org_id = ${orgId} returning org_id
+            )
+            insert into core.workspaces (org_id, name, name_key, number, position)
+            select ${orgId}, 'Desk ' || n, 'desk ' || n, n, n
+              from numbers, generate_series(1, ${WORKSPACES}) n`,
+      );
+      // In batches: four foreign keys are checked for each row, and one
+      // transaction for all of them would outlast the transaction timeout.
+      const BATCH = 100;
+      for (let offset = 0; offset < PEOPLE; offset += BATCH) {
+        await inOrg(
+          orgId,
+          sql`insert into core.workspace_members (org_id, workspace_id, user_id, role_id)
+              select ${orgId}, w.id, u.id, r.id
+                from (select id from auth.user where email like ${`${prefix}-%`}
+                       order by email limit ${BATCH} offset ${offset}) u
+               cross join core.workspaces w
+                join core.workspace_roles r on r.org_id = w.org_id and r.key = 'contributor'
+               where w.org_id = ${orgId} and w.number > 0`,
+        );
+      }
+      await inOrg(
+        orgId,
+        sql`update core.workspaces set archived_at = now() where org_id = ${orgId} and number = ${WORKSPACES}`,
+      );
+      await database.client.pool.query("analyze core.workspace_members");
+      const [someone] = await inOrg<{ user_id: string }>(
+        orgId,
+        sql`select user_id from core.membership where org_id = ${orgId} and role = 'member' limit 1`,
+      );
+      member = someone?.user_id ?? "";
+    }, 120_000);
+
+    const explain = async (userId: string) => {
+      const [row] = await inOrg<{
+        "QUERY PLAN": [{ Plan: PlanNode; "Execution Time": number }];
+      }>(
+        orgId,
+        sql`explain (analyze, verbose, format json) select count(*) from core.workspace_members`,
+        { userId },
+      );
+      const result = row?.["QUERY PLAN"][0];
+      if (!result) throw new Error("No plan.");
+      const { Plan: plan, "Execution Time": ms } = result;
+      const nodes = planNodes(plan);
+      const lists = nodes.filter((node) =>
+        node.Output?.some((output) => output.includes("visible_workspaces()")),
+      );
+      return {
+        ms,
+        lists: lists.map((node) => ({
+          initPlan: node["Subplan Name"]?.startsWith("InitPlan") ?? false,
+          loops: node["Actual Loops"],
+        })),
+        filtersCallingIt: nodes.filter((node) =>
+          node.Filter?.includes("visible_workspaces"),
+        ).length,
+      };
+    };
+
+    const count = async (userId: string) => {
+      const [row] = await inOrg<{ count: string }>(
+        orgId,
+        sql`select count(*) as count from core.workspace_members`,
+        { userId },
+      );
+      return Number(row?.count);
+    };
+
+    it("lists a member's workspaces once per statement", async () => {
+      expect(await count(member)).toBe((WORKSPACES - 1) * PEOPLE);
+      const plan = await explain(member);
+      expect(plan.lists).toEqual([{ initPlan: true, loops: 1 }]);
+      expect(plan.filtersCallingIt).toBe(0);
+    }, 30_000);
+
+    it("lists an owner's workspaces once per statement", async () => {
+      expect(await count(owner)).toBe(WORKSPACES * PEOPLE + 1);
+      const plan = await explain(owner);
+      expect(plan.lists).toEqual([{ initPlan: true, loops: 1 }]);
+      expect(plan.filtersCallingIt).toBe(0);
+    }, 30_000);
   });
 
   describe("Row-Level Security", () => {

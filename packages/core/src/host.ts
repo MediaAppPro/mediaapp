@@ -205,6 +205,7 @@ export {
 export {
   MAIN_WORKSPACE_KEY,
   STARTING_WORKSPACE_ROLES,
+  asWholeOrganization,
   createWorkspace,
 } from "./workspaces/workspaces.ts";
 export type {

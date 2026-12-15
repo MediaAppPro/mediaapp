@@ -125,20 +125,20 @@
       "idx": 17,
       "version": "7",
       "when": 1797355932996,
-      "tag": "0017_workspace_visible",
+      "tag": "0017_visible_workspaces",
       "breakpoints": true
     },
     {
       "idx": 18,
       "version": "7",
-      "when": 1797355936991,
+      "when": 1797358124428,
       "tag": "0018_workspaces",
       "breakpoints": true
     },
     {
       "idx": 19,
       "version": "7",
-      "when": 1797355940899,
+      "when": 1797358125926,
       "tag": "0019_workspaces_rls",
       "breakpoints": true
     }

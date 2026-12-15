@@ -1,6 +1,6 @@
 // The workspaces migration gives every organization that already exists
-// workspace 0 and the starting roles, and adds every member to workspace 0:
-// owners and admins as manager, members as contributor (#105, section 6).
+// workspace 0 and the starting roles, and adds every member to workspace 0
+// as contributor, owners and admins included (#105, section 6).
 import { randomUUID } from "node:crypto";
 import {
   cpSync,
@@ -22,7 +22,7 @@ const MIGRATIONS = fileURLToPath(
   new URL("../../../packages/core/migrations", import.meta.url),
 );
 /** The first migration of workspaces. */
-const WORKSPACES = /^\d{4}_workspace_visible$/;
+const WORKSPACES = /^\d{4}_visible_workspaces$/;
 
 describe("workspaces migration", () => {
   let database: TestDatabase;
@@ -118,12 +118,12 @@ describe("workspaces migration", () => {
         {
           workspace_id: workspaces[0]?.id,
           user_id: people.owner,
-          role: "manager",
+          role: "contributor",
         },
         {
           workspace_id: workspaces[0]?.id,
           user_id: people.admin,
-          role: "manager",
+          role: "contributor",
         },
         {
           workspace_id: workspaces[0]?.id,

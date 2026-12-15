@@ -33,8 +33,9 @@ BEFORE DELETE OR UPDATE OF "number" ON "core"."workspaces"
 FOR EACH ROW EXECUTE FUNCTION "core"."keep_main_workspace"();--> statement-breakpoint
 
 -- Every organization that already exists gets workspace 0 and the starting
--- roles, and every member joins workspace 0: owners and admins as manager,
--- members as contributor (#105, section 6). No access history is written
+-- roles, and every member joins workspace 0 as contributor, owners and
+-- admins included: they hold every workspace permission through their
+-- organization role (#105, section 6). No access history is written
 -- for this. New organizations get the same when they are created. The
 -- organizations are read with Row-Level Security relaxed for the owner,
 -- inside this migration's transaction only, and each row is written with its
@@ -59,8 +60,7 @@ BEGIN
     SELECT org, main, m."user_id", r."id"
     FROM "core"."membership" m
     JOIN "core"."workspace_roles" r
-      ON r."org_id" = org
-     AND r."key" = CASE WHEN m."role" = 'member' THEN 'contributor' ELSE 'manager' END
+      ON r."org_id" = org AND r."key" = 'contributor'
     WHERE m."org_id" = org;
   END LOOP;
   PERFORM set_config('app.org_id', '', true);

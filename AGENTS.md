@@ -163,8 +163,8 @@ refreshes the graph, but it does not typecheck or check formatting.
 10. **Workspaces divide an organization; roles are per workspace.** Every
     organization has at least one workspace; workspace 0 can never be
     archived or deleted. Only owners and admins can open an archived
-    workspace (`core.workspace_visible()` is false for everyone else; event
-    handlers and jobs still see it). Members, items, programmes and the archive belong to
+    workspace (`core.visible_workspaces()` leaves it out for everyone else;
+    event handlers and jobs still see it). Members, items, programmes and the archive belong to
     the organization; data a module marks as workspace-level belongs to one
     workspace. Organization roles stay owner, admin and member. Workspace
     roles are one list per organization, each a set of workspace-scoped
@@ -190,11 +190,13 @@ refreshes the graph, but it does not typecheck or check formatting.
   PostgreSQL Row-Level Security policy, including join tables.
 - A workspace-level table also has a `workspace_id` column holding the
   workspace's id as a plain value (never its number, no foreign key), and
-  its policy calls `core.workspace_visible(workspace_id)` next to the
-  `org_id` test. Core checks every table with a `workspace_id` column and
-  refuses to start if its policy does not. The function is true for a user
-  who can open the workspace and in event handlers and jobs; any other
-  transaction sees no workspace-level rows.
+  its policy has `workspace_id = any ((select core.visible_workspaces())::uuid[])`
+  next to the `org_id` test. The scalar subquery runs once per statement (an
+  InitPlan), never once per row. Core checks every table with a
+  `workspace_id` column and refuses to start if its policy does not. The
+  function lists every workspace for owners, admins, event handlers and
+  jobs, and the open workspaces a member belongs to; any other transaction
+  gets an empty list and sees no workspace-level rows.
 - The one exception: Better Auth's tables in the `auth` schema hold
   identities, which exist across organizations. They have no `org_id` and no
   Row-Level Security, and only core reads or writes them.

@@ -545,24 +545,41 @@ const orgPolicy = (name: string, orgId: AnyPgColumn) =>
   });
 
 /**
- * Set only while `core.workspace_visible()` runs (a `SET` clause of the
- * function), so its own reads of the workspace tables do not call it again.
+ * Set only while `core.visible_workspaces()` reads the workspace tables, so
+ * their policies do not call it again from inside it.
  */
-const insideWorkspaceVisible = sql`current_setting('app.workspace_visibility', true) = 'on'`;
+const insideVisibleWorkspaces = sql`current_setting('app.workspace_visibility', true) = 'on'`;
 
 /**
  * The policy of a workspace-level table (module contract, section 20): rows
  * of the organization in `app.org_id`, in a workspace the transaction may
- * open. The function is true for a user who can open the workspace and for
- * a transaction core marks as acting for the whole organization; any other
- * transaction sees no rows.
+ * open. `core.visible_workspaces()` lists those workspaces once per
+ * statement (the scalar subquery becomes an InitPlan): every workspace for
+ * owners, admins and transactions core marks as acting for the whole
+ * organization, the open workspaces they belong to for other members, and
+ * none for any other transaction.
  */
 const workspacePolicy = (
   name: string,
   orgId: AnyPgColumn,
   workspaceId: AnyPgColumn,
 ) => {
-  const visible = sql`${orgId} = ${currentOrg} and (${insideWorkspaceVisible} or core.workspace_visible(${workspaceId}))`;
+  const visible = sql`${orgId} = ${currentOrg} and (${insideVisibleWorkspaces} or ${workspaceId} = any ((select core.visible_workspaces())::uuid[]))`;
+  return pgPolicy(name, { for: "all", using: visible, withCheck: visible });
+};
+
+/**
+ * The policy of `core.workspaces` itself: as `workspacePolicy`, and also
+ * every row for a transaction that sees all workspaces, so that it can
+ * write a new workspace, which the list read for the statement cannot
+ * contain yet. Also once per statement.
+ */
+const workspacesPolicy = (
+  name: string,
+  orgId: AnyPgColumn,
+  id: AnyPgColumn,
+) => {
+  const visible = sql`${orgId} = ${currentOrg} and (${insideVisibleWorkspaces} or (select core.sees_all_workspaces()) or ${id} = any ((select core.visible_workspaces())::uuid[]))`;
   return pgPolicy(name, { for: "all", using: visible, withCheck: visible });
 };
 
@@ -852,7 +869,7 @@ export const workspaces = coreSchema
       ...itemListConstraints(
         "workspaces",
         table,
-        workspacePolicy("workspaces_current", table.orgId, table.id),
+        workspacesPolicy("workspaces_current", table.orgId, table.id),
       ),
       uniqueIndex("workspaces_number_unique").on(table.orgId, table.number),
       check("workspaces_number", sql`${table.number} >= 0`),

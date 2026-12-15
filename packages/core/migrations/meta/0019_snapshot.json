@@ -1,6 +1,6 @@
 {
-  "id": "dad4e6a9-f540-4da5-84ce-5944cf9b9404",
-  "prevId": "0860427f-3aa9-4d12-856c-f14dccfd228a",
+  "id": "f3722644-0351-4344-b473-e38219ef810a",
+  "prevId": "4a3d5ce8-92d5-4e7e-bd5d-e0ce383616ee",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -2720,8 +2720,8 @@
           "to": [
             "public"
           ],
-          "using": "\"core\".\"workspace_members\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid and (current_setting('app.workspace_visibility', true) = 'on' or core.workspace_visible(\"core\".\"workspace_members\".\"workspace_id\"))",
-          "withCheck": "\"core\".\"workspace_members\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid and (current_setting('app.workspace_visibility', true) = 'on' or core.workspace_visible(\"core\".\"workspace_members\".\"workspace_id\"))"
+          "using": "\"core\".\"workspace_members\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid and (current_setting('app.workspace_visibility', true) = 'on' or \"core\".\"workspace_members\".\"workspace_id\" = any ((select core.visible_workspaces())::uuid[]))",
+          "withCheck": "\"core\".\"workspace_members\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid and (current_setting('app.workspace_visibility', true) = 'on' or \"core\".\"workspace_members\".\"workspace_id\" = any ((select core.visible_workspaces())::uuid[]))"
         }
       },
       "checkConstraints": {},
@@ -3060,8 +3060,8 @@
           "to": [
             "public"
           ],
-          "using": "\"core\".\"workspaces\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid and (current_setting('app.workspace_visibility', true) = 'on' or core.workspace_visible(\"core\".\"workspaces\".\"id\"))",
-          "withCheck": "\"core\".\"workspaces\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid and (current_setting('app.workspace_visibility', true) = 'on' or core.workspace_visible(\"core\".\"workspaces\".\"id\"))"
+          "using": "\"core\".\"workspaces\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid and (current_setting('app.workspace_visibility', true) = 'on' or (select core.sees_all_workspaces()) or \"core\".\"workspaces\".\"id\" = any ((select core.visible_workspaces())::uuid[]))",
+          "withCheck": "\"core\".\"workspaces\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid and (current_setting('app.workspace_visibility', true) = 'on' or (select core.sees_all_workspaces()) or \"core\".\"workspaces\".\"id\" = any ((select core.visible_workspaces())::uuid[]))"
         }
       },
       "checkConstraints": {
