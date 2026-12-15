@@ -26,6 +26,11 @@ export function registerEmail(
     });
 
   const requireOwner = async (request: FastifyRequest) => {
+    // Email belongs to the install. With many tenants on one install, an
+    // organization's owner does not run it, so neither route exists for them.
+    if (services.multiTenant) {
+      throw new CoreError("error.route.not_found", 404);
+    }
     const context = await access.requireOrganization(request);
     if (context.role !== "owner") {
       throw new CoreError("error.permission.denied", 403);

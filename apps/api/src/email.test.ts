@@ -184,6 +184,26 @@ describe("email for owners", () => {
       expect(response.json()).toEqual({ status: "not_configured" });
     });
 
+    it("does not exist for anyone on an install with many tenants", async () => {
+      const transport = fakeTransport();
+      const app = buildTestApp(database.client, cache, {
+        auth,
+        multiTenant: true,
+        email: { status: "configured", transport },
+        testEmailCooldown: noCooldown,
+      });
+      apps.push(app);
+      for (const route of [getEmailStatus, sendTestEmail]) {
+        const response = await call(app, route, owner);
+        expect(response.statusCode).toBe(404);
+        expect(response.json()).toEqual({
+          code: "error.route.not_found",
+          params: {},
+        });
+      }
+      expect(transport.send).not.toHaveBeenCalled();
+    });
+
     it("is refused to admins, members and anyone signed out", async () => {
       const app = appWith(emailServiceFor(readEmailConfig(SECRET_CONFIG)));
       for (const cookie of [admin, member]) {
