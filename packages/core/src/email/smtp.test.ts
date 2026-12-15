@@ -6,7 +6,7 @@ import {
   type SmtpClientFactory,
   type SmtpClientOptions,
 } from "./smtp.ts";
-import { EmailError } from "./transport.ts";
+import { EmailError, type EmailMessage } from "./transport.ts";
 
 function configFor(smtpUrl: string) {
   const config = readEmailConfig({
@@ -95,7 +95,35 @@ describe("createSmtpTransport", () => {
     expect(sendMail).toHaveBeenCalledWith({
       ...message,
       from: { name: "MediaApp", address: "noreply@example.com" },
+      to: { address: "ana@example.com" },
     });
+  });
+
+  it("sends nothing to more than one recipient, or with a line break", async () => {
+    const sendMail = vi.fn(async () => ({ messageId: "<x@example.com>" }));
+    const transport = createSmtpTransport(
+      configFor("smtp://mail.example.com"),
+      {
+        createClient: () => ({ sendMail }),
+      },
+    );
+    const refused: [Partial<EmailMessage>, string][] = [
+      [{ to: "ana@example.com, ben@example.org" }, "recipient"],
+      [{ to: "Ana <ana@example.com>" }, "recipient"],
+      [{ to: "ana@example.com\r\nBcc: ben@example.org" }, "recipient"],
+      [{ subject: "Hello\r\nBcc: ben@example.org" }, "message"],
+      [{ messageId: "<x@example.com>\nBcc: ben@example.org" }, "message"],
+      [{ headers: { "X-Note": "a\r\nBcc: ben@example.org" } }, "message"],
+      [{ headers: { "X-Note\nBcc": "ben@example.org" } }, "message"],
+    ];
+    for (const [change, step] of refused) {
+      const error: unknown = await transport
+        .send({ ...message, ...change })
+        .catch((e) => e);
+      expect(error).toBeInstanceOf(EmailError);
+      expect(error).toMatchObject({ step, temporary: false });
+    }
+    expect(sendMail).not.toHaveBeenCalled();
   });
 
   it("throws an EmailError without the server's reply text", async () => {

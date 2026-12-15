@@ -156,6 +156,14 @@ const ADDRESS_MAX = 254;
  */
 const ADDRESS = /^[^\s@<>()[\]",;:\\]+@[^\s@<>()[\]",;:\\]+$/;
 
+/**
+ * Exactly one plain address, such as `ana@example.com`: no display name, no
+ * list, no white space, kept as written.
+ */
+export function isPlainAddress(value: string): boolean {
+  return value.length <= ADDRESS_MAX && ADDRESS.test(value);
+}
+
 /** `Name <address>` or a bare address. The name may be in double quotes. */
 const SENDER =
   /^(?:(?<name>[^<>]*?)\s*<(?<bracketed>[^<>]+)>|(?<bare>[^<>\s]+))$/;
@@ -167,7 +175,7 @@ function parseSender(value: string): EmailSender {
   const address = (
     match?.groups?.["bracketed"] ?? match?.groups?.["bare"]
   )?.trim();
-  if (!address || address.length > ADDRESS_MAX || !ADDRESS.test(address)) {
+  if (!address || !isPlainAddress(address)) {
     throw new InvalidValue(
       "EMAIL_FROM",
       "must be an email address, optionally with a name: Name <address>.",

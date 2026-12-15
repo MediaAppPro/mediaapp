@@ -1,6 +1,10 @@
 // The SMTP transport, built from `SMTP_URL` and `EMAIL_FROM` with nodemailer.
 import { createTransport } from "nodemailer";
-import type { EmailSender, SmtpSettings } from "./config.ts";
+import {
+  isPlainAddress,
+  type EmailSender,
+  type SmtpSettings,
+} from "./config.ts";
 import {
   EmailError,
   type EmailMessage,
@@ -48,7 +52,8 @@ export interface SmtpClientOptions extends SmtpTimeouts {
 export interface SmtpClient {
   sendMail(mail: {
     from: EmailSender;
-    to: string;
+    /** An object, so the library never reads it as a list of addresses. */
+    to: { address: string };
     subject: string;
     text: string;
     html?: string;
@@ -160,6 +165,26 @@ export function toEmailError(error: unknown): EmailError {
   });
 }
 
+const LINE_BREAK = /[\r\n]/;
+
+/**
+ * Refuses a message that could reach more than one recipient or add headers
+ * of its own, before anything is sent: one email goes to one recipient.
+ */
+function checkMessage(message: EmailMessage): void {
+  if (!isPlainAddress(message.to)) {
+    throw new EmailError("recipient", false);
+  }
+  const fields = [
+    message.subject,
+    message.messageId ?? "",
+    ...Object.entries(message.headers ?? {}).flat(),
+  ];
+  if (fields.some((field) => LINE_BREAK.test(field))) {
+    throw new EmailError("message", false);
+  }
+}
+
 export interface SmtpTransportOptions {
   /** Replaced in tests. */
   createClient?: SmtpClientFactory;
@@ -186,8 +211,13 @@ export function createSmtpTransport(
   });
   return {
     async send(message: EmailMessage) {
+      checkMessage(message);
       try {
-        const sent = await client.sendMail({ ...message, from });
+        const sent = await client.sendMail({
+          ...message,
+          from,
+          to: { address: message.to },
+        });
         return { messageId: sent.messageId };
       } catch (error) {
         throw toEmailError(error);
