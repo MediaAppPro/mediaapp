@@ -151,7 +151,7 @@ function MoreSheet(props: {
   const { t } = useTranslation();
   const locale = useLocale();
   // A language or colour scheme the profile did not take: it is still
-  // shown and kept on this device.
+  // shown, until the app loads again.
   const [unsaved, setUnsaved] = useState<unknown>(null);
   const chooseLocale = useChooseLocale(setUnsaved);
   const [theme, chooseTheme] = useThemeChoice(setUnsaved);

@@ -40,7 +40,7 @@
   "app.profile.saved": "Saved.",
   "app.profile.language.help": "The language of every page, on each device you sign in on.",
   "app.profile.theme.help": "System follows the setting of the device you are using.",
-  "app.profile.unsaved": "Your profile did not keep this choice. It applies on this device only.",
+  "app.profile.unsaved": "Your profile did not keep this choice. It applies here until the app loads again.",
   "app.report.bug": "Report a bug",
   "app.report.feedback": "Send feedback",
   "app.report.bug.soon": "Bug reports cannot be sent from here yet. The form arrives in a later version.",

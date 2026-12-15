@@ -16,15 +16,23 @@ export const ProfileSaver = createContext<SaveProfile | null>(null);
 
 /**
  * Saves through the API, then hands the saved profile to `onSaved`, so that
- * what shows the name can show the new one without a reload.
+ * what shows the name can show the new one without a reload. Each change is
+ * sent once the one before it is answered, so quick choices reach the
+ * server in the order they were made and the last one is what it keeps.
  */
 export function createSaveProfile(
   api: Api,
   onSaved: (profile: Profile) => void,
 ): SaveProfile {
-  return async (changes) => {
-    const saved = await api(profileRoutes.updateProfile, { body: changes });
-    onSaved(saved);
-    return saved;
+  let previous: Promise<unknown> = Promise.resolve();
+  return (changes) => {
+    const sent = previous.then(() =>
+      api(profileRoutes.updateProfile, { body: changes }),
+    );
+    previous = sent.catch(() => undefined);
+    return sent.then((saved) => {
+      onSaved(saved);
+      return saved;
+    });
   };
 }

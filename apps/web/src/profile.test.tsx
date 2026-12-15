@@ -145,6 +145,29 @@ describe("saving to the profile", () => {
     expect(heard).toEqual([saved]);
   });
 
+  it("sends quick changes one after another, in the order they were made", async () => {
+    const sent: unknown[] = [];
+    const answers: (() => void)[] = [];
+    const api = ((_route: unknown, input?: { body?: object }) => {
+      sent.push(input?.body);
+      return new Promise((resolve) => {
+        answers.push(() => resolve({ ...user, locale: null, ...input?.body }));
+      });
+    }) as unknown as Api;
+    const save = createSaveProfile(api, () => undefined);
+    const first = save({ colorScheme: "dark" });
+    const second = save({ colorScheme: "system" });
+    await Promise.resolve();
+    // The second waits for the first to be answered.
+    expect(sent).toEqual([{ colorScheme: "dark" }]);
+    answers[0]?.();
+    await first;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(sent).toEqual([{ colorScheme: "dark" }, { colorScheme: "system" }]);
+    answers[1]?.();
+    expect((await second).colorScheme).toBe("system");
+  });
+
   it("hands nothing on when the profile refuses", async () => {
     const refusal = new Error("refused");
     const api = (async () => {

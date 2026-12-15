@@ -38,7 +38,7 @@ export async function loadLanguage(
  * the page's direction follow in `Providers`. Resolves to false when they
  * did not arrive: the language stays as it was, the choice is not kept, and
  * the caller says so. When the profile refuses the choice, it is still
- * shown and kept on this device, and `onUnsaved` hears why.
+ * shown until the app loads again, and `onUnsaved` hears why.
  */
 export function useChooseLocale(
   onUnsaved?: (error: unknown) => void,

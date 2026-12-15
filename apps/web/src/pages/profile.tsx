@@ -179,7 +179,7 @@ export function ProfileView(props: { profile: Profile; save: SaveProfile }) {
   const locale = useLocale();
   const languageId = useId();
   const appearanceId = useId();
-  // The choice is shown and kept on this device; the profile did not take it.
+  // The profile did not take a choice: it is shown until the app loads again.
   const [unsaved, setUnsaved] = useState<unknown>(null);
   // The chosen language's messages did not arrive: it is not shown.
   const [languageFailed, setLanguageFailed] = useState(false);

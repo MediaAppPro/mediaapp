@@ -14,6 +14,7 @@ import {
   saveLocale,
   saveTheme,
 } from "./preferences.ts";
+import { themeChanged } from "./shell/theme-choice.ts";
 
 /** Where the colour scheme is shown and both choices are kept. */
 export interface DeviceTarget {
@@ -43,6 +44,7 @@ export async function applyProfile(
   if (colorScheme) {
     if (target.root) applyTheme(target.root, colorScheme);
     saveTheme(target.store, colorScheme);
+    themeChanged();
   }
   if (locale && (await loadLanguage(instance, locale))) {
     saveLocale(target.store, locale);

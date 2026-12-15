@@ -295,6 +295,9 @@ function createRouteTree(moduleRoutes: (root: AnyRoute) => AnyRoute[]) {
   const profile = createRoute({
     getParentRoute: () => root,
     path: "account/profile",
+    // Loaded afresh on every visit: a name saved on the page must not come
+    // back from a kept copy of an earlier load.
+    gcTime: 0,
     loader: ({ context }) => {
       if (!context.api) throw notFound();
       return context.api(profileRoutes.getProfile);

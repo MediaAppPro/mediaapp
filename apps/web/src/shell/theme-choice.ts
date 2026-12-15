@@ -16,6 +16,11 @@ function subscribe(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
+/** Tells everything that shows the colour scheme that it has changed. */
+export function themeChanged(): void {
+  for (const listener of listeners) listener();
+}
+
 /** The colour scheme the page has now: the class on the root element. */
 function shown(): Theme {
   return typeof document === "undefined"
@@ -28,7 +33,7 @@ function shown(): Theme {
  * once and kept on this device, and in the profile when someone is signed
  * in. The account menu, the "More" sheet and the profile page offer it, and
  * each shows a choice made in another. When the profile refuses the choice,
- * it is still shown and kept on this device, and `onUnsaved` hears why.
+ * it is still shown until the app loads again, and `onUnsaved` hears why.
  */
 export function useThemeChoice(
   onUnsaved?: (error: unknown) => void,
@@ -38,7 +43,7 @@ export function useThemeChoice(
   const choose = (next: Theme) => {
     saveTheme(deviceStore(), next);
     applyTheme(document.documentElement, next);
-    for (const listener of listeners) listener();
+    themeChanged();
     save?.({ colorScheme: next }).catch((error: unknown) => onUnsaved?.(error));
   };
   return [theme, choose];
