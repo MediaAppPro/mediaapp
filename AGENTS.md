@@ -172,8 +172,9 @@ refreshes the graph, but it does not typecheck or check formatting.
     admins hold every workspace-scoped permission in every workspace.
 11. **Every permission declares its `scope`:** `organization` or `workspace`.
     A module checks a workspace-scoped permission with
-    `ctx.can(permission, { workspace })` (by default `ctx.workspace`), in the
-    record's own workspace when it acts on an existing record. It never reads
+    `ctx.can(permission, { workspace })` (by default `ctx.workspace`; with
+    no workspace the answer is `false`), in the record's own workspace when
+    it acts on an existing record. It never reads
     core's workspace or role tables. Modules stay enabled per organization,
     never per workspace.
 
@@ -182,9 +183,12 @@ refreshes the graph, but it does not typecheck or check formatting.
 - Every table that holds organization data has an `org_id` column and a
   PostgreSQL Row-Level Security policy, including join tables.
 - A workspace-level table also has a `workspace_id` column holding the
-  workspace's id (never its number), and its policy calls
-  `core.workspace_visible(workspace_id)` next to the `org_id` test. Core
-  refuses to start if it does not.
+  workspace's id as a plain value (never its number, no foreign key), and
+  its policy calls `core.workspace_visible(workspace_id)` next to the
+  `org_id` test. Core checks every table with a `workspace_id` column and
+  refuses to start if its policy does not. The function is true for a user
+  who can open the workspace and in event handlers and jobs; any other
+  transaction sees no workspace-level rows.
 - The one exception: Better Auth's tables in the `auth` schema hold
   identities, which exist across organizations. They have no `org_id` and no
   Row-Level Security, and only core reads or writes them.

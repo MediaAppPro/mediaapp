@@ -516,8 +516,9 @@ capability. Nothing is built for it now.
 - A module reaches the database only through `ctx.db.tx`.
 - Migrations live in the module's server package and touch only its own
   schema. Core applies them at startup and refuses to start if a table in the
-  schema lacks `org_id` or forced Row-Level Security, or if a workspace-level
-  table's policy does not call `core.workspace_visible` (section 20).
+  schema lacks `org_id` or forced Row-Level Security, or if a table with a
+  `workspace_id` column has a policy that does not call
+  `core.workspace_visible` (section 20).
 
 Verified in issue #9 on Bun and Node.js: several hundred concurrent requests
 for four organizations on a five-connection pool, with no row seen across
@@ -735,8 +736,9 @@ marks as workspace-level belongs to one workspace.
 
 Each workspace has a number, unique in its organization and never reused,
 which is what people see in URLs. The first is workspace 0; it can never be
-archived or deleted. Modules store and pass a workspace's id, never its
-number.
+archived or deleted. Other workspaces are archived, never deleted, and an
+archived workspace keeps its data. Modules store and pass a workspace's id,
+never its number.
 
 **Membership and roles.** A person belongs to zero or more workspaces of
 their organization: directly, with at most one workspace role, or through a
@@ -745,7 +747,9 @@ permissions there are the union of the roles they hold; grants only add, and
 there are no denials. Workspace roles are one list per organization; each
 role is a set of workspace-scoped permissions. Organization roles (owner,
 admin, member) are unchanged. Owners and admins hold every workspace-scoped
-permission in every workspace.
+permission in every workspace. While an organization has one workspace,
+every member belongs to it directly; with several, a member may belong to
+none, and then holds no workspace-scoped permission.
 
 **Declaring permissions.** Each permission declares its scope:
 
@@ -774,19 +778,29 @@ export default defineModule({
 
 For `organization`, `defaultRoles` are organization roles and decide the
 grant, as before. For `workspace`, they name the roles every organization
-starts with; core writes these grants once per organization, and from then
-on the stored grants decide.
+starts with; core writes these grants once per organization and permission,
+when the organization is created or when the permission first appears (a
+module installed later included), and from then on the stored grants decide.
 
 **The context.** `ctx.workspace` is the workspace the request, event or job
 works in, or `undefined`. `ctx.can(permission, { workspace })` checks a
 workspace-scoped permission in that workspace, by default `ctx.workspace`.
-A module that acts on an existing record checks the record's own workspace,
-not `ctx.workspace`. Events and jobs carry the workspace they were created in.
+A workspace-scoped permission checked with no workspace is `false`; an
+organization-scoped permission ignores the argument. A module that acts on
+an existing record checks the record's own workspace, not `ctx.workspace`.
+Events and jobs carry the workspace they were created in.
 
 **Data.** A workspace-level table has a `workspace_id` column holding the
-workspace's id and a policy that calls `core.workspace_visible(workspace_id)`
-next to its `org_id` test. Core refuses to start if such a table lacks it. A
-module never reads core's workspace or role tables; it asks `ctx.can`.
+workspace's id as a plain value (foreign keys go only to core's organization
+and user tables, section 10) and a policy that calls
+`core.workspace_visible(workspace_id)` next to its `org_id` test. Core checks
+every table with a `workspace_id` column and refuses to start if its policy
+lacks that call. The function is true for a user who can open the workspace,
+and in event handlers and jobs, which act for the whole organization; a
+transaction that is neither sees no workspace-level rows. A module never
+reads core's workspace or role tables; it asks `ctx.can`. A document indexed
+from workspace-level data carries the workspace's id in its `workspace`
+attribute, and search returns it only to people who can open that workspace.
 
 **Enabled state stays per organization.** A module is enabled or disabled for
 the whole organization, never per workspace.
