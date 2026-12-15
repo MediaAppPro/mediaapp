@@ -65,6 +65,12 @@ describe("readEmailConfig", () => {
       expect(configured("smtp://[::1]:2525").smtp.host).toBe("::1");
     });
 
+    it("converts a non-ASCII host name to ASCII", () => {
+      expect(configured("smtps://mäil.example.com").smtp.host).toBe(
+        "xn--mil-qla.example.com",
+      );
+    });
+
     it("decodes a URL-encoded user and password", () => {
       const { smtp } = configured(
         "smtps://ana%40example.com:p%3Ass%40w%2Frd@mail.example.com",
@@ -141,10 +147,16 @@ describe("readEmailConfig", () => {
       });
       expect(
         configured(url, '"Media, App" <NoReply@Example.com>').from,
-      ).toEqual({ name: "Media, App", address: "noreply@example.com" });
+      ).toEqual({ name: "Media, App", address: "NoReply@Example.com" });
       expect(configured(url, "<noreply@example.com>").from).toEqual({
         address: "noreply@example.com",
       });
+    });
+
+    it("keeps the address as written, and accepts a local name", () => {
+      expect(
+        configured("smtp://127.0.0.1:1025?tls=off", "noreply@localhost").from,
+      ).toEqual({ address: "noreply@localhost" });
     });
 
     it("is invalid when it is not an address, without quoting the value", () => {

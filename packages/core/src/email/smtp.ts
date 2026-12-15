@@ -71,8 +71,25 @@ const CONNECTION_CODES = new Set([
   "EPROTOCOL",
 ]);
 
-/** A socket error from a failed TLS handshake or certificate check. */
-const TLS_SOCKET_CODE = /CERT|SSL|TLS/;
+/**
+ * Socket errors from the network. Any other socket error comes from the TLS
+ * handshake or the certificate check, such as
+ * `UNABLE_TO_VERIFY_LEAF_SIGNATURE` or `EPROTO`.
+ */
+const NETWORK_ERRORS = new Set([
+  "ECONNREFUSED",
+  "ECONNRESET",
+  "ECONNABORTED",
+  "EHOSTUNREACH",
+  "EHOSTDOWN",
+  "ENETUNREACH",
+  "ENETDOWN",
+  "EADDRNOTAVAIL",
+  "ETIMEDOUT",
+  "EPIPE",
+  "ENOTFOUND",
+  "EAI_AGAIN",
+]);
 
 interface LibraryError {
   code?: unknown;
@@ -92,11 +109,17 @@ function stepOf(
     code === "ETLS" ||
     code === "EREQUIRETLS" ||
     timeoutType === "UPGRADE_TIMEOUT" ||
-    (code === "ESOCKET" && TLS_SOCKET_CODE.test(original))
+    (code === "ESOCKET" && original !== "" && !NETWORK_ERRORS.has(original))
   ) {
     return "tls";
   }
+  // Silence on an open session. Setting up has its own waits, which end
+  // sooner, so this comes after sign-in, most often while sending the body.
+  if (timeoutType === "SOCKET_TIMEOUT") return "message";
   if (CONNECTION_CODES.has(code)) return "connect";
+  // Before the command: a message over the server's size limit is refused
+  // at MAIL FROM, and that is not the sender's fault.
+  if (code === "EMESSAGE" || command.startsWith("DATA")) return "message";
   if (code === "EAUTH" || code === "ENOAUTH" || command.startsWith("AUTH")) {
     return "auth";
   }

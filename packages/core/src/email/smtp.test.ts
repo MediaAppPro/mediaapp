@@ -130,6 +130,40 @@ describe("createSmtpTransport", () => {
 describe("toEmailError", () => {
   const cases: [string, Record<string, unknown>, string, boolean][] = [
     [
+      "a missing intermediate certificate",
+      {
+        code: "ESOCKET",
+        originalCode: "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+        command: "CONN",
+      },
+      "tls",
+      false,
+    ],
+    [
+      "a TLS protocol error",
+      { code: "ESOCKET", originalCode: "EPROTO", command: "CONN" },
+      "tls",
+      false,
+    ],
+    [
+      "a server that goes silent after sign-in",
+      { code: "ETIMEDOUT", timeoutType: "SOCKET_TIMEOUT", command: "CONN" },
+      "message",
+      true,
+    ],
+    [
+      "a message over the size limit",
+      { code: "EMESSAGE", command: "MAIL FROM" },
+      "message",
+      false,
+    ],
+    [
+      "a refused DATA command",
+      { code: "EENVELOPE", command: "DATA", responseCode: 554 },
+      "message",
+      false,
+    ],
+    [
       "a host that does not resolve",
       { code: "EDNS", command: "CONN" },
       "connect",

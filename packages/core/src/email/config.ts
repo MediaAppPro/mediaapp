@@ -1,7 +1,8 @@
 // Outgoing email is configured once for the whole install, in `SMTP_URL` and
 // `EMAIL_FROM`. Unlike the other boot values, a missing or invalid value
 // never stops boot: email is then off, and its status says why.
-import { email } from "@mediaapp/shared";
+import { isIP } from "node:net";
+import { domainToASCII } from "node:url";
 
 /** The SMTP server, as read from `SMTP_URL`. */
 export interface SmtpSettings {
@@ -76,6 +77,29 @@ function readTls(url: URL): "verified" | "unverified" | "off" {
   );
 }
 
+/**
+ * The host as the socket wants it: an IPv6 address without its brackets, and
+ * a name in ASCII. `smtp:` is not a scheme URL knows, so it leaves a
+ * non-ASCII name percent-encoded instead of converting it to punycode.
+ */
+function readHost(url: URL): string {
+  const host = url.hostname.replace(/^\[(.*)\]$/, "$1");
+  if (!host) {
+    throw new InvalidValue("SMTP_URL", "has no host.");
+  }
+  if (isIP(host) !== 0) return host;
+  let name: string;
+  try {
+    name = domainToASCII(decodeURIComponent(host));
+  } catch {
+    name = "";
+  }
+  if (!name) {
+    throw new InvalidValue("SMTP_URL", "has a host that is not a valid name.");
+  }
+  return name;
+}
+
 /** Parses `SMTP_URL`. Throws an `InvalidValue` that never quotes the value. */
 function parseSmtpUrl(value: string): SmtpSettings {
   const url = URL.canParse(value) ? new URL(value) : undefined;
@@ -85,11 +109,7 @@ function parseSmtpUrl(value: string): SmtpSettings {
   if (url.protocol !== "smtps:" && url.protocol !== "smtp:") {
     throw new InvalidValue("SMTP_URL", "must start with smtps:// or smtp://.");
   }
-  // URL keeps IPv6 hosts in brackets; the socket wants them bare.
-  const host = url.hostname.replace(/^\[(.*)\]$/, "$1");
-  if (!host) {
-    throw new InvalidValue("SMTP_URL", "has no host.");
-  }
+  const host = readHost(url);
   if ((url.pathname !== "" && url.pathname !== "/") || url.hash) {
     throw new InvalidValue("SMTP_URL", "must not have a path or a fragment.");
   }
@@ -126,6 +146,16 @@ function parseSmtpUrl(value: string): SmtpSettings {
   };
 }
 
+/** The longest address SMTP allows. */
+const ADDRESS_MAX = 254;
+
+/**
+ * A plain address check that keeps the value as written: a sender's local
+ * part can be case-sensitive, and `noreply@localhost` is a fine sender for
+ * a local mail server.
+ */
+const ADDRESS = /^[^\s@<>()[\]",;:\\]+@[^\s@<>()[\]",;:\\]+$/;
+
 /** `Name <address>` or a bare address. The name may be in double quotes. */
 const SENDER =
   /^(?:(?<name>[^<>]*?)\s*<(?<bracketed>[^<>]+)>|(?<bare>[^<>\s]+))$/;
@@ -134,17 +164,17 @@ const SENDER =
 function parseSender(value: string): EmailSender {
   // A line break would let the value add headers of its own.
   const match = /[\r\n]/.test(value) ? null : SENDER.exec(value);
-  const address = email.safeParse(
-    match?.groups?.["bracketed"] ?? match?.groups?.["bare"],
-  );
-  if (!address.success) {
+  const address = (
+    match?.groups?.["bracketed"] ?? match?.groups?.["bare"]
+  )?.trim();
+  if (!address || address.length > ADDRESS_MAX || !ADDRESS.test(address)) {
     throw new InvalidValue(
       "EMAIL_FROM",
       "must be an email address, optionally with a name: Name <address>.",
     );
   }
   const name = match?.groups?.["name"]?.replace(/^"(.*)"$/, "$1").trim();
-  return { address: address.data, ...(name ? { name } : {}) };
+  return { address, ...(name ? { name } : {}) };
 }
 
 /**
