@@ -162,7 +162,9 @@ refreshes the graph, but it does not typecheck or check formatting.
 9. **Core does not know module names.** No `if (module === "mam")` in core.
 10. **Workspaces divide an organization; roles are per workspace.** Every
     organization has at least one workspace; workspace 0 can never be
-    archived or deleted. Members, items, programmes and the archive belong to
+    archived or deleted. Only owners and admins can open an archived
+    workspace (`core.workspace_visible()` is false for everyone else; event
+    handlers and jobs still see it). Members, items, programmes and the archive belong to
     the organization; data a module marks as workspace-level belongs to one
     workspace. Organization roles stay owner, admin and member. Workspace
     roles are one list per organization, each a set of workspace-scoped
@@ -170,13 +172,17 @@ refreshes the graph, but it does not typecheck or check formatting.
     plus the roles of their teams there; their permissions there are the
     union of these roles. Grants only add; there are no denials. Owners and
     admins hold every workspace-scoped permission in every workspace.
-11. **Every permission declares its `scope`:** `organization` or `workspace`.
-    A module checks a workspace-scoped permission with
-    `ctx.can(permission, { workspace })` (by default `ctx.workspace`; with
-    no workspace the answer is `false`), in the record's own workspace when
-    it acts on an existing record. It never reads
-    core's workspace or role tables. Modules stay enabled per organization,
-    never per workspace.
+11. **Every permission and notification type declares its `scope`:**
+    `organization` or `workspace`. A module checks a workspace-scoped
+    permission with `ctx.can(permission, { workspace })`, where `workspace`
+    is the workspace's id, never its number (by default `ctx.workspace`;
+    with no workspace the answer is `false`), in the record's own workspace
+    when it acts on an existing record. A workspace-scoped notification is
+    sent with the workspace's id (core refuses it otherwise and never takes
+    it from `ctx.workspace`); core delivers it only to recipients who can
+    open that workspace and stores the id on the inbox row. A module never
+    reads core's workspace or role tables. Modules stay enabled per
+    organization, never per workspace.
 
 ## Data rules
 
