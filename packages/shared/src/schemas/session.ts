@@ -3,6 +3,7 @@
 // sends and what it reads from the answers.
 import * as z from "zod";
 import { email, id } from "./common.ts";
+import { colorScheme, locale } from "./profile.ts";
 import { defineRoutes } from "./routes.ts";
 
 /**
@@ -11,11 +12,18 @@ import { defineRoutes } from "./routes.ts";
  */
 const currentPassword = z.string().min(1).max(128);
 
-/** The person a session belongs to. */
+/**
+ * The person a session belongs to, with the language and colour scheme of
+ * their profile, which the web app applies after signing in. Those two are
+ * absent from a session cached before the profile held them, and a value
+ * this version does not know reads as not chosen.
+ */
 const sessionUser = z.object({
   id,
   name: z.string(),
   email: z.string(),
+  locale: locale.nullish().catch(null),
+  colorScheme: colorScheme.nullish().catch(null),
 });
 export type SessionUser = z.infer<typeof sessionUser>;
 

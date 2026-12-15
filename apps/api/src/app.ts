@@ -26,6 +26,7 @@ import { registerItems } from "./items.ts";
 import { registerModuleAdmin } from "./module-admin.ts";
 import { mountModuleRoutes } from "./module-routes.ts";
 import { registerNotifications } from "./notifications.ts";
+import { registerProfile } from "./profile.ts";
 import { installed } from "./modules.ts";
 
 declare module "fastify" {
@@ -142,6 +143,7 @@ export function buildApp(
   if (services) {
     registerAuth(app, services);
     const access = createAccess(services);
+    registerProfile(app, services, access);
     registerBootstrap(app, registry, services, access);
     registerModuleAdmin(app, registry, services, access);
     registerItems(app, registry, services, access);

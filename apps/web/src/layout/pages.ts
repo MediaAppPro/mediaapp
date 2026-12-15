@@ -19,6 +19,7 @@ export const LAYOUT_PAGES = [
   "inbox-empty",
   "inbox-panel",
   "notification-settings",
+  "profile",
   "sign-in",
   "setup",
   "invitation",

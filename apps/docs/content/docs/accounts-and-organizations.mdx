@@ -43,6 +43,8 @@ sign in with your email and password.
   say which one was wrong.
 - The page is in the language of your browser. The other language is one
   press away under the form, and your choice is remembered on that device.
+  Once you are signed in, the language and appearance saved in your
+  [profile](#your-profile) apply.
 - A forgotten password cannot be reset from the page yet. Ask an
   administrator of your organization.
 
@@ -68,6 +70,25 @@ counts on its own.
 
 There is no public sign-up. Accounts are created by first-run setup and by
 accepting an invitation.
+
+## Your profile
+
+**Profile** is in the account menu, and in "More" on a small screen. It holds
+your name, your language and your appearance (light, dark, or the system's
+setting).
+
+- Your name is what people in your organizations see. Spaces at its ends are
+  removed, and it must be 1 to 100 characters long; it is saved with
+  **Save**. Your email address cannot be changed here.
+- The language and the appearance apply as soon as you choose them, here or
+  in the account menu, and are saved to your profile. They follow you to every
+  device you sign in on, and the device remembers them too, so the next visit
+  opens in them.
+- Before you sign in, a device uses its own choice, or your browser's
+  languages. A language or appearance you have never chosen while signed in
+  leaves the device's own choice in place.
+- If your profile cannot save a choice, the page says so; the choice still
+  applies on that device.
 
 ## Organizations and roles
 
@@ -184,6 +205,8 @@ An invitation:
 | `GET /api/setup`                                | Whether first-run setup is open                            |
 | `POST /api/setup`                               | Create the owner and the organization with the setup token |
 | `GET /api/auth/get-session`                     | Who is signed in, or `null`                                |
+| `GET /api/profile`                              | Your name, email, language and appearance                  |
+| `PATCH /api/profile`                            | Change your `name`, `locale` or `colorScheme`              |
 | `POST /api/auth/sign-in/email`                  | Sign in                                                    |
 | `POST /api/auth/sign-out`                       | Sign out                                                   |
 | `GET /api/organizations`                        | Your organizations and your role in each                   |
@@ -197,8 +220,10 @@ An invitation:
 | `POST /api/invitations/preview`                 | What an invitation offers, for `{ "org": …, "token": … }`  |
 | `POST /api/invitations/accept`                  | Accept an invitation                                       |
 
-A name cannot be changed yet: `POST /api/auth/update-user` answers
-`error.route.not_found`. Name changes will come with the profile page.
+A name is changed only through `PATCH /api/profile`, which checks it:
+`POST /api/auth/update-user` answers `error.route.not_found`. In the profile,
+`locale` is `en` or `ar` and `colorScheme` is `system`, `light` or `dark`;
+either is `null` until it is first chosen.
 
 Requests that change something must come from the API's
 [public URL](/docs/configuration#public-url), or from a client that is not a
@@ -224,7 +249,7 @@ lists each refused value:
         "code": "invalid_format",
         "format": "pattern"
       },
-      { "in": "body", "field": "name", "code": "too_long", "maximum": 200 },
+      { "in": "body", "field": "name", "code": "too_long", "maximum": 100 },
       { "in": "body", "field": "nickname", "code": "unknown_field" }
     ]
   }

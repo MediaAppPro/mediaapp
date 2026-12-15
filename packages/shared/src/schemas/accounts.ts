@@ -6,6 +6,7 @@ import {
   email,
   id,
   password,
+  personName,
   role,
   secret,
   slug,
@@ -36,7 +37,7 @@ export const accountRoutes = defineRoutes({
       body: z.strictObject({
         token: secret,
         email,
-        name: displayName,
+        name: personName,
         password,
         organization: organizationInput,
       }),
@@ -172,7 +173,7 @@ export const accountRoutes = defineRoutes({
       // Name and password are needed only to create an account, when the
       // request has no session; the route checks that.
       body: invitationLink.extend({
-        name: displayName.optional(),
+        name: personName.optional(),
         password: password.optional(),
       }),
       response: {

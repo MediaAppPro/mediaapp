@@ -23,6 +23,7 @@ export {
   email,
   id,
   password,
+  personName,
   role,
   secret,
   slug,
@@ -50,6 +51,14 @@ export type {
   NotificationTarget,
   NotifyInput,
 } from "./schemas/notifications.ts";
+export {
+  COLOR_SCHEMES,
+  colorScheme,
+  locale,
+  profile,
+  profileRoutes,
+} from "./schemas/profile.ts";
+export type { ColorScheme, Profile } from "./schemas/profile.ts";
 export { declaredRoutes, defineRoutes } from "./schemas/routes.ts";
 export {
   checkSettings,

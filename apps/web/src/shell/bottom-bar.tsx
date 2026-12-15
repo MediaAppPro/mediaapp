@@ -30,6 +30,7 @@ import {
   BlocksIcon,
   BugIcon,
   ChevronRightIcon,
+  CircleUserIcon,
   EllipsisIcon,
   HouseIcon,
   InboxIcon,
@@ -149,8 +150,11 @@ function MoreSheet(props: {
 }) {
   const { t } = useTranslation();
   const locale = useLocale();
-  const chooseLocale = useChooseLocale();
-  const [theme, chooseTheme] = useThemeChoice();
+  // A language or colour scheme the profile did not take: it is still
+  // shown and kept on this device.
+  const [unsaved, setUnsaved] = useState<unknown>(null);
+  const chooseLocale = useChooseLocale(setUnsaved);
+  const [theme, chooseTheme] = useThemeChoice(setUnsaved);
   const { open, onOpenChange: setOpen } = props;
   const [report, setReport] = useState<ReportKind | null>(null);
   const [languageFailed, setLanguageFailed] = useState(false);
@@ -167,6 +171,7 @@ function MoreSheet(props: {
         // It opens again on its first content, with nothing left over.
         setReport(null);
         setLanguageFailed(false);
+        setUnsaved(null);
         setSignOutFailure(null);
       }}
     >
@@ -265,6 +270,7 @@ function MoreSheet(props: {
               name={(option) => t(`app.language.${option}`)}
               lang={(option) => option}
               onChange={(next: Locale) => {
+                setUnsaved(null);
                 setLanguageFailed(false);
                 void chooseLocale(next).then((changed) =>
                   setLanguageFailed(!changed),
@@ -279,8 +285,19 @@ function MoreSheet(props: {
               value={theme}
               options={APPEARANCES}
               name={(option) => t(`app.theme.${option}`)}
-              onChange={chooseTheme}
+              onChange={(next) => {
+                setUnsaved(null);
+                chooseTheme(next);
+              }}
             />
+            {unsaved === null ? null : (
+              <Failure>
+                <span className="block font-medium">
+                  {t("app.profile.unsaved")}
+                </span>
+                {errorMessage(t, unsaved)}
+              </Failure>
+            )}
             <Block>
               <button
                 type="button"
@@ -321,8 +338,8 @@ function MoreSheet(props: {
 /**
  * What the bar and the "More" sheet lead to. The bar is always Home, Items
  * (for those who read items) and Inbox, whatever modules are on; the
- * modules' entries, the notification settings and the organization's pages
- * are in "More". Home lists the modules' entries too.
+ * modules' entries, the profile, the notification settings and the
+ * organization's pages are in "More". Home lists the modules' entries too.
  */
 export function shellDestinations(input: {
   t: TFunction;
@@ -375,12 +392,20 @@ export function shellDestinations(input: {
       icon: entryIcon(item, label),
     };
   });
-  const own: Destination = {
-    key: "notification-settings",
-    to: "/account/notifications",
-    label: t("app.notifications.settings.title"),
-    icon: <BellIcon aria-hidden="true" />,
-  };
+  const own: Destination[] = [
+    {
+      key: "profile",
+      to: "/account/profile",
+      label: t("app.profile.title"),
+      icon: <CircleUserIcon aria-hidden="true" />,
+    },
+    {
+      key: "notification-settings",
+      to: "/account/notifications",
+      label: t("app.notifications.settings.title"),
+      icon: <BellIcon aria-hidden="true" />,
+    },
+  ];
   const organization: Destination[] = isAdmin(input.role)
     ? [
         {
@@ -397,7 +422,7 @@ export function shellDestinations(input: {
         },
       ]
     : [];
-  return { bar, rest: [...modules, own, ...organization] };
+  return { bar, rest: [...modules, ...own, ...organization] };
 }
 
 /**

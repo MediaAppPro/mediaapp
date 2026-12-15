@@ -1,10 +1,16 @@
 // What a person chooses on this device: the colour scheme and the language.
-// Both are kept in localStorage until a profile can hold them.
-import { LOCALES, type Locale } from "@mediaapp/shared";
+// Both are kept in localStorage. Signed in, the profile's choices apply and
+// are kept here too (see profile.ts).
+import {
+  COLOR_SCHEMES,
+  type ColorScheme,
+  LOCALES,
+  type Locale,
+} from "@mediaapp/shared";
 
-/** Follow the system, or one scheme chosen on this device. */
-export const THEMES = ["system", "light", "dark"] as const;
-export type Theme = (typeof THEMES)[number];
+/** Follow the system, or one scheme chosen. */
+export const THEMES = COLOR_SCHEMES;
+export type Theme = ColorScheme;
 
 /**
  * Where the colour scheme is kept. `index.html` reads the same key before

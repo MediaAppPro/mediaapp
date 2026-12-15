@@ -106,6 +106,7 @@ describe("the bottom bar", () => {
       // The modules' entries are in "More", in their order.
       expect(rest.map((destination) => destination.key)).toEqual([
         ...navigation.map((item) => item.key),
+        "profile",
         "notification-settings",
       ]);
     }
@@ -151,6 +152,7 @@ describe("the bottom bar", () => {
       unreadCount: null,
     });
     expect(rest.map((destination) => destination.label)).toEqual([
+      "الملف الشخصي",
       "إعدادات الإشعارات",
       "الأعضاء",
       "الوحدات",
