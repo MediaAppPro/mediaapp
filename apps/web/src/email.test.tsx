@@ -12,16 +12,21 @@ import { createMemoryHistory } from "@tanstack/react-router";
 import { renderToString } from "react-dom/server";
 import { type Api, ApiError } from "./api.ts";
 import { App } from "./app.tsx";
-import { getEmailStatus, isOwner, sendTestEmail } from "./email-admin.ts";
+import { getEmailStatus, sendTestEmail } from "./email-admin.ts";
 import { EXPLAINED_ERRORS, errorMessage } from "./explain.ts";
 import { createI18n } from "./i18n.ts";
 import { createAppRouter } from "./router.tsx";
 
-const bootstrap = (role: Bootstrap["role"]): Bootstrap => ({
+/** The server sees to it that only owners get `emailSettings`. */
+const bootstrap = (
+  role: Bootstrap["role"],
+  emailSettings = role === "owner",
+): Bootstrap => ({
   orgId: "0198f2c4-7b8e-7a51-9b3c-2f4d6e8a0c12",
   role,
   modules: [],
   permissions: [],
+  emailSettings,
 });
 
 function fakeApi(status: EmailStatus) {
@@ -40,12 +45,13 @@ async function renderAt(
   role: Bootstrap["role"],
   status: EmailStatus = "configured",
   locale: Locale = "en",
+  emailSettings?: boolean,
 ) {
   const i18n = await createI18n(locale, []);
   const { api, calls } = fakeApi(status);
   const router = createAppRouter({
     modules: [],
-    bootstrap: bootstrap(role),
+    bootstrap: bootstrap(role, emailSettings),
     api,
     history: createMemoryHistory({ initialEntries: [path] }),
   });
@@ -108,6 +114,27 @@ describe("the email section", () => {
     expect(owner.html).toContain('href="/settings/email"');
   });
 
+  it("is not found, with no link to it, where the server says it is unavailable", async () => {
+    const page = await renderAt(
+      "/settings/email",
+      "owner",
+      "configured",
+      "en",
+      false,
+    );
+    expect(page.html).toContain("This page does not exist");
+    expect(page.calls).not.toContain(emailRoutes.getEmailStatus);
+    const nav = await renderAt(
+      "/settings/modules",
+      "owner",
+      "configured",
+      "en",
+      false,
+    );
+    expect(nav.html).toContain('href="/settings/members"');
+    expect(nav.html).not.toContain('href="/settings/email"');
+  });
+
   it("reads the status and sends the test email through the API", async () => {
     const { api, calls } = fakeApi("configured");
     expect(await getEmailStatus(api)).toBe("configured");
@@ -116,8 +143,6 @@ describe("the email section", () => {
       emailRoutes.getEmailStatus,
       emailRoutes.sendTestEmail,
     ]);
-    expect(isOwner("owner")).toBe(true);
-    expect(isOwner("admin")).toBe(false);
   });
 
   it("explains every code a test email can fail with, in both languages", async () => {

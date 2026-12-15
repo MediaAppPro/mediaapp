@@ -21,6 +21,7 @@ const bootstrap: Bootstrap = {
   role: "member",
   modules: ["notes"],
   permissions: [],
+  emailSettings: false,
 };
 
 async function renderAt(path: string, locale: Locale = "en") {

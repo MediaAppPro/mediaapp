@@ -1,8 +1,19 @@
 import type { ZodTypeProvider } from "@fastify/type-provider-zod";
 import { CoreError, createCooldown, sendTestEmail } from "@mediaapp/core/host";
-import { LOCALES, emailRoutes } from "@mediaapp/shared";
+import { LOCALES, type Role, emailRoutes } from "@mediaapp/shared";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { Access, AuthServices } from "./auth.ts";
+
+/**
+ * Who sees the install's email status: owners, on an install whose
+ * organizations share one operator. The bootstrap tells the web app.
+ */
+export function mayReadEmailStatus(
+  services: Pick<AuthServices, "multiTenant">,
+  role: Role,
+): boolean {
+  return role === "owner" && !services.multiTenant;
+}
 
 /**
  * The install's outgoing email, for an organization's owners (#104): its
@@ -26,13 +37,13 @@ export function registerEmail(
     });
 
   const requireOwner = async (request: FastifyRequest) => {
-    // Email belongs to the install. With many tenants on one install, an
-    // organization's owner does not run it, so neither route exists for them.
+    // Email belongs to the install: where its organizations do not share
+    // one operator, neither route exists.
     if (services.multiTenant) {
       throw new CoreError("error.route.not_found", 404);
     }
     const context = await access.requireOrganization(request);
-    if (context.role !== "owner") {
+    if (!mayReadEmailStatus(services, context.role)) {
       throw new CoreError("error.permission.denied", 403);
     }
     return context;

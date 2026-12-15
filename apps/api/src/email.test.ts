@@ -13,7 +13,7 @@ import {
   openSetup,
   readEmailConfig,
 } from "@mediaapp/core/host";
-import { emailRoutes } from "@mediaapp/shared";
+import { bootstrapRoutes, emailRoutes } from "@mediaapp/shared";
 import type { FastifyInstance, FastifyServerOptions } from "fastify";
 import {
   TEST_KEY,
@@ -30,6 +30,7 @@ const ORIGIN = { origin: TEST_ORIGIN };
 const PASSWORD = "correct horse battery";
 const OWNER = "owner@example.com";
 const { getEmailStatus, sendTestEmail } = emailRoutes;
+const { getBootstrap } = bootstrapRoutes;
 
 /** A configuration full of values that must never come back. */
 const SECRET_CONFIG = {
@@ -155,6 +156,36 @@ describe("email for owners", () => {
     for (const app of apps) await app.close();
     await cache.quit();
     await database.drop();
+  });
+
+  describe("the bootstrap", () => {
+    it("tells the web app who sees the email status: owners only", async () => {
+      const app = appWith(emailServiceFor(readEmailConfig(SECRET_CONFIG)));
+      const seen: [string, boolean][] = [
+        [owner, true],
+        [admin, false],
+        [member, false],
+      ];
+      for (const [cookie, emailSettings] of seen) {
+        const response = await call(app, getBootstrap, cookie);
+        expect(response.statusCode).toBe(200);
+        expect(response.json()).toMatchObject({ emailSettings });
+      }
+    });
+
+    it("tells no one where the email routes do not exist", async () => {
+      const app = buildTestApp(database.client, cache, {
+        auth,
+        multiTenant: true,
+        email: { status: "configured", transport: fakeTransport() },
+      });
+      apps.push(app);
+      for (const cookie of [owner, admin, member]) {
+        const response = await call(app, getBootstrap, cookie);
+        expect(response.statusCode).toBe(200);
+        expect(response.json()).toMatchObject({ emailSettings: false });
+      }
+    });
   });
 
   describe("the status", () => {

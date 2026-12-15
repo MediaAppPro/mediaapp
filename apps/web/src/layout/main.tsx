@@ -216,6 +216,7 @@ const owner = (modules: string[]): Bootstrap => ({
   role: "owner",
   modules,
   permissions: Object.values(ITEM_PERMISSIONS),
+  emailSettings: true,
 });
 
 const ALL = ["studio", "notes"];

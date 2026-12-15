@@ -15,6 +15,8 @@ export const bootstrapResponse = z.object({
   modules: z.array(moduleId).max(1000),
   /** The permissions the user has in the organization. */
   permissions: z.array(permissionKey).max(10_000),
+  /** Whether the user sees the install's email status (#104). */
+  emailSettings: z.boolean(),
 });
 
 export type Bootstrap = z.infer<typeof bootstrapResponse>;
