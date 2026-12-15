@@ -38,7 +38,8 @@ FOR EACH ROW EXECUTE FUNCTION "core"."keep_main_workspace"();--> statement-break
 -- for this. New organizations get the same when they are created. The
 -- organizations are read with Row-Level Security relaxed for the owner,
 -- inside this migration's transaction only, and each row is written with its
--- organization set, so the policies above check it.
+-- organization set, acting for the whole organization, so the policies
+-- above check it.
 ALTER TABLE "core"."organization" NO FORCE ROW LEVEL SECURITY;--> statement-breakpoint
 DO $$
 DECLARE
@@ -47,6 +48,7 @@ DECLARE
 BEGIN
   FOR org IN SELECT "org_id" FROM "core"."organization" LOOP
     PERFORM set_config('app.org_id', org::text, true);
+    PERFORM set_config('app.whole_org', 'on', true);
     INSERT INTO "core"."workspaces" ("org_id", "key", "number", "position")
     VALUES (org, 'default', 0, 0)
     RETURNING "id" INTO main;
@@ -62,6 +64,7 @@ BEGIN
     WHERE m."org_id" = org;
   END LOOP;
   PERFORM set_config('app.org_id', '', true);
+  PERFORM set_config('app.whole_org', '', true);
 END
 $$;--> statement-breakpoint
 ALTER TABLE "core"."organization" FORCE ROW LEVEL SECURITY;

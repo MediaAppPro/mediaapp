@@ -21,8 +21,8 @@ import { type TestDatabase, createTestDatabase } from "./testing.ts";
 const MIGRATIONS = fileURLToPath(
   new URL("../../../packages/core/migrations", import.meta.url),
 );
-/** The suffix of the migration that adds workspaces. */
-const WORKSPACES = /^\d{4}_workspaces$/;
+/** The first migration of workspaces. */
+const WORKSPACES = /^\d{4}_workspace_visible$/;
 
 describe("workspaces migration", () => {
   let database: TestDatabase;
@@ -79,12 +79,14 @@ describe("workspaces migration", () => {
 
     await migrateCore(database.client);
 
+    // Read as core and jobs do, acting for the whole organization.
     const read = <T extends Record<string, unknown>>(
       query: ReturnType<typeof sql>,
     ) =>
-      withOrgContext(db, orgId, (tx) => tx.execute<T>(query)).then(
-        (result) => result.rows,
-      );
+      withOrgContext(db, orgId, async (tx) => {
+        await tx.execute(sql`select set_config('app.whole_org', 'on', true)`);
+        return (await tx.execute<T>(query)).rows;
+      });
 
     const workspaces = await read<{ id: string; number: number; key: string }>(
       sql`select id, number, key from core.workspaces`,

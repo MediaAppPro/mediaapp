@@ -72,13 +72,26 @@ describe("workspaces", () => {
     });
   };
 
+  /**
+   * Runs `query` in the organization's context: acting for the whole
+   * organization, as core and jobs do (the default), for one user, or with
+   * nothing but the organization set.
+   */
   const inOrg = <T extends Record<string, unknown>>(
     orgId: string,
     query: ReturnType<typeof sql>,
+    as: { userId: string } | "whole" | "org-only" = "whole",
   ) =>
-    withOrgContext(db(), orgId, (tx) => tx.execute<T>(query)).then(
-      (result) => result.rows,
-    );
+    withOrgContext(db(), orgId, async (tx) => {
+      if (as === "whole") {
+        await tx.execute(sql`select set_config('app.whole_org', 'on', true)`);
+      } else if (as !== "org-only") {
+        await tx.execute(
+          sql`select set_config('app.user_id', ${as.userId}, true)`,
+        );
+      }
+      return (await tx.execute<T>(query)).rows;
+    });
 
   const workspacesOf = (orgId: string) =>
     inOrg<WorkspaceRow>(
@@ -400,6 +413,132 @@ describe("workspaces", () => {
       });
       // B still sees its own.
       expect((await workspacesOf(orgB)).map((row) => row.number)).toEqual([0]);
+    });
+
+    describe("by workspace", () => {
+      let orgId: string;
+      let owner: string;
+      let admin: string;
+      let member: string;
+      let other: string;
+      let desk: { id: string; number: number };
+      let archived: { id: string; number: number };
+
+      const join = (userId: string, role: string) =>
+        inOrg(
+          orgId,
+          sql`insert into core.membership (org_id, user_id, role) values (${orgId}, ${userId}, ${role})`,
+        );
+      const add = (workspaceId: string, userId: string) =>
+        inOrg(
+          orgId,
+          sql`insert into core.workspace_members (org_id, workspace_id, user_id, role_id)
+              select ${orgId}, ${workspaceId}, ${userId}, id from core.workspace_roles
+               where org_id = ${orgId} and key = 'contributor'`,
+        );
+      const numbersSeen = async (as: Parameters<typeof inOrg>[2]) =>
+        (
+          await inOrg<{ number: number }>(
+            orgId,
+            sql`select number from core.workspaces order by number`,
+            as,
+          )
+        ).map((row) => row.number);
+      const membershipsSeen = async (as: Parameters<typeof inOrg>[2]) =>
+        (
+          await inOrg<{ number: number; user_id: string }>(
+            orgId,
+            sql`select w.number, m.user_id
+                  from core.workspace_members m
+                  join core.workspaces w on w.org_id = m.org_id and w.id = m.workspace_id
+                 order by w.number, m.user_id`,
+            as,
+          )
+        ).map((row) => `${row.number}:${row.user_id}`);
+      const membershipCount = async (as: Parameters<typeof inOrg>[2]) => {
+        const [row] = await inOrg<{ count: string }>(
+          orgId,
+          sql`select count(*) as count from core.workspace_members`,
+          as,
+        );
+        return Number(row?.count);
+      };
+
+      beforeAll(async () => {
+        owner = await addUser("Owner");
+        orgId = await newOrganization(owner);
+        admin = await addUser("Admin");
+        member = await addUser("Member");
+        other = await addUser("Other");
+        await join(admin, "admin");
+        await join(member, "member");
+        await join(other, "member");
+        const [main] = await workspacesOf(orgId);
+        desk = await createWorkspace(db(), orgId, "Desk");
+        archived = await createWorkspace(db(), orgId, "Old desk");
+        await add(main?.id ?? "", member);
+        await add(desk.id, other);
+        await add(archived.id, member);
+        await inOrg(
+          orgId,
+          sql`update core.workspaces set archived_at = now() where org_id = ${orgId} and id = ${archived.id}`,
+        );
+      });
+
+      it("shows a member only their workspaces and those workspaces' memberships", async () => {
+        expect(await numbersSeen({ userId: member })).toEqual([0]);
+        expect(await membershipsSeen({ userId: member })).toEqual(
+          [`0:${member}`, `0:${owner}`].sort(),
+        );
+        expect(await numbersSeen({ userId: other })).toEqual([desk.number]);
+        expect(await membershipsSeen({ userId: other })).toEqual([
+          `${desk.number}:${other}`,
+        ]);
+      });
+
+      it("hides an archived workspace and its memberships from its members, not from owners and admins", async () => {
+        const all = [0, desk.number, archived.number];
+        expect(await numbersSeen({ userId: owner })).toEqual(all);
+        expect(await numbersSeen({ userId: admin })).toEqual(all);
+        expect(await membershipsSeen({ userId: admin })).toContain(
+          `${archived.number}:${member}`,
+        );
+        expect(await membershipsSeen({ userId: member })).not.toContain(
+          `${archived.number}:${member}`,
+        );
+      });
+
+      it("shows nothing to a transaction with only the organization set", async () => {
+        expect(await numbersSeen("org-only")).toEqual([]);
+        expect(await membershipCount("org-only")).toBe(0);
+      });
+
+      it("shows nothing to someone who is not a member of the organization", async () => {
+        const stranger = await addUser("Stranger");
+        expect(await numbersSeen({ userId: stranger })).toEqual([]);
+        expect(await membershipCount({ userId: stranger })).toBe(0);
+      });
+
+      it("shows everything, archived included, to a transaction acting for the whole organization", async () => {
+        expect(await numbersSeen("whole")).toEqual([
+          0,
+          desk.number,
+          archived.number,
+        ]);
+        expect(await membershipCount("whole")).toBe(4);
+      });
+
+      it("lets a member write no membership of a workspace they cannot open", async () => {
+        await expect(
+          inOrg(
+            orgId,
+            sql`insert into core.workspace_members (org_id, workspace_id, user_id, role_id)
+                select ${orgId}, ${desk.id}, ${member}, id from core.workspace_roles
+                 where org_id = ${orgId} and key = 'contributor'`,
+            { userId: member },
+          ),
+        ).rejects.toThrow();
+      });
     });
 
     it("shows nothing outside a transaction that sets the organization", async () => {

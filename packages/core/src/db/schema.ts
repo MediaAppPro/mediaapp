@@ -545,6 +545,28 @@ const orgPolicy = (name: string, orgId: AnyPgColumn) =>
   });
 
 /**
+ * Set only while `core.workspace_visible()` runs (a `SET` clause of the
+ * function), so its own reads of the workspace tables do not call it again.
+ */
+const insideWorkspaceVisible = sql`current_setting('app.workspace_visibility', true) = 'on'`;
+
+/**
+ * The policy of a workspace-level table (module contract, section 20): rows
+ * of the organization in `app.org_id`, in a workspace the transaction may
+ * open. The function is true for a user who can open the workspace and for
+ * a transaction core marks as acting for the whole organization; any other
+ * transaction sees no rows.
+ */
+const workspacePolicy = (
+  name: string,
+  orgId: AnyPgColumn,
+  workspaceId: AnyPgColumn,
+) => {
+  const visible = sql`${orgId} = ${currentOrg} and (${insideWorkspaceVisible} or core.workspace_visible(${workspaceId}))`;
+  return pgPolicy(name, { for: "all", using: visible, withCheck: visible });
+};
+
+/**
  * The shape of the lists of item types and of kinds of "made from" (#91,
  * section 2). A default entry has a `key`, which the web app translates; an
  * entry an owner or admin adds or renames has a `name`, shown as written.
@@ -576,6 +598,7 @@ type ItemListTable = ReturnType<typeof itemListColumns>;
 function itemListConstraints(
   name: string,
   table: { [K in keyof ItemListTable]: AnyPgColumn },
+  policy = orgPolicy(`${name}_current`, table.orgId),
 ) {
   return [
     primaryKey({ columns: [table.orgId, table.id] }),
@@ -597,7 +620,7 @@ function itemListConstraints(
       `${name}_name_key`,
       sql`(${table.name} is null) = (${table.nameKey} is null)`,
     ),
-    orgPolicy(`${name}_current`, table.orgId),
+    policy,
   ];
 }
 
@@ -811,6 +834,7 @@ export const itemHistory = coreSchema
  * the web app translates, until it is renamed. Archived, never deleted.
  * Workspace 0 can never be archived (the check below) or deleted (a trigger
  * in the custom migration), so every organization keeps one open workspace.
+ * A member sees only the workspaces they can open (#105, decision 11).
  */
 export const workspaces = coreSchema
   .table(
@@ -825,7 +849,11 @@ export const workspaces = coreSchema
       number: integer("number").notNull(),
     },
     (table) => [
-      ...itemListConstraints("workspaces", table),
+      ...itemListConstraints(
+        "workspaces",
+        table,
+        workspacePolicy("workspaces_current", table.orgId, table.id),
+      ),
       uniqueIndex("workspaces_number_unique").on(table.orgId, table.number),
       check("workspaces_number", sql`${table.number} >= 0`),
       check(
@@ -884,7 +912,11 @@ export const workspaceMembers = coreSchema
         foreignColumns: [workspaceRoles.orgId, workspaceRoles.id],
       }),
       index("workspace_members_user_idx").on(table.orgId, table.userId),
-      orgPolicy("workspace_members_current", table.orgId),
+      workspacePolicy(
+        "workspace_members_current",
+        table.orgId,
+        table.workspaceId,
+      ),
     ],
   )
   .enableRLS();
