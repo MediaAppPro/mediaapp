@@ -23,6 +23,7 @@
     "bullmq": "catalog:",
     "drizzle-orm": "catalog:",
     "ioredis": "catalog:",
+    "nodemailer": "catalog:",
     "pg": "catalog:"
   },
   "devDependencies": {

@@ -95,4 +95,31 @@ describe("loadEnv", () => {
       }
     });
   });
+
+  describe("email", () => {
+    it("is not configured by default", () => {
+      expect(loadEnv(valid).email).toEqual({ status: "not_configured" });
+    });
+
+    it("does not stop boot when its values are invalid", () => {
+      const env = loadEnv({
+        ...valid,
+        SMTP_URL: "smtps://user:pass@mail.example.com?tls=off",
+        EMAIL_FROM: "noreply@example.com",
+      });
+      expect(env.email).toMatchObject({
+        status: "invalid",
+        variable: "SMTP_URL",
+      });
+    });
+
+    it("is configured when both values are valid", () => {
+      const env = loadEnv({
+        ...valid,
+        SMTP_URL: "smtp://127.0.0.1:2525?tls=off",
+        EMAIL_FROM: "MediaApp <noreply@example.com>",
+      });
+      expect(env.email.status).toBe("configured");
+    });
+  });
 });

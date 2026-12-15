@@ -247,6 +247,8 @@ refreshes the graph, but it does not typecheck or check formatting.
   URL, cache URL, encryption key, and a small number of deployment flags.
 - Everything else (storage backends, AI providers, integrations, SSO
   providers) is configured in the admin panel and stored in the database.
+- Outbound email is configured in the environment (`SMTP_URL`,
+  `EMAIL_FROM`), because it is the same for the whole install.
 - Secrets stored in the database are encrypted with the key from the
   environment. Never log them and never return them to the frontend.
 - The one secret ever logged is the first-run setup token, printed at startup
