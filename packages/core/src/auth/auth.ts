@@ -62,6 +62,15 @@ export function createAuth({
     secret: deriveAuthSecret(encryptionKey),
     database: drizzleAdapter(db, { provider: "pg", schema: authTables }),
     secondaryStorage: createSessionStorage(cache, onCacheError),
+    user: {
+      // The profile's language and colour scheme. They arrive with the
+      // session, so the web app applies them as it opens; only core's
+      // profile route changes them.
+      additionalFields: {
+        locale: { type: "string", required: false, input: false },
+        colorScheme: { type: "string", required: false, input: false },
+      },
+    },
     session: {
       // Sessions live in PostgreSQL; Valkey is only a cache in front.
       storeSessionInDatabase: true,
@@ -93,8 +102,8 @@ export function createAuth({
       disableOriginCheck: false,
       disableCSRFCheck: false,
     },
-    // Names change through a core route that checks them, built with the
-    // profile page; Better Auth's own route accepts any name.
+    // Names change through core's profile route, which checks them; Better
+    // Auth's own route accepts any name.
     disabledPaths: ["/update-user"],
     telemetry: { enabled: false },
     logger: { level: "error" },

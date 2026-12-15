@@ -32,6 +32,10 @@ export const user = authSchema.table("user", {
   email: text("email").notNull().unique(),
   emailVerified: boolean("email_verified").notNull().default(false),
   image: text("image"),
+  /** The language the person chose, or null when they have not (#50). */
+  locale: text("locale"),
+  /** The colour scheme the person chose, or null when they have not. */
+  colorScheme: text("color_scheme"),
   ...timestamps,
 });
 

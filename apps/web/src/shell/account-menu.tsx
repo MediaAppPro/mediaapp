@@ -34,6 +34,7 @@ import { Link } from "@tanstack/react-router";
 import {
   BellIcon,
   BugIcon,
+  CircleUserIcon,
   LanguagesIcon,
   LogOutIcon,
   MessageSquareIcon,
@@ -50,9 +51,10 @@ import { useThemeChoice } from "./theme-choice.ts";
 
 /**
  * The account button at the end of the rail and its menu: who is signed in
- * and their role, their notification settings, the language, the colour scheme, the bug report and
- * feedback entries, and "Sign out". The two report entries are part of the
- * shell and have no setting that hides them.
+ * and their role, their profile and notification settings, the language,
+ * the colour scheme, the bug report and feedback entries, and "Sign out".
+ * The two report entries are part of the shell and have no setting that
+ * hides them.
  */
 export function AccountMenu(props: {
   role: Role;
@@ -63,7 +65,12 @@ export function AccountMenu(props: {
 }) {
   const { t } = useTranslation();
   const locale = useLocale();
-  const chooseLocale = useChooseLocale();
+  // A language or colour scheme the profile did not take: it is still
+  // shown, until the app loads again.
+  const [unsaved, setUnsaved] = useState<unknown>(null);
+  const [shownUnsaved, setShownUnsaved] = useState<unknown>(null);
+  if (unsaved !== null && unsaved !== shownUnsaved) setShownUnsaved(unsaved);
+  const chooseLocale = useChooseLocale(setUnsaved);
   const [signOutFailure, setSignOutFailure] = useState<unknown>(null);
   // The chosen language's messages did not arrive: it is not shown.
   const [languageFailed, setLanguageFailed] = useState(false);
@@ -73,7 +80,7 @@ export function AccountMenu(props: {
     setShownFailure(signOutFailure);
   }
   const { user, onSignOut } = props;
-  const [theme, chooseTheme] = useThemeChoice();
+  const [theme, chooseTheme] = useThemeChoice(setUnsaved);
 
   return (
     <>
@@ -117,6 +124,10 @@ export function AccountMenu(props: {
             </DropdownMenuLabel>
           </DropdownMenuGroup>
           <DropdownMenuSeparator />
+          <DropdownMenuItem render={<Link to="/account/profile" />}>
+            <CircleUserIcon />
+            {t("app.profile.title")}
+          </DropdownMenuItem>
           <DropdownMenuItem render={<Link to="/account/notifications" />}>
             <BellIcon />
             {t("app.notifications.settings.title")}
@@ -201,6 +212,26 @@ export function AccountMenu(props: {
           <DialogHeader>
             <DialogTitle>{t("app.language.failed.title")}</DialogTitle>
             <DialogDescription>{t("app.language.failed")}</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <DialogClose render={<Button variant="secondary" />}>
+              {t("app.report.close")}
+            </DialogClose>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <Dialog
+        open={unsaved !== null}
+        onOpenChange={(open) => {
+          if (!open) setUnsaved(null);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t("app.profile.unsaved")}</DialogTitle>
+            <DialogDescription>
+              {errorMessage(t, shownUnsaved)}
+            </DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <DialogClose render={<Button variant="secondary" />}>

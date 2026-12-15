@@ -35,8 +35,14 @@ export const slug = z
   .max(SLUG_MAX)
   .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
 
-/** A name people read, such as a person's or an organization's. */
+/** A name people read, such as an organization's. */
 export const displayName = z.string().trim().min(1).max(200);
+
+/** The longest name a person can have. */
+const PERSON_NAME_MAX = 100;
+
+/** A person's name, as others see it: trimmed, 1 to 100 characters. */
+export const personName = z.string().trim().min(1).max(PERSON_NAME_MAX);
 
 /** A password as Better Auth accepts it. */
 export const password = z.string().min(8).max(128);

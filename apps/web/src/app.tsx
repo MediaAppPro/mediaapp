@@ -16,6 +16,8 @@ import { directionOf } from "./locale.ts";
 import { EntryPage } from "./pages/entry.tsx";
 import { InvitationPage } from "./pages/invitation.tsx";
 import { Organizations } from "./pages/organizations.tsx";
+import { applyProfile } from "./profile.ts";
+import { ProfileSaver, createSaveProfile } from "./profile-saver.ts";
 import { Setup } from "./pages/setup.tsx";
 import { SignIn } from "./pages/sign-in.tsx";
 import { type AppRouter, createAppRouter } from "./router.tsx";
@@ -153,9 +155,11 @@ export function reloadWhenRestored(page: RestorablePage = window): void {
 }
 
 /**
- * Gets a step ready to show. For a ready session that is the app itself:
- * the enabled modules' messages, the router for this user and organization,
- * and the page that was asked for, loaded before anything is drawn.
+ * Gets a step ready to show. Once someone is signed in, their profile's
+ * language and colour scheme come first. For a ready session the step is
+ * the app itself: the enabled modules' messages, the router for this user
+ * and organization, and the page that was asked for, loaded before
+ * anything is drawn.
  */
 export async function open(
   options: SessionOptions,
@@ -164,6 +168,9 @@ export async function open(
   error?: unknown,
 ): Promise<Opened> {
   if (state === "failed") return { state, router: null, error };
+  if (state.status === "ready" || state.status === "organizations") {
+    await applyProfile(options.i18n, state.user);
+  }
   if (state.status !== "ready") return { state, router: null };
   const { i18n, modules, api, history } = options;
   const leave = options.leave ?? leaveToStart;
@@ -220,6 +227,27 @@ export function Session(props: SessionOptions & { initial: Opened }) {
     await signOut(api);
     (props.leave ?? leaveToStart)();
   };
+  // Signed in before the app opens (choosing an organization, or at an
+  // invitation): a language chosen there is saved to the profile, and the
+  // step's user carries it, so opening the app does not undo it.
+  const [saveProfile] = useState(() =>
+    createSaveProfile(api, (saved) =>
+      setOpened((opened) => {
+        const { state } = opened;
+        if (state === "failed" || !("user" in state) || !state.user) {
+          return opened;
+        }
+        return {
+          ...opened,
+          state: { ...state, user: { ...state.user, ...saved } },
+        };
+      }),
+    ),
+  );
+  const signedIn =
+    state !== "failed" &&
+    (state.status === "organizations" ||
+      (state.status === "invitation" && state.user !== null));
 
   let page: ReactNode;
   if (state === "failed") {
@@ -304,5 +332,11 @@ export function Session(props: SessionOptions & { initial: Opened }) {
       </SessionRefresh.Provider>
     ) : null;
   }
-  return <Providers i18n={props.i18n}>{page}</Providers>;
+  return (
+    <Providers i18n={props.i18n}>
+      <ProfileSaver.Provider value={signedIn ? saveProfile : null}>
+        {page}
+      </ProfileSaver.Provider>
+    </Providers>
+  );
 }

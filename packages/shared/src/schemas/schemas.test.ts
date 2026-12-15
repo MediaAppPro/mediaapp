@@ -1,5 +1,15 @@
 import * as z from "zod";
-import { declaredRoutes, email, id, role, slug, timestamp } from "../index.ts";
+import {
+  declaredRoutes,
+  email,
+  id,
+  personName,
+  profileRoutes,
+  role,
+  sessionRoutes,
+  slug,
+  timestamp,
+} from "../index.ts";
 import { unboundedFields } from "./bounds.ts";
 import { toValidationIssues } from "./issues.ts";
 
@@ -81,6 +91,47 @@ describe("building blocks", () => {
     expect(id.parse("4B7C2B0E-7F0A-4B5E-9D33-0B6A1C2D3E4F")).toBe(
       "4b7c2b0e-7f0a-4b5e-9d33-0b6a1c2d3e4f",
     );
+  });
+});
+
+describe("profile", () => {
+  it("trims a person's name and takes 1 to 100 characters", () => {
+    expect(personName.parse("  Sara  ")).toBe("Sara");
+    expect(personName.parse("x".repeat(100))).toHaveLength(100);
+    for (const value of ["", "   ", "x".repeat(101)]) {
+      expect(personName.safeParse(value).success).toBe(false);
+    }
+  });
+
+  it("changes only the fields sent, and refuses others", () => {
+    const { body } = profileRoutes.updateProfile.schema;
+    expect(body.parse({})).toEqual({});
+    expect(body.parse({ name: " Sara ", locale: "ar" })).toEqual({
+      name: "Sara",
+      locale: "ar",
+    });
+    for (const value of [
+      { locale: "fr" },
+      { colorScheme: "blue" },
+      { name: null },
+      { email: "sara@example.com" },
+    ]) {
+      expect(body.safeParse(value).success).toBe(false);
+    }
+  });
+
+  it("reads a session cached before the profile had a language", () => {
+    const user = {
+      id: "4b7c2b0e-7f0a-4b5e-9d33-0b6a1c2d3e4f",
+      name: "Sara",
+      email: "sara@example.com",
+    };
+    const session = sessionRoutes.currentSession.schema.response[200];
+    expect(session.parse({ user })?.user.locale).toBeUndefined();
+    expect(
+      session.parse({ user: { ...user, locale: "fr", colorScheme: "dark" } })
+        ?.user,
+    ).toEqual({ ...user, locale: null, colorScheme: "dark" });
   });
 });
 

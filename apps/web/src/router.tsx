@@ -5,6 +5,7 @@ import {
   type SessionUser,
   itemRoutes,
   notificationRoutes,
+  profileRoutes,
 } from "@mediaapp/shared";
 import type { WebModule } from "@mediaapp/ui";
 import {
@@ -17,6 +18,7 @@ import {
   redirect,
   useRouteContext,
 } from "@tanstack/react-router";
+import { useMemo, useState } from "react";
 import type { Api } from "./api.ts";
 import {
   loadItemDetails,
@@ -72,7 +74,13 @@ import {
   ModulesLoading,
   ModulesPage,
 } from "./pages/modules.tsx";
+import {
+  ProfileFailed,
+  ProfileLoading,
+  ProfilePage,
+} from "./pages/profile.tsx";
 import { Failed, Loading } from "./pages/states.tsx";
+import { ProfileSaver, createSaveProfile } from "./profile-saver.ts";
 import { Shell } from "./shell/shell.tsx";
 
 interface AppContext {
@@ -103,15 +111,29 @@ interface AppContext {
 
 function Root() {
   const context: AppContext = useRouteContext({ from: "__root__" });
+  const { api } = context;
+  // The shell shows the name as the profile saved it, without a reload.
+  const [user, setUser] = useState(context.user);
+  const save = useMemo(
+    () =>
+      api
+        ? createSaveProfile(api, (saved) =>
+            setUser((current) => current && { ...current, ...saved }),
+          )
+        : null,
+    [api],
+  );
   return (
-    <Shell
-      navigation={context.navigation}
-      role={context.role}
-      items={context.permissions.includes(ITEM_PERMISSIONS.read)}
-      {...(context.unread ? { unread: context.unread } : {})}
-      {...(context.user ? { user: context.user } : {})}
-      {...(context.signOut ? { onSignOut: context.signOut } : {})}
-    />
+    <ProfileSaver.Provider value={save}>
+      <Shell
+        navigation={context.navigation}
+        role={context.role}
+        items={context.permissions.includes(ITEM_PERMISSIONS.read)}
+        {...(context.unread ? { unread: context.unread } : {})}
+        {...(user ? { user } : {})}
+        {...(context.signOut ? { onSignOut: context.signOut } : {})}
+      />
+    </ProfileSaver.Provider>
   );
 }
 
@@ -269,10 +291,26 @@ function createRouteTree(moduleRoutes: (root: AnyRoute) => AnyRoute[]) {
     pendingComponent: NotificationSettingsLoading,
     errorComponent: NotificationSettingsFailed,
   });
+  // The signed-in person's name, language and colour scheme (#50).
+  const profile = createRoute({
+    getParentRoute: () => root,
+    path: "account/profile",
+    // Loaded afresh on every visit: a name saved on the page must not come
+    // back from a kept copy of an earlier load.
+    gcTime: 0,
+    loader: ({ context }) => {
+      if (!context.api) throw notFound();
+      return context.api(profileRoutes.getProfile);
+    },
+    component: ProfilePage,
+    pendingComponent: ProfileLoading,
+    errorComponent: ProfileFailed,
+  });
   return root.addChildren([
     home,
     inbox,
     notificationSettings,
+    profile,
     settings,
     members,
     modules,

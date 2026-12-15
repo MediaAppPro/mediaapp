@@ -11,6 +11,8 @@ export {
 } from "./auth/accounts.ts";
 export type { NewAccount } from "./auth/accounts.ts";
 export { CLIENT_IP_HEADER, RATE_LIMITS, createAuth } from "./auth/auth.ts";
+export { readProfile, updateProfile } from "./auth/profile.ts";
+export type { ProfileChanges } from "./auth/profile.ts";
 export type { Auth, AuthOptions } from "./auth/auth.ts";
 export { createCache, createQueueConnection, forgetCached } from "./cache.ts";
 export type { Cache, CacheErrorReporter, CacheOptions } from "./cache.ts";

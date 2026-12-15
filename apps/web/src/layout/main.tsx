@@ -15,6 +15,7 @@ import {
   linkKindRoutes,
   moduleAdminRoutes,
   notificationRoutes,
+  profileRoutes,
   programmeRoutes,
 } from "@mediaapp/shared";
 import { createMemoryHistory } from "@tanstack/react-router";
@@ -93,10 +94,17 @@ const moduleStates: ModuleState[] = [
 
 /** The server, made up: it answers, never answers, or refuses. */
 function fakeApi(mode: "answer" | "wait" | "fail"): Api {
-  return (async (route: unknown, input?: { query?: object }) => {
+  return (async (route: unknown, input?: { query?: object; body?: object }) => {
     if (mode === "wait") return new Promise(() => {});
     if (mode === "fail") throw new ApiError(503, "error.service.unavailable");
     if (route === accountRoutes.listMembers) return { members };
+    if (
+      route === profileRoutes.getProfile ||
+      route === profileRoutes.updateProfile
+    ) {
+      const { name, email } = user;
+      return { name, email, locale: null, colorScheme: null, ...input?.body };
+    }
     if (route === accountRoutes.listMemberNames) {
       return { members: members.map(({ userId, name }) => ({ userId, name })) };
     }
@@ -244,6 +252,7 @@ const inside: Partial<Record<LayoutPage, Inside>> = {
     bootstrap: owner(ALL),
     api: "answer",
   },
+  profile: { path: "/account/profile", bootstrap: owner(ALL), api: "answer" },
 };
 
 /** A page before the app: the steps of the session. */
