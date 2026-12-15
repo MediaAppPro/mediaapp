@@ -43,6 +43,7 @@ export type {
   EmailVariable,
   SmtpSettings,
 } from "./email/config.ts";
+export { readEmailConfig } from "./email/config.ts";
 export {
   SMTP_TIMEOUTS,
   createSmtpTransport,
@@ -55,6 +56,18 @@ export type {
   SmtpTimeouts,
   SmtpTransportOptions,
 } from "./email/smtp.ts";
+export {
+  createCooldown,
+  emailServiceFor,
+  sendTestEmail,
+  testEmailMessage,
+} from "./email/test-email.ts";
+export type {
+  Cooldown,
+  EmailService,
+  TestEmailOptions,
+  TestEmailOutcome,
+} from "./email/test-email.ts";
 export { EMAIL_STEPS, EmailError } from "./email/transport.ts";
 export type {
   EmailMessage,

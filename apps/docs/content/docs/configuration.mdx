@@ -128,6 +128,25 @@ For a mail server on the same machine, write `127.0.0.1`, not `localhost`:
 `smtp://127.0.0.1:1025?tls=off`. The mail client looks the name up itself,
 and `localhost` can fail to resolve and time out where `127.0.0.1` works.
 
+### Checking email from the web app
+
+Owners of an organization find **Settings → Email** in the web app. The page
+is read-only: email is changed only in the environment, followed by a
+restart. Admins and members do not see it.
+
+- **Status** is one of three: _Set up_ (both variables are set and valid),
+  _Not set up_ (neither is set) or _Not valid_ (a value is wrong, so email
+  is off; the API log names the variable and the reason). The page never
+  shows a value, not even the sender address.
+- **Send a test email to me** sends a short email to the address on your
+  own profile, in your profile's language. Nobody else can be chosen as the
+  recipient. It gives up after 15 seconds, and one owner can send one test
+  email every 30 seconds.
+- When the test email fails, the page says which step failed: connecting,
+  the secure connection (TLS), signing in, the sender, the recipient or the
+  message, with the mail server's reply code when it sent one. The server's
+  own reply text is not shown.
+
 ## Requirements
 
 - PostgreSQL 17 or later. The API sets `transaction_timeout` on every

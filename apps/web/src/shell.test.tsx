@@ -18,6 +18,7 @@ const member: Bootstrap = {
   role: "member",
   modules: ["notes"],
   permissions: [],
+  emailSettings: false,
 };
 
 async function renderAt(

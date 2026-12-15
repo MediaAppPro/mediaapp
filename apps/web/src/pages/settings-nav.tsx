@@ -1,5 +1,5 @@
 import { SlidingIndicator, useSmallScreen } from "@mediaapp/ui";
-import { Link } from "@tanstack/react-router";
+import { Link, useRouteContext } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -14,6 +14,7 @@ const segment =
 export function SettingsNav() {
   const { t } = useTranslation();
   const small = useSmallScreen();
+  const { emailSettings } = useRouteContext({ from: "__root__" });
   const links = (className: string) => (
     <>
       <Link to="/settings/members" className={className}>
@@ -22,6 +23,11 @@ export function SettingsNav() {
       <Link to="/settings/modules" className={className}>
         <span className="truncate">{t("app.modules.title")}</span>
       </Link>
+      {emailSettings ? (
+        <Link to="/settings/email" className={className}>
+          <span className="truncate">{t("app.email.title")}</span>
+        </Link>
+      ) : null}
     </>
   );
   if (small) {

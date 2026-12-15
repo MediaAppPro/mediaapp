@@ -5,6 +5,8 @@ export const LAYOUT_PAGES = [
   "members",
   "modules",
   "modules-empty",
+  "email",
+  "email-invalid",
   "loading",
   "failed",
   "not-found",

@@ -114,6 +114,7 @@ describe("bootstrap response", () => {
       role: "owner",
       modules: [],
       permissions: CORE_OWNER,
+      emailSettings: true,
     });
     expect((await get(member)).json().permissions).toEqual(CORE_MEMBER);
   });
