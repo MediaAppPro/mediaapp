@@ -43,8 +43,8 @@ Container images are Linux only.
 apps/api        Fastify server; composes core and module server packages
 apps/web        React app (Vite); composes module web packages
 apps/docs       Documentation (Fumadocs)
-packages/core   Auth, organizations, permissions, settings, events,
-                workflows, the module registry
+packages/core   Auth, organizations, workspaces, permissions, settings,
+                events, workflows, the module registry
 packages/shared Schemas, types, error codes; capability contracts and
                 event schemas in src/contracts
 packages/ui     Shared React components
@@ -160,11 +160,31 @@ refreshes the graph, but it does not typecheck or check formatting.
    capability stop the application at startup. There are no priorities and no
    per-organization choice of provider.
 9. **Core does not know module names.** No `if (module === "mam")` in core.
+10. **Workspaces divide an organization; roles are per workspace.** Every
+    organization has at least one workspace; workspace 0 can never be
+    archived or deleted. Members, items, programmes and the archive belong to
+    the organization; data a module marks as workspace-level belongs to one
+    workspace. Organization roles stay owner, admin and member. Workspace
+    roles are one list per organization, each a set of workspace-scoped
+    permissions. A person holds at most one role directly in a workspace,
+    plus the roles of their teams there; their permissions there are the
+    union of these roles. Grants only add; there are no denials. Owners and
+    admins hold every workspace-scoped permission in every workspace.
+11. **Every permission declares its `scope`:** `organization` or `workspace`.
+    A module checks a workspace-scoped permission with
+    `ctx.can(permission, { workspace })` (by default `ctx.workspace`), in the
+    record's own workspace when it acts on an existing record. It never reads
+    core's workspace or role tables. Modules stay enabled per organization,
+    never per workspace.
 
 ## Data rules
 
 - Every table that holds organization data has an `org_id` column and a
   PostgreSQL Row-Level Security policy, including join tables.
+- A workspace-level table also has a `workspace_id` column holding the
+  workspace's id (never its number), and its policy calls
+  `core.workspace_visible(workspace_id)` next to the `org_id` test. Core
+  refuses to start if it does not.
 - The one exception: Better Auth's tables in the `auth` schema hold
   identities, which exist across organizations. They have no `org_id` and no
   Row-Level Security, and only core reads or writes them.
