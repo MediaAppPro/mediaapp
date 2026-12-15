@@ -3,6 +3,7 @@ import { type ModuleRegistry, loadBootstrap } from "@mediaapp/core/host";
 import { bootstrapRoutes } from "@mediaapp/shared";
 import type { FastifyInstance } from "fastify";
 import type { Access, AuthServices } from "./auth.ts";
+import { mayReadEmailStatus } from "./email.ts";
 
 /**
  * The bootstrap response: the modules enabled for the current organization
@@ -23,6 +24,7 @@ export function registerBootstrap(
         orgId,
         role,
         ...(await loadBootstrap(services, registry, orgId, role)),
+        emailSettings: mayReadEmailStatus(services, role),
       };
     },
   });

@@ -106,6 +106,7 @@ const bootstrap: Bootstrap = {
   role: "admin",
   modules: ["notes"],
   permissions: [],
+  emailSettings: false,
 };
 
 const link: InvitationLink = { org: north.orgId, token: "one-time-secret" };

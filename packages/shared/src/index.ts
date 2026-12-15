@@ -16,6 +16,15 @@ export {
   permissionKey,
 } from "./schemas/bootstrap.ts";
 export type { Bootstrap } from "./schemas/bootstrap.ts";
+export {
+  EMAIL_STATUSES,
+  EMAIL_STEPS,
+  TEST_EMAIL_COOLDOWN_SECONDS,
+  TEST_EMAIL_TIMEOUT_SECONDS,
+  emailRoutes,
+  emailStatus,
+} from "./schemas/email.ts";
+export type { EmailStatus, EmailStep } from "./schemas/email.ts";
 export { moduleAdminRoutes, moduleId } from "./schemas/modules.ts";
 export {
   ROLES,

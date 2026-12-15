@@ -207,6 +207,7 @@ async function renderAt(
     role: "member",
     modules: ["notes"],
     permissions: MEMBER,
+    emailSettings: false,
     ...bootstrap,
   };
   const i18n = await createI18n(locale, installed);

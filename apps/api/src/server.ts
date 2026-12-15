@@ -9,6 +9,7 @@ import {
   createDatabase,
   createModuleRuntime,
   createQueueConnection,
+  emailServiceFor,
   ModuleMigrationError,
   loadEnv,
   migrateCore,
@@ -59,6 +60,7 @@ const app = buildApp(
       baseURL: publicUrl,
     }),
     multiTenant: env.multiTenant,
+    email: emailServiceFor(env.email),
     onCacheError,
     // Outside production, warn about module transactions that stay open.
     ...(process.env["NODE_ENV"] === "production"

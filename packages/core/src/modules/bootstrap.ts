@@ -18,7 +18,7 @@ export async function loadBootstrap(
   registry: ModuleRegistry,
   orgId: string,
   role: Role,
-): Promise<Omit<Bootstrap, "orgId" | "role">> {
+): Promise<Pick<Bootstrap, "modules" | "permissions">> {
   const rows = await withOrgContext(services.db, orgId, (tx) =>
     tx
       .select({ moduleId: organizationModule.moduleId })

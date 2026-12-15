@@ -63,6 +63,8 @@ import {
   NotificationSettingsPage,
   loadNotificationSettings,
 } from "./notifications/settings-page.tsx";
+import { getEmailStatus } from "./email-admin.ts";
+import { EmailFailed, EmailLoading, EmailPage } from "./pages/email.tsx";
 import { Home, NotFound } from "./pages/home.tsx";
 import {
   MembersFailed,
@@ -96,6 +98,8 @@ interface AppContext {
   unread?: UnreadCount;
   /** Whether any module is turned on for the organization. */
   modulesOn: boolean;
+  /** Whether the user sees the install's email status. */
+  emailSettings: boolean;
   /** Who is signed in. Absent where there is no session, as on the preview. */
   user?: SessionUser;
   /** Ends the session and leaves the app. Absent where there is no session. */
@@ -196,6 +200,23 @@ function createRouteTree(moduleRoutes: (root: AnyRoute) => AnyRoute[]) {
     component: ModulesPage,
     pendingComponent: ModulesLoading,
     errorComponent: ModulesFailed,
+  });
+  // The install's email (#104), where the server says the user sees it.
+  // For anyone else the address is not found.
+  const email = createRoute({
+    getParentRoute: () => root,
+    path: "settings/email",
+    beforeLoad: ({ context }) => {
+      if (!context.emailSettings) throw notFound();
+    },
+    loader: ({ context }) => {
+      const { api } = context;
+      if (!api) throw notFound();
+      return getEmailStatus(api);
+    },
+    component: EmailPage,
+    pendingComponent: EmailLoading,
+    errorComponent: EmailFailed,
   });
   // Core's items (#91). Every member reads them; a role without the
   // permission finds the addresses missing.
@@ -314,6 +335,7 @@ function createRouteTree(moduleRoutes: (root: AnyRoute) => AnyRoute[]) {
     settings,
     members,
     modules,
+    email,
     items,
     programmes,
     programme,
@@ -330,7 +352,8 @@ function createRouteTree(moduleRoutes: (root: AnyRoute) => AnyRoute[]) {
  */
 export function createAppRouter(options: {
   modules: readonly WebModule[];
-  bootstrap: Pick<Bootstrap, "modules" | "permissions" | "role">;
+  bootstrap: Pick<Bootstrap, "modules" | "permissions" | "role"> &
+    Partial<Pick<Bootstrap, "emailSettings">>;
   user?: SessionUser;
   signOut?: () => Promise<void>;
   api?: Api;
@@ -373,6 +396,7 @@ export function createAppRouter(options: {
           }
         : {}),
       modulesOn: enabled.size > 0,
+      emailSettings: bootstrap.emailSettings ?? false,
       ...(user ? { user } : {}),
       ...(signOut ? { signOut } : {}),
       ...(api ? { api } : {}),

@@ -1,4 +1,4 @@
-import type { ErrorCode } from "@mediaapp/shared";
+import { EMAIL_STEPS, type EmailStep, type ErrorCode } from "@mediaapp/shared";
 
 /** One email to one recipient. The sender is the install's `EMAIL_FROM`. */
 export interface EmailMessage {
@@ -20,16 +20,9 @@ export interface EmailTransport {
   send(message: EmailMessage): Promise<{ messageId: string }>;
 }
 
-/** Where a send failed, in the order a send goes through them. */
-export const EMAIL_STEPS = [
-  "connect",
-  "tls",
-  "auth",
-  "sender",
-  "recipient",
-  "message",
-] as const;
-export type EmailStep = (typeof EMAIL_STEPS)[number];
+/** Where a send failed: shared, so a failed test email can name it. */
+export { EMAIL_STEPS };
+export type { EmailStep };
 
 /**
  * A send that failed. `temporary` failures (4xx replies, timeouts, lost

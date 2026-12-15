@@ -36,6 +36,7 @@ const member: Bootstrap = {
   role: "member",
   modules: [],
   permissions: [ITEM_PERMISSIONS.read],
+  emailSettings: false,
 };
 
 function memoryStore(initial: Record<string, string> = {}) {
