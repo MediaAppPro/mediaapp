@@ -569,18 +569,28 @@ const workspacePolicy = (
 };
 
 /**
- * The policy of `core.workspaces` itself: as `workspacePolicy`, and also
- * every row for a transaction that sees all workspaces, so that it can
- * write a new workspace, which the list read for the statement cannot
- * contain yet. Also once per statement.
+ * The policies of `core.workspaces` itself. Reading: as `workspacePolicy`,
+ * and every row for a transaction that sees all workspaces. Writing (insert,
+ * update, delete): only a transaction that sees all workspaces, that is
+ * owners, admins and core acting for the whole organization; a member may
+ * not rename or remove a workspace they belong to. Both once per statement.
+ * Seeing all also lets a new workspace be written, which the list read for
+ * the statement cannot contain yet.
  */
-const workspacesPolicy = (
-  name: string,
-  orgId: AnyPgColumn,
-  id: AnyPgColumn,
-) => {
-  const visible = sql`${orgId} = ${currentOrg} and (${insideVisibleWorkspaces} or (select core.sees_all_workspaces()) or ${id} = any ((select core.visible_workspaces())::uuid[]))`;
-  return pgPolicy(name, { for: "all", using: visible, withCheck: visible });
+const workspacesPolicies = (orgId: AnyPgColumn, id: AnyPgColumn) => {
+  const seesAll = sql`(select core.sees_all_workspaces())`;
+  const visible = sql`${orgId} = ${currentOrg} and (${insideVisibleWorkspaces} or ${seesAll} or ${id} = any ((select core.visible_workspaces())::uuid[]))`;
+  const writable = sql`${orgId} = ${currentOrg} and ${seesAll}`;
+  return [
+    pgPolicy("workspaces_read", { for: "select", using: visible }),
+    pgPolicy("workspaces_insert", { for: "insert", withCheck: writable }),
+    pgPolicy("workspaces_update", {
+      for: "update",
+      using: writable,
+      withCheck: writable,
+    }),
+    pgPolicy("workspaces_delete", { for: "delete", using: writable }),
+  ];
 };
 
 /**
@@ -615,7 +625,7 @@ type ItemListTable = ReturnType<typeof itemListColumns>;
 function itemListConstraints(
   name: string,
   table: { [K in keyof ItemListTable]: AnyPgColumn },
-  policy = orgPolicy(`${name}_current`, table.orgId),
+  policies = [orgPolicy(`${name}_current`, table.orgId)],
 ) {
   return [
     primaryKey({ columns: [table.orgId, table.id] }),
@@ -637,7 +647,7 @@ function itemListConstraints(
       `${name}_name_key`,
       sql`(${table.name} is null) = (${table.nameKey} is null)`,
     ),
-    policy,
+    ...policies,
   ];
 }
 
@@ -869,7 +879,7 @@ export const workspaces = coreSchema
       ...itemListConstraints(
         "workspaces",
         table,
-        workspacesPolicy("workspaces_current", table.orgId, table.id),
+        workspacesPolicies(table.orgId, table.id),
       ),
       uniqueIndex("workspaces_number_unique").on(table.orgId, table.number),
       check("workspaces_number", sql`${table.number} >= 0`),

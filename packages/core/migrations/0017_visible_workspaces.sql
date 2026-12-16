@@ -18,8 +18,9 @@
 --
 -- `core.sees_all_workspaces()` is the first half on its own: whether the
 -- transaction sees every workspace of the organization. The policy of
--- `core.workspaces` asks it too, so an owner, an admin or core can write a
--- new workspace, which no list read before the write can contain.
+-- `core.workspaces` asks it too: reading, so an owner, an admin or core can
+-- see a new workspace, which no list read before the write can contain; and
+-- writing, which only they may do.
 CREATE FUNCTION "core"."sees_all_workspaces"() RETURNS boolean
 LANGUAGE plpgsql STABLE SECURITY DEFINER
 SET search_path = pg_catalog, pg_temp
@@ -52,6 +53,14 @@ DECLARE
   everything boolean := "core"."sees_all_workspaces"();
   visible uuid[];
 BEGIN
+  -- Already inside this function: it is reading the workspace tables, whose
+  -- policies let that read through. Whatever order PostgreSQL evaluates the
+  -- policy's conditions in, a call from there must never read the tables
+  -- again, or it would call itself without end; the empty list is enough,
+  -- because the read it serves is let through anyway.
+  IF inside = 'on' THEN
+    RETURN '{}';
+  END IF;
   IF org IS NULL OR (NOT everything AND person IS NULL) THEN
     RETURN '{}';
   END IF;

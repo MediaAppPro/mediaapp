@@ -723,6 +723,64 @@ describe("workspaces", () => {
         expect(await membershipCount("whole")).toBe(4);
       });
 
+      it("lets a member neither rename nor remove a workspace they belong to", async () => {
+        const renamed = await inOrg(
+          orgId,
+          sql`update core.workspaces set name = 'Mine', name_key = 'mine' where org_id = ${orgId} and number = 0 returning id`,
+          { userId: member },
+        );
+        const removed = await inOrg(
+          orgId,
+          sql`delete from core.workspaces where org_id = ${orgId} and number = ${desk.number} returning id`,
+          { userId: other },
+        );
+        expect(renamed).toEqual([]);
+        expect(removed).toEqual([]);
+        const rows = await inOrg<{ number: number; name: string | null }>(
+          orgId,
+          sql`select number, name from core.workspaces where org_id = ${orgId} and number in (0, ${desk.number}) order by number`,
+        );
+        expect(rows).toEqual([
+          { number: 0, name: null },
+          { number: desk.number, name: "Desk" },
+        ]);
+      });
+
+      it("lets a member create no workspace", async () => {
+        await expect(
+          inOrg(
+            orgId,
+            sql`insert into core.workspaces (org_id, name, name_key, number) values (${orgId}, 'Own', 'own', 500)`,
+            { userId: member },
+          ),
+        ).rejects.toThrow();
+      });
+
+      it("lets an owner rename a workspace", async () => {
+        const renamed = await inOrg(
+          orgId,
+          sql`update core.workspaces set name = 'Desk', name_key = 'desk' where org_id = ${orgId} and id = ${desk.id} returning id`,
+          { userId: owner },
+        );
+        expect(renamed).toEqual([{ id: desk.id }]);
+      });
+
+      it("lists nothing when called from inside its own read", async () => {
+        const list = await withOrgContext(db(), orgId, async (tx) => {
+          await tx.execute(
+            sql`select set_config('app.user_id', ${owner}, true)`,
+          );
+          await tx.execute(
+            sql`select set_config('app.workspace_visibility', 'on', true)`,
+          );
+          const { rows } = await tx.execute<{ list: string[] }>(
+            sql`select core.visible_workspaces() as list`,
+          );
+          return rows[0]?.list;
+        });
+        expect(list).toEqual([]);
+      });
+
       it("lets a member write no membership of a workspace they cannot open", async () => {
         await expect(
           inOrg(
