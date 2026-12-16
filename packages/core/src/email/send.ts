@@ -299,6 +299,10 @@ async function send(
 export async function sendQueuedEmail(
   services: EmailJobServices,
   job: Pick<QueuedJob, "orgId" | "data">,
+  options: {
+    /** The queue will not run it again, whatever the row has counted. */
+    lastAttempt?: boolean;
+  } = {},
 ): Promise<EmailSendOutcome> {
   const { orgId } = job;
   const data = job.data as EmailSendData;
@@ -313,7 +317,7 @@ export async function sendQueuedEmail(
 
   // What to throw for the queue to try again: only a send that may pass
   // later, or an error no one expected.
-  let retryWith: unknown;
+  let retryWith: Error | undefined;
   let failed: Failure | undefined;
   try {
     await send(services, orgId, data, taken.recipient);
@@ -324,8 +328,10 @@ export async function sendQueuedEmail(
       failed = fromEmailError(error);
       retryWith = error;
     } else {
-      failed = { code: "error.email.unexpected", temporary: true };
-      retryWith = error;
+      // Its message could quote the email, so only its name is kept.
+      const reason = error instanceof Error ? error.name : typeof error;
+      failed = { code: "error.email.unexpected", temporary: true, reason };
+      retryWith = new Error("error.email.unexpected");
     }
   }
 
@@ -334,7 +340,10 @@ export async function sendQueuedEmail(
     services.log.info({ ...tags, outcome: "sent" }, "email sent");
     return "sent";
   }
-  const final = !failed.temporary || taken.attempts >= EMAIL_ATTEMPTS;
+  const final =
+    !failed.temporary ||
+    taken.attempts >= EMAIL_ATTEMPTS ||
+    options.lastAttempt === true;
   await record(
     services.db,
     orgId,

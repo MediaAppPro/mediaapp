@@ -340,6 +340,52 @@ describe("sending email", () => {
       });
     });
 
+    it("gives up at the queue's last attempt, whatever the row counted", async () => {
+      const { deliveryId, job } = await queue(orgA, newToken());
+      const transport = fakeTransport(async () => {
+        throw new EmailError("connect", true);
+      });
+      expect(
+        await sendQueuedEmail(servicesFor(transport), job, {
+          lastAttempt: true,
+        }),
+      ).toBe("failed");
+      expect(await deliveryOf(orgA, deliveryId)).toMatchObject({
+        status: "failed",
+        attempts: 1,
+        error_code: "error.email.connect",
+      });
+    });
+
+    it("tries an unexpected error again without passing on its message", async () => {
+      const token = newToken();
+      const { deliveryId, job } = await queue(orgA, token);
+      const { log, text: logged } = capturingLog();
+      const services = {
+        ...servicesFor(fakeTransport(), log),
+        kinds: {
+          invitation: {
+            render: ({ secret }: { secret?: string }) => {
+              throw new Error(`cannot render ${linkOf(secret ?? "")}`);
+            },
+          },
+        },
+      };
+      const thrown = await sendQueuedEmail(services, job).then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+      expect(thrown).toBeInstanceOf(Error);
+      expect(String((thrown as Error).message)).not.toContain(token);
+      expect(String((thrown as Error).stack)).not.toContain(token);
+      expect(logged()).not.toContain(token);
+      expect(await deliveryOf(orgA, deliveryId)).toMatchObject({
+        status: "queued",
+        attempts: 1,
+        error_code: "error.email.unexpected",
+      });
+    });
+
     it("sends once when the job runs twice", async () => {
       const { job } = await queue(orgA, newToken());
       const transport = fakeTransport();

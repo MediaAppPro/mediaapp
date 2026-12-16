@@ -1,4 +1,10 @@
-import { Queue, Worker, type Job, type JobsOptions } from "bullmq";
+import {
+  DelayedError,
+  Queue,
+  Worker,
+  type Job,
+  type JobsOptions,
+} from "bullmq";
 import { inArray, sql } from "drizzle-orm";
 import type { Redis } from "ioredis";
 import type { Database, Transaction } from "../db/client.ts";
@@ -7,6 +13,7 @@ import {
   EMAIL_ATTEMPTS,
   EMAIL_FIRST_RETRY_MS,
   EMAIL_SEND_JOB,
+  EmailDeliveryBusy,
   type EmailKinds,
   sendQueuedEmail,
 } from "../email/send.ts";
@@ -264,7 +271,11 @@ export function createModuleRuntime({
   }
 
   /** Runs one of core's own jobs. */
-  async function runCore(queued: QueuedJob): Promise<void> {
+  async function runCore(
+    queued: QueuedJob,
+    job: Job<QueuedJob>,
+    token: string | undefined,
+  ): Promise<void> {
     if (queued.name === ITEMS_INDEX_JOB) {
       await indexItems(
         contextFor("core", queued.orgId, { jobId: queued.id }),
@@ -277,25 +288,34 @@ export function createModuleRuntime({
       return;
     }
     if (queued.name === EMAIL_SEND_JOB) {
-      await sendQueuedEmail(
-        {
-          db: services.db,
-          encryptionKey: services.encryptionKey,
-          email: email?.service,
-          kinds: email?.kinds ?? {},
-          log: log.child({ jobId: queued.id }),
-        },
-        queued,
-      );
+      try {
+        await sendQueuedEmail(
+          {
+            db: services.db,
+            encryptionKey: services.encryptionKey,
+            email: email?.service,
+            kinds: email?.kinds ?? {},
+            log: log.child({ jobId: queued.id }),
+          },
+          queued,
+          { lastAttempt: job.attemptsMade + 1 >= (job.opts.attempts ?? 1) },
+        );
+      } catch (error) {
+        if (!(error instanceof EmailDeliveryBusy)) throw error;
+        // Another run is sending it. Look again later, without using up
+        // one of its attempts.
+        await job.moveToDelayed(Date.now() + EMAIL_FIRST_RETRY_MS, token);
+        throw new DelayedError();
+      }
       return;
     }
     await runLifecycle(queued);
   }
 
-  async function run(job: Job<QueuedJob>): Promise<void> {
+  async function run(job: Job<QueuedJob>, token?: string): Promise<void> {
     const queued = job.data;
     const moduleId = jobModule(queued.name);
-    if (moduleId === "core") return runCore(queued);
+    if (moduleId === "core") return runCore(queued, job, token);
     const definition = registry.module(moduleId)?.jobs?.[queued.name];
     if (!definition) {
       throw new Error(`no installed module has job "${queued.name}"`);

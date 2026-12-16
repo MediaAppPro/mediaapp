@@ -72,10 +72,15 @@ export function unseal(
     throw new Error(`unknown sealed value version "${version}"`);
   }
   const bytes = Buffer.from(payload, "base64url");
+  if (bytes.length < IV_BYTES + TAG_BYTES) {
+    throw new Error("sealed value too short");
+  }
+  // The full tag, so a shortened one is refused.
   const decipher = createDecipheriv(
     "aes-256-gcm",
     keyFor(encryptionKey, purpose),
     bytes.subarray(0, IV_BYTES),
+    { authTagLength: TAG_BYTES },
   );
   decipher.setAAD(boundTo(parts));
   decipher.setAuthTag(bytes.subarray(IV_BYTES, IV_BYTES + TAG_BYTES));

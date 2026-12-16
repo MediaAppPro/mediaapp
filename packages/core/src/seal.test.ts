@@ -25,6 +25,14 @@ describe("seal", () => {
     );
   });
 
+  it("refuses a shortened tag", () => {
+    const sealed = seal(KEY, "test", [], "secret value");
+    const bytes = Buffer.from(sealed.slice(3), "base64url");
+    // The IV and the first 4 bytes of the tag, with no ciphertext.
+    const short = `v1.${bytes.subarray(0, 16).toString("base64url")}`;
+    expect(() => unseal(KEY, "test", [], short)).toThrow();
+  });
+
   it("seals the same value differently each time", () => {
     expect(seal(KEY, "test", [], "x")).not.toBe(seal(KEY, "test", [], "x"));
   });
