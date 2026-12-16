@@ -13,7 +13,7 @@ const NON_LATIN_DIGITS = /[٠-٩۰-۹]/;
 describe("the invitation email", () => {
   it("renders English as plain text and left-to-right HTML", () => {
     const email = renderInvitationEmail("en", input);
-    expect(email.subject).toBe("Your invitation to MediaApp");
+    expect(email.subject).toBe("Invitation to join Alpha News on MediaApp");
     expect(email.text).toContain("join Alpha News on MediaApp");
     expect(email.text).toContain(LINK);
     expect(email.text).toContain("expires after 7 days");
@@ -24,7 +24,7 @@ describe("the invitation email", () => {
 
   it("renders Arabic right to left, with Latin digits", () => {
     const email = renderInvitationEmail("ar", input);
-    expect(email.subject).toBe("دعوتك إلى MediaApp");
+    expect(email.subject).toBe("دعوة للانضمام إلى Alpha News على MediaApp");
     expect(email.text).toContain("دُعيت للانضمام إلى Alpha News");
     expect(email.text).toContain(LINK);
     expect(email.text).toContain("بعد 7 أيام");
@@ -77,7 +77,19 @@ describe("the invitation email", () => {
       expect(email.html).not.toContain("&token");
       expect(email.html).toContain("&amp;token=abc_DEF-123");
       expect(email.text).toContain(organizationName);
-      expect(email.subject).not.toContain("script");
+      expect(email.subject).toContain(organizationName);
+    }
+  });
+
+  it("keeps the subject on one line, whatever the name holds", () => {
+    const organizationName = "Acme\r\nBcc: x@example.com\tStudio\u2028\u0000 ";
+    for (const locale of LOCALES) {
+      const { subject } = renderInvitationEmail(locale, {
+        ...input,
+        organizationName,
+      });
+      expect(subject).not.toMatch(/[\p{Cc}\u2028\u2029]/u);
+      expect(subject).toContain("Acme Bcc: x@example.com Studio");
     }
   });
 

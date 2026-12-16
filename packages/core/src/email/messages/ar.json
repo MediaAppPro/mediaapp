@@ -1,6 +1,6 @@
 {
   "invitation": {
-    "subject": "دعوتك إلى MediaApp",
+    "subject": "دعوة للانضمام إلى {{organization}} على MediaApp",
     "heading": "لديك دعوة",
     "body": "دُعيت للانضمام إلى {{organization}} على MediaApp.",
     "action": "قبول الدعوة",

@@ -5,9 +5,12 @@ import {
   type EmailService,
   type EmailTransport,
   type RuntimeLogger,
+  type SmtpClient,
   INVITATION_EMAIL,
   coreEmailKinds,
   createInvitation,
+  createSmtpTransport,
+  readEmailConfig,
   sendQueuedEmail,
   syncMultiTenant,
   withOrgContext,
@@ -173,7 +176,9 @@ describe("the invitation email", () => {
     expect(transport.send).toHaveBeenCalledTimes(1);
     const message = transport.send.mock.calls[0]?.[0];
     expect(message?.to).toBe(recipient);
-    expect(message?.subject).toBe("Your invitation to MediaApp");
+    expect(message?.subject).toBe(
+      "Invitation to join Alpha & <Co> on MediaApp",
+    );
     expect(message?.text).toContain(fullLink);
     expect(message?.text).toContain("Alpha & <Co>");
     expect(message?.html).toContain(fullLink.replace("&", "&amp;"));
@@ -247,6 +252,65 @@ describe("the invitation email", () => {
     }
   });
 
+  it("sends with an organization name that holds line breaks", async () => {
+    const otherOrg = randomUUID();
+    const name = "Acme\r\nBcc: x@example.com\tStudio";
+    await withOrgContext(db(), otherOrg, (tx) =>
+      tx.execute(
+        sql`insert into core.organization (org_id, slug, name) values (${otherOrg}, 'acme', ${name})`,
+      ),
+    );
+    const { id } = await createInvitation(
+      db(),
+      {
+        orgId: otherOrg,
+        email: "acme@example.com",
+        role: "member",
+        invitedBy: inviter,
+      },
+      { encryptionKey: TEST_KEY },
+    );
+    const { rows } = await withOrgContext(db(), otherOrg, (tx) =>
+      tx.execute<{ body: { data: Record<string, unknown> } }>(
+        sql`select body from core.outbox where body->'data'->>'ref' = ${id}`,
+      ),
+    );
+    const body = rows[0]?.body;
+    if (!body) throw new Error("no job in the outbox");
+    expect(JSON.stringify(body)).not.toContain("Acme");
+
+    // The real SMTP transport, which refuses a line break in the subject,
+    // in front of a fake mail server.
+    const sendMail = vi.fn<SmtpClient["sendMail"]>(async () => ({
+      messageId: "<sent@example.com>",
+    }));
+    const config = readEmailConfig({
+      SMTP_URL: "smtp://mail.example.com",
+      EMAIL_FROM: "noreply@example.com",
+    });
+    if (config.status !== "configured") throw new Error("config not read");
+    const transport = createSmtpTransport(config, {
+      createClient: () => ({ sendMail }),
+    });
+    expect(await run({ orgId: otherOrg, data: body.data }, transport)).toBe(
+      "sent",
+    );
+    expect(sendMail.mock.calls[0]?.[0].subject).toBe(
+      "Invitation to join Acme Bcc: x@example.com Studio on MediaApp",
+    );
+
+    const { rows: records } = await withOrgContext(db(), otherOrg, (tx) =>
+      tx.execute<{ row: string }>(
+        sql`select row_to_json(d)::text as row from core.email_deliveries d where id = ${String(body.data["deliveryId"])}`,
+      ),
+    );
+    expect(JSON.parse(records[0]?.row ?? "{}")).toMatchObject({
+      status: "sent",
+    });
+    expect(records[0]?.row).not.toContain("Acme");
+    expect(records[0]?.row).not.toContain("Invitation to join");
+  });
+
   it("writes in the recipient's profile language, otherwise in English", async () => {
     await addUser("arabic@example.com", "ar");
     await addUser("unset@example.com", null);
@@ -268,7 +332,9 @@ describe("the invitation email", () => {
           : '<html lang="en" dir="ltr">',
       );
       expect(message?.subject).toBe(
-        locale === "ar" ? "دعوتك إلى MediaApp" : "Your invitation to MediaApp",
+        locale === "ar"
+          ? "دعوة للانضمام إلى Alpha & <Co> على MediaApp"
+          : "Invitation to join Alpha & <Co> on MediaApp",
       );
     }
   });

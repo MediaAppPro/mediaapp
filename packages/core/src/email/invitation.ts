@@ -14,9 +14,21 @@ export interface InvitationEmailInput {
   days: number;
 }
 
+/** Line breaks, tabs, other control characters and line separators. */
+const BREAKS = /[\p{Cc}\u2028\u2029]+/gu;
+
 /**
- * The invitation email in one language. The subject holds no user data: no
- * organization and no person.
+ * A name made fit for a subject line: every run of control characters
+ * becomes one space, so a name can never make the transport refuse the
+ * email.
+ */
+export function oneLine(value: string): string {
+  return value.replaceAll(BREAKS, " ").trim();
+}
+
+/**
+ * The invitation email in one language. The subject names the organization,
+ * on one line.
  */
 export function renderInvitationEmail(
   locale: Locale,
@@ -25,6 +37,7 @@ export function renderInvitationEmail(
   const words = wordsOf(locale, INVITATION_EMAIL);
   const values = { organization: organizationName, count: days };
   const expiry = words.plural("expiry", days);
+  const subject = { organization: oneLine(organizationName) };
 
   const text = [
     words.text("body", values),
@@ -40,7 +53,7 @@ export function renderInvitationEmail(
   const href = escapeHtml(link);
   const html = htmlEmail({
     locale,
-    title: words.html("subject"),
+    title: words.html("subject", subject),
     heading: words.html("heading"),
     intro: [words.html("body", values)],
     action: { label: words.html("action"), href },
@@ -53,5 +66,5 @@ export function renderInvitationEmail(
     ],
   });
 
-  return { subject: words.text("subject"), text, html };
+  return { subject: words.text("subject", subject), text, html };
 }

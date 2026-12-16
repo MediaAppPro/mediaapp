@@ -1,6 +1,6 @@
 {
   "invitation": {
-    "subject": "Your invitation to MediaApp",
+    "subject": "Invitation to join {{organization}} on MediaApp",
     "heading": "You are invited",
     "body": "You have been invited to join {{organization}} on MediaApp.",
     "action": "Accept the invitation",
