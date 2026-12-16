@@ -19,7 +19,7 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
-import type { Role } from "@mediaapp/shared";
+import type { AccessSubject, Role } from "@mediaapp/shared";
 import { user } from "./auth-schema.ts";
 
 export * from "./auth-schema.ts";
@@ -1068,9 +1068,8 @@ export const workspaceMembers = coreSchema
   )
   .enableRLS();
 
-/** What an access change was made to. */
-export const ACCESS_SUBJECTS = ["workspace", "workspace_role", "team"] as const;
-export type AccessSubject = (typeof ACCESS_SUBJECTS)[number];
+// What an access change was made to, declared once in shared.
+export { ACCESS_SUBJECTS, type AccessSubject } from "@mediaapp/shared";
 
 /**
  * Every access change, one row each, written in the same transaction as the

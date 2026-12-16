@@ -1,7 +1,8 @@
 // Workspaces and direct workspace membership (module contract, section 20;
 // #105). Every organization has workspace 0, created with it, and the
-// starting workspace roles. Routes come later; this is what core itself
-// writes, acting for the whole organization.
+// starting workspace roles. This is what core itself writes, acting for the
+// whole organization; what owners, admins and managers change through the
+// routes is in `manage.ts`.
 import {
   STARTING_WORKSPACE_ROLES,
   type StartingWorkspaceRole,
@@ -60,7 +61,23 @@ export async function asWholeOrganization<T>(
   }
 }
 
-async function startingRoleId(
+/**
+ * Takes, in `tx`, the organization's lock on which workspaces are open,
+ * held until the transaction ends. Archiving a workspace, removing someone
+ * from a workspace and a new member joining the only workspace each take it
+ * first, so while one workspace is open every member stays in it (#105,
+ * section 6): none of them decides on a count another is about to change.
+ */
+export async function lockOpenWorkspaces(
+  tx: Transaction,
+  orgId: string,
+): Promise<void> {
+  await tx.execute(
+    sql`select pg_advisory_xact_lock(hashtextextended(${`core.open_workspaces:${orgId}`}, 0))`,
+  );
+}
+
+export async function startingRoleId(
   tx: Transaction,
   orgId: string,
   key: StartingWorkspaceRole,
@@ -152,6 +169,7 @@ export async function joinOnlyWorkspace(
   userId: string,
 ): Promise<void> {
   await asWholeOrganization(tx, async () => {
+    await lockOpenWorkspaces(tx, orgId);
     const open = await tx
       .select({ id: workspaces.id })
       .from(workspaces)
@@ -207,43 +225,50 @@ export interface CreatedWorkspace {
 }
 
 /**
- * Creates a workspace named `name`. Its number is taken from the
+ * Creates, in `tx`, a workspace named `name`. Its number is taken from the
  * organization's counter, raised in the same transaction; the row lock on
  * the organization makes concurrent creations wait for each other, so no
  * number is given twice, and a number stays used after its workspace is
- * archived.
+ * archived. The transaction must see every workspace of the organization.
  */
+export async function insertWorkspace(
+  tx: Transaction,
+  orgId: string,
+  name: string,
+): Promise<CreatedWorkspace> {
+  const trimmed = name.trim();
+  const [counter] = await tx
+    .update(organization)
+    .set({
+      nextWorkspaceNumber: sql`${organization.nextWorkspaceNumber} + 1`,
+    })
+    .where(eq(organization.orgId, orgId))
+    .returning({
+      number: sql<number>`${organization.nextWorkspaceNumber} - 1`,
+    });
+  if (!counter) throw new Error(`Organization ${orgId} not found.`);
+  const number = Number(counter.number);
+  const [row] = await tx
+    .insert(workspaces)
+    .values({
+      orgId,
+      name: trimmed,
+      nameKey: nameKey(trimmed),
+      number,
+      position: number,
+    })
+    .returning({ id: workspaces.id, number: workspaces.number });
+  if (!row) throw new Error("Workspace not created.");
+  return row;
+}
+
+/** Creates a workspace named `name`, acting for the whole organization. */
 export function createWorkspace(
   db: Database,
   orgId: string,
   name: string,
 ): Promise<CreatedWorkspace> {
-  const trimmed = name.trim();
   return withOrgContext(db, orgId, (tx) =>
-    asWholeOrganization(tx, async () => {
-      const [counter] = await tx
-        .update(organization)
-        .set({
-          nextWorkspaceNumber: sql`${organization.nextWorkspaceNumber} + 1`,
-        })
-        .where(eq(organization.orgId, orgId))
-        .returning({
-          number: sql<number>`${organization.nextWorkspaceNumber} - 1`,
-        });
-      if (!counter) throw new Error(`Organization ${orgId} not found.`);
-      const number = Number(counter.number);
-      const [row] = await tx
-        .insert(workspaces)
-        .values({
-          orgId,
-          name: trimmed,
-          nameKey: nameKey(trimmed),
-          number,
-          position: number,
-        })
-        .returning({ id: workspaces.id, number: workspaces.number });
-      if (!row) throw new Error("Workspace not created.");
-      return row;
-    }),
+    asWholeOrganization(tx, () => insertWorkspace(tx, orgId, name)),
   );
 }
