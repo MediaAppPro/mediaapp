@@ -1204,12 +1204,17 @@ function useInvitations(api: Api | undefined, loaded: Invitations) {
   } | null>(null);
   const invitations = read?.from === loaded ? read.list : loaded;
   const reads = useRef(0);
+  // Each read is numbered: an answer to an older read than the newest is
+  // dropped, so a list from before a Resend never replaces one from after.
+  const asked = useRef(0);
   const reload = useCallback(async () => {
     if (!api) return;
+    const turn = ++asked.current;
     try {
       const list = await listInvitations(api);
-      setRead({ from: loaded, list });
+      if (turn === asked.current) setRead({ from: loaded, list });
     } catch {
+      if (turn !== asked.current) return;
       // Kept as it was; read again later while an email is on its way.
       setRead((last) => ({
         from: loaded,
