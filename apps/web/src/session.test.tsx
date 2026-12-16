@@ -6,6 +6,7 @@
 import {
   LOCALES,
   type Bootstrap,
+  type InvitationDelivery,
   type Locale,
   type SessionUser,
   accountRoutes,
@@ -39,12 +40,18 @@ import {
 import notes from "./fixtures/notes/index.ts";
 import {
   type Member,
+  type PendingInvitation,
   changeMemberRole,
+  deliveryOf,
+  emailsUnderWay,
   fullLink,
   inviteMember,
+  listInvitations,
   listMembers,
   mayRemove,
+  nextRead,
   removeMember,
+  renewInvitation,
   reversible,
   rolesToGive,
   rolesToInvite,
@@ -79,7 +86,11 @@ import {
   signInToAccept,
   signOut,
 } from "./session.ts";
-import { InvitationMade } from "./pages/members.tsx";
+import {
+  InvitationForm,
+  InvitationMade,
+  type MadeInvitation,
+} from "./pages/members.tsx";
 import { PendingWork } from "./pages/modules.tsx";
 
 const user: SessionUser = {
@@ -1317,6 +1328,8 @@ describe("the modules page", () => {
 });
 
 const MEMBERS = "GET /api/organizations/current/members";
+const INVITATIONS = "GET /api/organizations/current/invitations";
+const NONE_PENDING: Answer = [200, { emailing: true, invitations: [] }];
 const person = (
   n: number,
   name: string,
@@ -1336,6 +1349,18 @@ const hana = person(22, "Hana S.", "admin");
 // At midday UTC: the same day in nearly every time zone the tests run in.
 const yusuf = person(23, "Yusuf A.", "member", "2026-12-09T12:00:00.000Z");
 const viewer = (role: Member["role"]) => ({ userId: user.id, role });
+const pending = (
+  n: number,
+  role: Member["role"],
+  delivery: InvitationDelivery,
+): PendingInvitation => ({
+  id: `0198f2c4-7b8e-7a51-9b3c-2f4d6e8a0d${String(n).padStart(2, "0")}`,
+  email: `invited${n}@example.com`,
+  role,
+  createdAt: "2026-12-14T12:00:00.000Z",
+  expiresAt: "2026-12-21T12:00:00.000Z",
+  delivery,
+});
 
 describe("the members page", () => {
   it("offers the roles the server would accept, and no others", () => {
@@ -1410,7 +1435,7 @@ describe("the members page", () => {
       [`DELETE ${one}`]: [204],
       "POST /api/organizations/current/invitations": [
         [201, { id: yusuf.userId, link: "/invite#org=a&token=b" }],
-        [201, { id: yusuf.userId }],
+        [201, { id: yusuf.userId, emailed: true }],
       ],
     });
     expect(await listMembers(api)).toEqual(members);
@@ -1419,16 +1444,20 @@ describe("the members page", () => {
     await removeMember(api, yusuf.userId);
     expect(calls[2]?.route).toBe(`DELETE ${one}`);
 
-    // The answer carries the link to copy; an answer without one has none.
+    // The answer carries the link to copy; an emailed one has none.
     const input = { email: "  new@example.com ", role: "member" as const };
     expect(await inviteMember(api, input)).toEqual({
+      id: yusuf.userId,
       link: "/invite#org=a&token=b",
     });
     expect(calls[3]?.body).toEqual({
       email: "new@example.com",
       role: "member",
     });
-    expect(await inviteMember(api, input)).toEqual({});
+    expect(await inviteMember(api, input)).toEqual({
+      id: yusuf.userId,
+      emailed: true,
+    });
   });
 
   it("keeps the server's answer when a change is refused", async () => {
@@ -1453,6 +1482,7 @@ describe("the members page", () => {
       "/settings/members",
       {
         [MEMBERS]: [200, { members }],
+        [INVITATIONS]: NONE_PENDING,
       },
     );
     expect(html).toMatch(/<h1[^>]*>Members<\/h1>/);
@@ -1505,7 +1535,10 @@ describe("the members page", () => {
       ready("admin"),
       "en",
       "/settings/members",
-      { [MEMBERS]: [200, { members: [hana, yusuf, zainab("member")] }] },
+      {
+        [MEMBERS]: [200, { members: [hana, yusuf, zainab("member")] }],
+        [INVITATIONS]: NONE_PENDING,
+      },
     );
     expect(html).not.toContain("Change the role of Yusuf A.");
     expect(html).not.toContain('aria-label="Remove Yusuf A."');
@@ -1521,6 +1554,7 @@ describe("the members page", () => {
       "/settings/members",
       {
         [MEMBERS]: [200, { members }],
+        [INVITATIONS]: NONE_PENDING,
       },
     );
     const [admin = "", member = "", own = ""] = html.split("<tr").slice(2);
@@ -1539,6 +1573,7 @@ describe("the members page", () => {
       "/settings/members",
       {
         [MEMBERS]: [200, { members: [zainab("owner")] }],
+        [INVITATIONS]: NONE_PENDING,
       },
     );
     expect(html).toMatch(/<h1[^>]*>الأعضاء<\/h1>/);
@@ -1550,9 +1585,10 @@ describe("the members page", () => {
   });
 
   it("gives the link to pass on where no email is sent", async () => {
-    const said = async (
+    const rendered = async (
       locale: Locale,
-      made: { email: string; link?: string; emailed?: true },
+      made: MadeInvitation,
+      options: { emailing?: boolean; delivery?: InvitationDelivery } = {},
     ) =>
       renderToString(
         <I18nextProvider i18n={await createI18n(locale, [notes])}>
@@ -1560,12 +1596,19 @@ describe("the members page", () => {
           <Dialog open>
             <InvitationMade
               invitation={made}
+              delivery={options.delivery ?? "queued"}
+              emailing={options.emailing ?? false}
               origin="https://media.example"
               copy={() => Promise.resolve()}
+              onRenew={() => Promise.resolve()}
             />
           </Dialog>
         </I18nextProvider>,
       );
+    // The address is isolated from the sentence around it; read without that.
+    const said = async (...args: Parameters<typeof rendered>) =>
+      (await rendered(...args)).replace(/[\u2068\u2069]/g, "");
+    const id = yusuf.userId;
     const email = "new@example.com";
     const path = `/invite#org=${north.orgId}&token=one-time-secret`;
     expect(fullLink(path, "https://media.example")).toBe(
@@ -1573,37 +1616,181 @@ describe("the members page", () => {
     );
 
     // The whole address, in a field that can be copied from.
-    const linked = await said("en", { email, link: path });
+    const linked = await said("en", { id, email, link: path });
     expect(linked).toContain("Send this link to new@example.com");
+    expect(await rendered("ar", { id, email, link: path })).toContain(
+      "\u2068new@example.com\u2069",
+    );
     const field = tagWith(linked, 'aria-label="Invitation link"');
     expect(field).toContain("readOnly");
     expect(field).toContain(
       `value="https://media.example${path.replace("&", "&amp;")}"`,
     );
     expect(linked).toMatch(/<button[^>]*>.*Copy link<\/button>/);
+    expect(linked).toContain("sends no email");
     expect(linked).toContain("works once, and expires after 7 days.");
-    const arabic = await said("ar", { email, link: path });
+    const arabic = await said("ar", { id, email, link: path });
     expect(arabic).toContain("وتنتهي صلاحيته بعد 7 أيام.");
     expect(arabic).not.toMatch(OTHER_DIGITS);
 
-    // Emailed: on its way, and the link can still be copied.
-    const mailed = await said("en", { email, link: path, emailed: true });
+    // Copied instead of emailed: it says the earlier invitation is gone.
+    const replaced = await said(
+      "en",
+      { id, email, link: path, replaced: true },
+      { emailing: true },
+    );
+    expect(replaced).toContain("replaces the earlier invitation");
+    expect(replaced).not.toContain("sends no email");
+    const replacedArabic = await said(
+      "ar",
+      { id, email, link: path, replaced: true },
+      { emailing: true },
+    );
+    expect(replacedArabic).toContain("يحلّ هذا الرابط محلّ الدعوة السابقة");
+
+    // Emailed: on its way, where it stands, and no link to show.
+    const mailed = await said("en", { id, email, emailed: true });
     expect(mailed).toContain("Invitation sent");
     expect(mailed).toContain("on its way to new@example.com.");
-    expect(mailed).toContain("expires after 7 days.");
-    expect(mailed).not.toContain("sends no email");
-    expect(mailed).toMatch(/<button[^>]*>.*Copy link<\/button>/);
-    const mailedArabic = await said("ar", { email, link: path, emailed: true });
+    expect(mailed).toContain("Email queued");
+    expect(mailed).not.toContain("<input");
+    expect(mailed).toMatch(/<button[^>]*>.*Resend<\/button>/);
+    expect(mailed).toMatch(/<button[^>]*>.*Copy link instead<\/button>/);
+    const failed = await said(
+      "en",
+      { id, email, emailed: true },
+      { emailing: true, delivery: "failed" },
+    );
+    expect(failed).toContain("Email not delivered");
+    expect(failed).toContain("could not be delivered");
+    const mailedArabic = await said(
+      "ar",
+      { id, email, emailed: true },
+      { delivery: "sent" },
+    );
     expect(mailedArabic).toContain("أُرسلت الدعوة");
-    expect(mailedArabic).toContain("بعد 7 أيام.");
-    expect(mailedArabic).not.toMatch(OTHER_DIGITS);
+    expect(mailedArabic).toContain("أُرسلت الرسالة");
+    expect(mailedArabic).toContain("نسخ الرابط بدلًا من ذلك");
+  });
 
-    // With no link there is none to show.
-    const sent = await said("en", { email });
-    expect(sent).toContain("Invitation sent");
-    expect(sent).toContain("on its way to new@example.com.");
-    expect(sent).not.toContain("<input");
-    expect(sent).not.toContain("Copy link");
+  it("says the email is not set up in the form, only when it is not", async () => {
+    const form = async (locale: Locale, emailing: boolean) =>
+      renderToString(
+        <I18nextProvider i18n={await createI18n(locale, [notes])}>
+          <Dialog open>
+            <InvitationForm
+              roles={["member", "admin"]}
+              emailing={emailing}
+              onInvite={() => Promise.resolve({ id: yusuf.userId })}
+              onMade={() => undefined}
+            />
+          </Dialog>
+        </I18nextProvider>,
+      );
+    const without = await form("en", false);
+    // The note, and nothing else about why: no status, no setting.
+    expect(without.match(/<p role="note"[^>]*>([^<]*)<\/p>/)?.[1]).toBe(
+      "Email is not set up for this install, so no email is sent: you get a link to pass on yourself.",
+    );
+    expect(await form("ar", false)).toContain(
+      "البريد الإلكتروني غير مُعَدّ في هذه النسخة",
+    );
+    const mailing = await form("en", true);
+    expect(mailing).not.toContain('role="note"');
+    expect(mailing).not.toContain("Email is not set up");
+  });
+
+  it("reads the invitations and renews them through the declared routes", async () => {
+    const one = pending(1, "member", "failed");
+    const renew = `POST /api/organizations/current/invitations/${one.id}/renew`;
+    const { api, calls } = server({
+      [INVITATIONS]: [200, { emailing: true, invitations: [one] }],
+      [renew]: [
+        [201, { id: yusuf.userId, emailed: true }],
+        [
+          201,
+          { id: hana.userId, link: "/invite#org=a&token=c", emailed: false },
+        ],
+      ],
+    });
+    expect(await listInvitations(api)).toEqual({
+      emailing: true,
+      invitations: [one],
+    });
+    expect(await renewInvitation(api, one.id, "email")).toEqual({
+      id: yusuf.userId,
+      emailed: true,
+    });
+    expect(calls[1]?.body).toEqual({ by: "email" });
+    expect(await renewInvitation(api, one.id, "link")).toEqual({
+      id: hana.userId,
+      link: "/invite#org=a&token=c",
+    });
+    expect(calls[2]?.body).toEqual({ by: "link" });
+  });
+
+  it("follows where an email stands, and reads less often as it waits", () => {
+    const list = [pending(1, "member", "sent"), pending(2, "admin", "failed")];
+    expect(deliveryOf(list, list[1]?.id ?? "")).toBe("failed");
+    // Just made, not listed yet: on its way.
+    expect(deliveryOf(list, yusuf.userId)).toBe("queued");
+    expect(emailsUnderWay(list)).toBe(false);
+    expect(emailsUnderWay([...list, pending(3, "member", "queued")])).toBe(
+      true,
+    );
+    expect(emailsUnderWay([pending(4, "member", "none")])).toBe(false);
+    expect(nextRead(0)).toBe(5_000);
+    expect(nextRead(1)).toBe(7_500);
+    expect(nextRead(20)).toBe(60_000);
+  });
+
+  it("lists pending invitations with where each email stands", async () => {
+    const invitations = [
+      pending(1, "member", "queued"),
+      pending(2, "admin", "sent"),
+      pending(3, "member", "failed"),
+      pending(4, "owner", "none"),
+    ];
+    const page = (locale: Locale, emailing: boolean) =>
+      renderSession(ready("admin"), locale, "/settings/members", {
+        [MEMBERS]: [200, { members: [zainab("admin"), yusuf] }],
+        [INVITATIONS]: [200, { emailing, invitations }],
+      });
+    const html = await page("en", true);
+    expect(html).toMatch(/<h2[^>]*>Pending invitations<\/h2>/);
+    const tables = html.split("<table");
+    const rows = (tables[2] ?? "").split("<tr").slice(2);
+    expect(rows).toHaveLength(4);
+    const [queued = "", sent = "", failed = "", owner = ""] = rows;
+    expect(queued).toContain("invited1@example.com");
+    expect(queued).toContain("Email queued");
+    expect(sent).toContain("Admin");
+    expect(sent).toContain("Email sent");
+    expect(failed).toContain("Email not delivered");
+    expect(failed).toContain("text-destructive");
+    expect(owner).toContain("Link only");
+    // Resend and Copy link, where the admin may invite with that role.
+    expect(failed).toContain(
+      'aria-label="Resend the invitation to invited3@example.com"',
+    );
+    expect(failed).toContain(
+      'aria-label="Copy a new link for invited3@example.com"',
+    );
+    expect(owner).not.toContain("<button");
+    // No link and no token anywhere on the page.
+    expect(html).not.toContain("/invite#");
+    expect(html).not.toContain("token");
+
+    // Without email there is no Resend; Copy link stays.
+    const plain = await page("en", false);
+    expect(plain).not.toContain("Resend");
+    expect(plain).toContain("Copy a new link for invited3@example.com");
+
+    const arabic = await page("ar", true);
+    expect(arabic).toContain("دعوات قيد الانتظار");
+    expect(arabic).toContain("لم تُسلَّم الرسالة");
+    expect(arabic).toContain("إعادة الإرسال");
+    expect(arabic).not.toMatch(OTHER_DIGITS);
   });
 
   it("says why when the list could not be read, and offers to try again", async () => {
@@ -1613,6 +1800,7 @@ describe("the members page", () => {
       "/settings/members",
       {
         [MEMBERS]: [503, refused("error.service.unavailable")],
+        [INVITATIONS]: NONE_PENDING,
       },
     );
     expect(html).toMatch(/<h1[^>]*>Members<\/h1>/);
@@ -1627,6 +1815,7 @@ describe("the members page", () => {
       "/settings/members",
       {
         [MEMBERS]: [200, { members: [zainab("member")] }],
+        [INVITATIONS]: NONE_PENDING,
       },
     );
     expect(html).toMatch(/<h1[^>]*>Page not found<\/h1>/);

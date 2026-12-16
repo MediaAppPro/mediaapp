@@ -176,6 +176,13 @@
       "when": 1797431422205,
       "tag": "0024_parked_job_workspace",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1797437184335,
+      "tag": "0025_invitation_email_delivery",
+      "breakpoints": true
     }
   ]
 }

@@ -39,7 +39,7 @@ import {
   ProgrammesPage,
 } from "./items/programmes.tsx";
 import { TrashFailed, TrashLoading, TrashPage } from "./items/trash.tsx";
-import { listMembers } from "./member-admin.ts";
+import { listInvitations, listMembers } from "./member-admin.ts";
 import { isAdmin, listModules } from "./module-admin.ts";
 import { type NavigationItem, navigationFor } from "./navigation.ts";
 import { type UnreadCount, createUnreadCount } from "./notifications/count.ts";
@@ -173,10 +173,14 @@ function createRouteTree(moduleRoutes: (root: AnyRoute) => AnyRoute[]) {
     beforeLoad: ({ context }) => {
       if (!isAdmin(context.role)) throw notFound();
     },
-    loader: ({ context }) => {
+    loader: async ({ context }) => {
       const { api } = context;
       if (!api) throw notFound();
-      return listMembers(api);
+      const [members, invitations] = await Promise.all([
+        listMembers(api),
+        listInvitations(api),
+      ]);
+      return { members, invitations };
     },
     component: MembersPage,
     pendingComponent: MembersLoading,

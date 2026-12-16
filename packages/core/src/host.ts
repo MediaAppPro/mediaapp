@@ -203,8 +203,11 @@ export {
   INVITATION_DAYS,
   acceptInvitation,
   createInvitation,
+  invitationDelivery,
   invitationLink,
+  listInvitations,
   previewInvitation,
+  renewInvitation,
 } from "./organizations/invitations.ts";
 export type {
   AcceptingUser,
@@ -212,6 +215,8 @@ export type {
   InvitationEmailing,
   InvitationInput,
   InvitationPreview,
+  InvitationRenewal,
+  PendingInvitation,
 } from "./organizations/invitations.ts";
 export {
   changeMemberRole,
