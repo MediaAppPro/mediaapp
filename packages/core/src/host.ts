@@ -45,6 +45,23 @@ export type {
 } from "./email/config.ts";
 export { readEmailConfig } from "./email/config.ts";
 export {
+  EMAIL_ATTEMPTS,
+  EMAIL_FIRST_RETRY_MS,
+  EMAIL_SEND_JOB,
+  EmailDeliveryBusy,
+  queueEmail,
+  sendQueuedEmail,
+} from "./email/send.ts";
+export type {
+  EmailContent,
+  EmailJobServices,
+  EmailKind,
+  EmailKinds,
+  EmailSendData,
+  EmailSendOutcome,
+  EmailToQueue,
+} from "./email/send.ts";
+export {
   SMTP_TIMEOUTS,
   createSmtpTransport,
   toEmailError,
@@ -124,7 +141,7 @@ export {
   discardParkedJobs,
   releaseParkedJobs,
 } from "./modules/jobs.ts";
-export { createModuleRuntime } from "./modules/runtime.ts";
+export { EMAIL_JOB_OPTIONS, createModuleRuntime } from "./modules/runtime.ts";
 export { createDailyJobs } from "./modules/daily-jobs.ts";
 export type {
   DailyJob,

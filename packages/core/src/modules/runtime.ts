@@ -3,6 +3,14 @@ import { inArray, sql } from "drizzle-orm";
 import type { Redis } from "ioredis";
 import type { Database, Transaction } from "../db/client.ts";
 import { outbox } from "../db/schema.ts";
+import {
+  EMAIL_ATTEMPTS,
+  EMAIL_FIRST_RETRY_MS,
+  EMAIL_SEND_JOB,
+  type EmailKinds,
+  sendQueuedEmail,
+} from "../email/send.ts";
+import type { EmailService } from "../email/test-email.ts";
 import { ITEMS_INDEX_JOB } from "../items/common.ts";
 import { indexItems } from "../items/jobs.ts";
 import {
@@ -46,6 +54,12 @@ export interface ModuleRuntimeOptions {
   concurrency?: number;
   /** Passed to every handler's `ctx`; see `createModuleContext`. */
   slowTransactionMs?: number;
+  /**
+   * The install's email and the kinds of email core sends, for the
+   * `core.email-send` job. Without a transport, queued emails fail as
+   * `error.email.not_configured`.
+   */
+  email?: { service?: EmailService | undefined; kinds?: EmailKinds };
 }
 
 export interface ModuleRuntime {
@@ -81,6 +95,16 @@ const JOB_OPTIONS: JobsOptions = {
   removeOnFail: { age: 7 * 86_400 },
 };
 
+/**
+ * Email rides out a mail server outage: the first retry after 30 seconds,
+ * each wait twice the last, about four hours in all (#104).
+ */
+export const EMAIL_JOB_OPTIONS: JobsOptions = {
+  ...JOB_OPTIONS,
+  attempts: EMAIL_ATTEMPTS,
+  backoff: { type: "exponential", delay: EMAIL_FIRST_RETRY_MS },
+};
+
 /** Runs `work` in a transaction that may read every organization's outbox. */
 function asRelay<T>(
   db: Database,
@@ -106,6 +130,7 @@ export function createModuleRuntime({
   batchSize = 100,
   concurrency = 10,
   slowTransactionMs,
+  email,
 }: ModuleRuntimeOptions): ModuleRuntime {
   const events = new Queue<Delivery>("events", { connection, prefix });
   const jobs = new Queue<QueuedJob>("jobs", { connection, prefix });
@@ -174,7 +199,10 @@ export function createModuleRuntime({
         runs.push({
           name: job.name,
           data: job,
-          opts: { ...JOB_OPTIONS, jobId: row.id },
+          opts: {
+            ...(job.name === EMAIL_SEND_JOB ? EMAIL_JOB_OPTIONS : JOB_OPTIONS),
+            jobId: row.id,
+          },
         });
       }
     }
@@ -246,6 +274,19 @@ export function createModuleRuntime({
     }
     if (queued.name === NOTIFICATION_DELIVERY_JOB) {
       await deliverNotification(services, registry, queued);
+      return;
+    }
+    if (queued.name === EMAIL_SEND_JOB) {
+      await sendQueuedEmail(
+        {
+          db: services.db,
+          encryptionKey: services.encryptionKey,
+          email: email?.service,
+          kinds: email?.kinds ?? {},
+          log: log.child({ jobId: queued.id }),
+        },
+        queued,
+      );
       return;
     }
     await runLifecycle(queued);
