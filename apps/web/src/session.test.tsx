@@ -1648,29 +1648,45 @@ describe("the members page", () => {
     );
     expect(replacedArabic).toContain("يحلّ هذا الرابط محلّ الدعوة السابقة");
 
-    // Emailed: on its way, where it stands, and no link to show.
-    const mailed = await said("en", { id, email, emailed: true });
+    // Emailed: on its way, where it stands, and the link to copy as well.
+    const mailed = await said(
+      "en",
+      { id, email, link: path, emailed: true },
+      { emailing: true },
+    );
     expect(mailed).toContain("Invitation sent");
     expect(mailed).toContain("on its way to new@example.com.");
+    expect(mailed).toContain("You can also copy the link");
+    expect(mailed).toContain("expires after 7 days.");
+    expect(mailed).not.toContain("sends no email");
     expect(mailed).toContain("Email queued");
-    expect(mailed).not.toContain("<input");
+    expect(tagWith(mailed, 'aria-label="Invitation link"')).toContain(
+      `value="https://media.example${path.replace("&", "&amp;")}"`,
+    );
+    expect(mailed).toMatch(/<button[^>]*>.*Copy link<\/button>/);
     expect(mailed).toMatch(/<button[^>]*>.*Resend<\/button>/);
-    expect(mailed).toMatch(/<button[^>]*>.*Copy link instead<\/button>/);
+    expect(mailed).not.toContain("Copy link instead");
     const failed = await said(
       "en",
-      { id, email, emailed: true },
+      { id, email, link: path, emailed: true },
       { emailing: true, delivery: "failed" },
     );
     expect(failed).toContain("Email not delivered");
     expect(failed).toContain("could not be delivered");
     const mailedArabic = await said(
       "ar",
-      { id, email, emailed: true },
-      { delivery: "sent" },
+      { id, email, link: path, emailed: true },
+      { emailing: true, delivery: "sent" },
     );
     expect(mailedArabic).toContain("أُرسلت الدعوة");
     expect(mailedArabic).toContain("أُرسلت الرسالة");
-    expect(mailedArabic).toContain("نسخ الرابط بدلًا من ذلك");
+    expect(mailedArabic).toContain("بعد 7 أيام.");
+    expect(mailedArabic).not.toMatch(OTHER_DIGITS);
+
+    // An answer without a link offers a new one in its place.
+    const unlinked = await said("en", { id, email, emailed: true });
+    expect(unlinked).not.toContain("<input");
+    expect(unlinked).toMatch(/<button[^>]*>.*Copy link instead<\/button>/);
   });
 
   it("says the email is not set up in the form, only when it is not", async () => {

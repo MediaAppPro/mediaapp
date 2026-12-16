@@ -149,7 +149,7 @@ describe("the invitation email", () => {
     const recipient = "new@example.com";
     const { id, link, emailed } = await invite(recipient);
     expect(emailed).toBe(true);
-    // Core returns the link; the route keeps it from an emailed invitation.
+    // The copy-link path stays: the inviter still gets the link.
     expect(link).toMatch(/^\/invite#org=.+&token=.+$/);
     const token = tokenOf(link);
     const fullLink = `${PUBLIC_URL}${link}`;

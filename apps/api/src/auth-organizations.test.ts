@@ -327,7 +327,7 @@ describe("organizations and invitations", () => {
       expect(fromB.rows).toHaveLength(0);
     });
 
-    it("queues the email and gives no link when email is set up", async () => {
+    it("queues the email and still returns the link when email is set up", async () => {
       const withEmail = buildTestApp(database.client, cache, {
         multiTenant: true,
         email: {
@@ -344,8 +344,7 @@ describe("organizations and invitations", () => {
       });
       await withEmail.close();
       expect(response.statusCode).toBe(201);
-      // Copy link, which replaces the invitation, is the way to its link.
-      expect(response.json().link).toBeUndefined();
+      expect(response.json().link).toMatch(/^\/invite#org=.+&token=.+$/);
       expect(response.json().emailed).toBe(true);
       const { rows } = await withOrgContext(database.client.db, orgA, (tx) =>
         tx.execute<{ status: string }>(

@@ -142,10 +142,9 @@ export function DeliveryBadge(props: { delivery: InvitationDelivery }) {
 }
 
 /**
- * What is shown once an invitation is made. Emailed: where the email stands,
- * with Resend and Copy link instead, which each replace the invitation.
- * Otherwise the link, which the server gives only this once, with a button
- * that copies it.
+ * What is shown once an invitation is made: when it was emailed, where the
+ * email stands, with Resend, which replaces the invitation; and the link,
+ * which the server gives only this once, with a button that copies it.
  */
 export function InvitationMade(props: {
   invitation: MadeInvitation;
@@ -193,27 +192,29 @@ export function InvitationMade(props: {
       .finally(() => setRenewing(false));
   };
 
-  const description =
-    link === undefined
+  const sent = emailed === true || link === undefined;
+  const description = sent
+    ? link === undefined
       ? t("app.members.invite.sent", { email })
-      : replaced
-        ? t("app.members.invite.link.replaced", { count: INVITATION_DAYS })
-        : props.emailing
-          ? t("app.members.invite.link.plain", { count: INVITATION_DAYS })
-          : t("app.members.invite.link", { count: INVITATION_DAYS });
+      : t("app.members.invite.sent.link", { email, count: INVITATION_DAYS })
+    : replaced
+      ? t("app.members.invite.link.replaced", { count: INVITATION_DAYS })
+      : props.emailing
+        ? t("app.members.invite.link.plain", { count: INVITATION_DAYS })
+        : t("app.members.invite.link", { count: INVITATION_DAYS });
 
   return (
     <>
       <DialogHeader>
         <DialogTitle>
-          {link === undefined
+          {sent
             ? t("app.members.invite.sent.title")
             : t("app.members.invite.link.title", { email })}
         </DialogTitle>
         <DialogDescription>{description}</DialogDescription>
       </DialogHeader>
       {failure ? <Failure>{errorMessage(t, failure)}</Failure> : null}
-      {link === undefined && emailed === true ? (
+      {emailed === true ? (
         <div className="flex flex-col gap-3">
           <div className="flex flex-wrap items-center gap-2 ps-4">
             <span id={statusLabel} className="text-sm font-medium">
@@ -239,15 +240,18 @@ export function InvitationMade(props: {
                 <SendIcon aria-hidden="true" />
                 {t("app.members.invitations.resend")}
               </Button>
-              <Button
-                type="button"
-                variant="secondary"
-                disabled={renewing}
-                onClick={() => renew("link")}
-              >
-                <LinkIcon aria-hidden="true" />
-                {t("app.members.invite.copy_instead")}
-              </Button>
+              {/* Without a link to show, a new one is had in its place. */}
+              {link === undefined ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={renewing}
+                  onClick={() => renew("link")}
+                >
+                  <LinkIcon aria-hidden="true" />
+                  {t("app.members.invite.copy_instead")}
+                </Button>
+              ) : null}
             </div>
           ) : null}
         </div>

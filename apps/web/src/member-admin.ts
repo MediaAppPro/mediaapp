@@ -54,8 +54,8 @@ export function invitationRequest(input: InvitationInput): InvitationInput {
 }
 
 /**
- * A new invitation, as the server answers: the link only when it was not
- * emailed, the one time the app can read it.
+ * A new invitation, as the server answers: with its link, the one time the
+ * app can read it, and whether it was also emailed.
  */
 export interface NewInvitation {
   id: string;
@@ -74,8 +74,8 @@ const newInvitation = (answer: {
 });
 
 /**
- * Invites someone. While the installation sends email, the invitation is
- * emailed and the answer has no link; otherwise it carries the link to copy.
+ * Invites someone. The answer carries the link to copy; while the
+ * installation sends email, the invitation is emailed too.
  */
 export async function inviteMember(
   api: Api,

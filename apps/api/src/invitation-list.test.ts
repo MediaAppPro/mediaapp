@@ -178,9 +178,9 @@ describe("pending invitations", () => {
     await deliver(sent.id, "sent");
     await deliver(failed.id, "failed");
 
-    // Emailed: the link is not given, so that Copy link is the one way to it.
+    // Emailed or not, the answer to the invite carries the link, once.
     expect(queued.emailed).toBe(true);
-    expect(queued.link).toBeUndefined();
+    expect(queued.link).toMatch(/^\/invite#org=.+&token=.+$/);
     expect(linked.emailed).toBe(false);
     expect(linked.link).toMatch(/^\/invite#org=.+&token=.+$/);
 
@@ -211,6 +211,7 @@ describe("pending invitations", () => {
       ]);
     }
     expect(raw).not.toContain(valuesOf(linked.link ?? "").token);
+    expect(raw).not.toContain(valuesOf(queued.link ?? "").token);
     expect(raw).not.toContain("token");
     expect(raw).not.toContain("/invite");
   });
@@ -270,7 +271,7 @@ describe("pending invitations", () => {
     });
   });
 
-  it("resends by replacing the invitation with a new email, and gives no link", async () => {
+  it("resends by replacing the invitation with a new email and a new link", async () => {
     const first = await invite(mailing, "resend@example.com", "admin");
     await deliver(first.id, "failed");
     const response = await request(mailing, "POST", renewUrl(first.id), owner, {
@@ -279,8 +280,11 @@ describe("pending invitations", () => {
     expect(response.statusCode).toBe(201);
     expect(response.json()).toEqual({
       id: expect.any(String),
+      link: expect.stringMatching(/^\/invite#org=.+&token=.+$/),
       emailed: true,
     });
+    expect(await opens(response.json().link)).toBe(true);
+    expect(await opens(first.link ?? "")).toBe(false);
     const renewed = await listed("resend@example.com");
     // The same role, a new invitation, and a new email on its way.
     expect(renewed).toMatchObject({

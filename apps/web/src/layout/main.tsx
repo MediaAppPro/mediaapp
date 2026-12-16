@@ -119,7 +119,7 @@ function fakeApi(mode: "answer" | "wait" | "fail"): Api {
     if (route === accountRoutes.listInvitations) {
       return { emailing: page !== "members-no-email", invitations };
     }
-    // A new invitation: emailed where email is set up, otherwise a link.
+    // A new invitation, with its link: also emailed where email is set up.
     if (
       route === accountRoutes.createInvitation ||
       route === accountRoutes.renewInvitation
@@ -127,13 +127,11 @@ function fakeApi(mode: "answer" | "wait" | "fail"): Api {
       const emailed =
         page !== "members-no-email" &&
         (input?.body as { by?: string } | undefined)?.by !== "link";
-      return emailed
-        ? { id: "0198f2c4-7b8e-7a51-9b3c-2f4d6e8a0c39", emailed }
-        : {
-            id: "0198f2c4-7b8e-7a51-9b3c-2f4d6e8a0c38",
-            link: "/invite#org=0198f2c4-7b8e-7a51-9b3c-2f4d6e8a0c12&token=made-up-token-for-the-layout-page",
-            emailed,
-          };
+      return {
+        id: `0198f2c4-7b8e-7a51-9b3c-2f4d6e8a0c3${emailed ? 9 : 8}`,
+        link: "/invite#org=0198f2c4-7b8e-7a51-9b3c-2f4d6e8a0c12&token=made-up-token-for-the-layout-page",
+        emailed,
+      };
     }
     if (
       route === profileRoutes.getProfile ||

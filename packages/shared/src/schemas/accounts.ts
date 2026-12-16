@@ -38,8 +38,8 @@ export const INVITATION_RENEWALS = ["email", "link"] as const;
 export type InvitationRenewal = (typeof INVITATION_RENEWALS)[number];
 
 /**
- * A new invitation. `link` is there only when it was not emailed: it is the
- * one time the server gives it. `emailed` says whether it was emailed.
+ * A new invitation. `link`, which core always returns, is the one time the
+ * server gives it. `emailed` says whether it was also emailed.
  */
 const madeInvitation = z.object({
   id,

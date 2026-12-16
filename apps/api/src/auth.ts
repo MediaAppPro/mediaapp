@@ -4,7 +4,6 @@ import {
   type Cache,
   CoreError,
   type Cooldown,
-  type CreatedInvitation,
   type Database,
   type EmailService,
   type ModuleWorkspace,
@@ -383,14 +382,6 @@ export function registerAuth(
       ? { encryptionKey: services.encryptionKey }
       : undefined;
 
-  /**
-   * What a new invitation answers with: the link only when it was not
-   * emailed. An emailed invitation's link is had with Copy link, which
-   * replaces it.
-   */
-  const oneTimeLink = ({ id, link, emailed }: CreatedInvitation) =>
-    emailed ? { id, emailed } : { id, link, emailed };
-
   const requireAdmin = async (request: FastifyRequest) => {
     const context = await requireOrganization(request);
     if (context.role !== "owner" && context.role !== "admin") {
@@ -417,7 +408,7 @@ export function registerAuth(
         },
         emailing(),
       );
-      return reply.status(201).send(oneTimeLink(created));
+      return reply.status(201).send(created);
     },
   });
 
@@ -461,7 +452,7 @@ export function registerAuth(
         },
         sending,
       );
-      return reply.status(201).send(oneTimeLink(renewed));
+      return reply.status(201).send(renewed);
     },
   });
 
