@@ -48,8 +48,8 @@ export function invitationRequest(input: InvitationInput): InvitationInput {
 }
 
 /**
- * Invites someone. The answer carries the link only when the installation
- * sends no email: it is then the one time the link can be read.
+ * Invites someone. The answer carries the link to copy, the one time the
+ * app can read it; while the installation sends email, it is emailed too.
  */
 export async function inviteMember(
   api: Api,

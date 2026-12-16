@@ -103,6 +103,10 @@ Outgoing email is set once for the whole install, in `SMTP_URL` and
 `EMAIL_FROM`. Set both to turn email on. With neither set, the API works
 without email.
 
+While email is on, invitations are also emailed; without it, the inviter
+copies the link (see
+[Invitations](/docs/accounts-and-organizations#invitations)).
+
 ```sh
 SMTP_URL=smtps://user:password@mail.example.com:465
 EMAIL_FROM=MediaApp <noreply@example.com>

@@ -161,10 +161,22 @@ sure an old role cannot stay in the cache. Try again once Valkey is back.
 Owners and admins invite people by email address and role, with **Invite** on
 the Members page. A role above your own is not offered.
 
-- **No email sender configured:** the invitation is created and its link is
-  shown once, with a button that copies it, to send any way you like. To get a new link, invite the
-  same address again; the earlier link stops working.
-- **Email sender configured:** the link is emailed to the invited address.
+The invitation is created and its link is shown once, with a button that
+copies it, to send any way you like. To get a new link, invite the same
+address again; the earlier link stops working.
+
+When email is set up (see [Configuration](/docs/configuration#email)), the
+link is also emailed to the invited address, in plain text and HTML:
+
+- The email is sent in the background, so the invitation never waits for the
+  mail server, and a server that is down is tried again for about four hours.
+- It is written in the language the person chose on their profile when they
+  already have an account, and in English otherwise. The Arabic email reads
+  right to left. Numbers use Latin digits in both languages.
+- The subject names no organization and no person.
+- When the invitation is replaced, used or has expired before the email is
+  sent, nothing is sent.
+- The link and its token are never stored with the email, and never logged.
 
 The link has the form `/invite#org=…&token=…`. The organization and the token
 are after the `#`, a part of the address that a browser never sends to a

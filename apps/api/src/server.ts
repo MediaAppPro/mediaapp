@@ -4,6 +4,7 @@ import {
   applyPermissionDefaults,
   checkPostgresVersion,
   coreDailyJobs,
+  coreEmailKinds,
   createAuth,
   createCache,
   createDailyJobs,
@@ -84,7 +85,10 @@ const runtime = createModuleRuntime({
   registry: app.modules,
   connection: queueConnection,
   log: app.log,
-  email: { service: email },
+  email: {
+    service: email,
+    kinds: coreEmailKinds({ db: database.db, publicUrl }),
+  },
   ...(process.env["NODE_ENV"] === "production"
     ? {}
     : { slowTransactionMs: SLOW_TRANSACTION_MS }),

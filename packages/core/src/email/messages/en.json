@@ -1,0 +1,12 @@
+{
+  "invitation": {
+    "subject": "Your invitation to MediaApp",
+    "heading": "You are invited",
+    "body": "You have been invited to join {{organization}} on MediaApp.",
+    "action": "Accept the invitation",
+    "expiry_one": "The invitation works once and expires after {{count}} day.",
+    "expiry_other": "The invitation works once and expires after {{count}} days.",
+    "fallback": "If the button does not work, open this address in your browser:",
+    "ignore": "If you did not expect this invitation, you can ignore this email."
+  }
+}

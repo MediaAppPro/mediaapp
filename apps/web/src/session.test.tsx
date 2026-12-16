@@ -1417,7 +1417,7 @@ describe("the members page", () => {
     await removeMember(api, yusuf.userId);
     expect(calls[2]?.route).toBe(`DELETE ${one}`);
 
-    // Without an email sender the answer carries the link; with one, not.
+    // The answer carries the link to copy; an answer without one has none.
     const input = { email: "  new@example.com ", role: "member" as const };
     expect(await inviteMember(api, input)).toEqual({
       link: "/invite#org=a&token=b",

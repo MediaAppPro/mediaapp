@@ -327,25 +327,52 @@ describe("organizations and invitations", () => {
       expect(fromB.rows).toHaveLength(0);
     });
 
-    it("emails the link instead of returning it when a sender exists", async () => {
-      const sent: [string, string][] = [];
-      const withSender = buildTestApp(database.client, cache, {
+    it("queues the email and still returns the link when email is set up", async () => {
+      const withEmail = buildTestApp(database.client, cache, {
         multiTenant: true,
-        sendInvitation: async (to, link) => {
-          sent.push([to, link]);
+        email: {
+          status: "configured",
+          transport: { send: async () => ({ messageId: "<x@example.com>" }) },
+          domain: "example.com",
         },
       });
-      const response = await withSender.inject({
+      const response = await withEmail.inject({
         method: "POST",
         url: "/api/organizations/current/invitations",
         headers: { ...ORIGIN, cookie: owner },
         payload: { email: "mailed@example.com", role: "member" },
       });
-      await withSender.close();
+      await withEmail.close();
       expect(response.statusCode).toBe(201);
-      expect(response.json().link).toBeUndefined();
-      expect(sent).toEqual([["mailed@example.com", expect.any(String)]]);
-      expect(sent[0]?.[1]).toMatch(/^\/invite#org=.+&token=.+$/);
+      expect(response.json().link).toMatch(/^\/invite#org=.+&token=.+$/);
+      const { rows } = await withOrgContext(database.client.db, orgA, (tx) =>
+        tx.execute<{ status: string }>(
+          sql`select status from core.email_deliveries where recipient = 'mailed@example.com'`,
+        ),
+      );
+      expect(rows).toEqual([{ status: "queued" }]);
+    });
+
+    it("returns the link and queues no email when email is not set up", async () => {
+      const without = buildTestApp(database.client, cache, {
+        multiTenant: true,
+        email: { status: "not_configured" },
+      });
+      const response = await without.inject({
+        method: "POST",
+        url: "/api/organizations/current/invitations",
+        headers: { ...ORIGIN, cookie: owner },
+        payload: { email: "unmailed@example.com", role: "member" },
+      });
+      await without.close();
+      expect(response.statusCode).toBe(201);
+      expect(response.json().link).toMatch(/^\/invite#org=.+&token=.+$/);
+      const { rows } = await withOrgContext(database.client.db, orgA, (tx) =>
+        tx.execute(
+          sql`select 1 from core.email_deliveries where recipient = 'unmailed@example.com'`,
+        ),
+      );
+      expect(rows).toHaveLength(0);
     });
 
     it("writes no invitation token to the log", async () => {
