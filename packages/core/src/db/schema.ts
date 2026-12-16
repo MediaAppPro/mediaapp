@@ -34,6 +34,13 @@ const currentOrg = sql`nullif(current_setting('app.org_id', true), '')::uuid`;
 /** The user set with `set_config('app.user_id', ..., true)`. */
 const currentUser = sql`nullif(current_setting('app.user_id', true), '')::uuid`;
 
+/**
+ * Set by core at startup while it looks for the organizations that still
+ * lack the defaults of a declared workspace-scoped permission: it may then
+ * read every organization's id and its `permission_defaults` rows.
+ */
+const permissionDefaultsSweep = sql`current_setting('app.permission_defaults_sweep', true) = 'on'`;
+
 // The roles are defined once, in the shared schemas.
 export { ROLES, type Role } from "@mediaapp/shared";
 
@@ -71,6 +78,10 @@ export const organization = coreSchema
       pgPolicy("organization_member", {
         for: "select",
         using: sql`exists (select 1 from core.membership m where m.org_id = ${table.orgId} and m.user_id = ${currentUser})`,
+      }),
+      pgPolicy("organization_permission_defaults", {
+        for: "select",
+        using: permissionDefaultsSweep,
       }),
     ],
   )
@@ -594,6 +605,28 @@ const workspacesPolicies = (orgId: AnyPgColumn, id: AnyPgColumn) => {
 };
 
 /**
+ * The policies of a table of access rules that only owners, admins and core
+ * may change, such as the workspace roles and their permissions (#105,
+ * decision 4). Reading: rows of the organization in `app.org_id`. Writing
+ * (insert, update, delete): only a transaction that sees every workspace of
+ * the organization, as for `core.workspaces`, once per statement.
+ */
+const accessRulePolicies = (name: string, orgId: AnyPgColumn) => {
+  const current = sql`${orgId} = ${currentOrg}`;
+  const writable = sql`${orgId} = ${currentOrg} and (select core.sees_all_workspaces())`;
+  return [
+    pgPolicy(`${name}_read`, { for: "select", using: current }),
+    pgPolicy(`${name}_insert`, { for: "insert", withCheck: writable }),
+    pgPolicy(`${name}_update`, {
+      for: "update",
+      using: writable,
+      withCheck: writable,
+    }),
+    pgPolicy(`${name}_delete`, { for: "delete", using: writable }),
+  ];
+};
+
+/**
  * The shape of the lists of item types and of kinds of "made from" (#91,
  * section 2). A default entry has a `key`, which the web app translates; an
  * entry an owner or admin adds or renames has a `name`, shown as written.
@@ -894,11 +927,84 @@ export const workspaces = coreSchema
 /**
  * The organization's workspace roles, one list for all its workspaces
  * (module contract, section 20). The starting roles have a `key`; a role
- * an owner or admin adds or renames has a `name`.
+ * an owner or admin adds or renames has a `name`. Only owners, admins and
+ * core write them. A role that members still hold cannot be archived (a
+ * trigger in the custom migration).
  */
 export const workspaceRoles = coreSchema
   .table("workspace_roles", itemListColumns(), (table) =>
-    itemListConstraints("workspace_roles", table),
+    itemListConstraints(
+      "workspace_roles",
+      table,
+      accessRulePolicies("workspace_roles", table.orgId),
+    ),
+  )
+  .enableRLS();
+
+/**
+ * The permissions each workspace role holds, one row per permission (#105,
+ * section 2). Keys of modules that are disabled or no longer installed are
+ * kept (module contract, section 13). Only owners, admins and core write
+ * them. The role's key includes the organization, so a role of one
+ * organization can never hold permissions in another.
+ */
+export const workspaceRolePermissions = coreSchema
+  .table(
+    "workspace_role_permissions",
+    {
+      orgId: uuid("org_id")
+        .notNull()
+        .references(() => organization.orgId, { onDelete: "cascade" }),
+      roleId: uuid("role_id").notNull(),
+      permission: text("permission").notNull(),
+    },
+    (table) => [
+      primaryKey({ columns: [table.orgId, table.roleId, table.permission] }),
+      foreignKey({
+        name: "workspace_role_permissions_role_fk",
+        columns: [table.orgId, table.roleId],
+        foreignColumns: [workspaceRoles.orgId, workspaceRoles.id],
+      }).onDelete("cascade"),
+      check(
+        "workspace_role_permissions_permission",
+        sql`char_length(${table.permission}) between 3 and 200`,
+      ),
+      ...accessRulePolicies("workspace_role_permissions", table.orgId),
+    ],
+  )
+  .enableRLS();
+
+/**
+ * The declared workspace-scoped permissions whose default grants have been
+ * written into the organization's starting roles (#105, section 3). Core
+ * writes a permission's defaults once, when the organization is created or
+ * when the permission first appears, so a default an owner or admin removed
+ * is never added back.
+ */
+export const permissionDefaults = coreSchema
+  .table(
+    "permission_defaults",
+    {
+      orgId: uuid("org_id")
+        .notNull()
+        .references(() => organization.orgId, { onDelete: "cascade" }),
+      permission: text("permission").notNull(),
+      appliedAt: timestamp("applied_at", { withTimezone: true })
+        .notNull()
+        .defaultNow(),
+    },
+    (table) => [
+      primaryKey({ columns: [table.orgId, table.permission] }),
+      check(
+        "permission_defaults_permission",
+        sql`char_length(${table.permission}) between 3 and 200`,
+      ),
+      ...accessRulePolicies("permission_defaults", table.orgId),
+      pgPolicy("permission_defaults_sweep", {
+        for: "select",
+        using: permissionDefaultsSweep,
+      }),
+    ],
   )
   .enableRLS();
 
@@ -990,7 +1096,16 @@ export const accessHistory = coreSchema
         "access_history_subject_type",
         sql`${table.subjectType} in ('workspace', 'workspace_role', 'team')`,
       ),
-      orgPolicy("access_history_current", table.orgId),
+      // Appended to, never changed: no policy allows an update or a delete
+      // (the cascade from deleting the organization is not subject to it).
+      pgPolicy("access_history_read", {
+        for: "select",
+        using: sql`${table.orgId} = ${currentOrg}`,
+      }),
+      pgPolicy("access_history_insert", {
+        for: "insert",
+        withCheck: sql`${table.orgId} = ${currentOrg}`,
+      }),
     ],
   )
   .enableRLS();

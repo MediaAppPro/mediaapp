@@ -1,6 +1,7 @@
 import {
   DatabaseVersionError,
   SLOW_TRANSACTION_MS,
+  applyPermissionDefaults,
   checkPostgresVersion,
   coreDailyJobs,
   createAuth,
@@ -9,6 +10,7 @@ import {
   createDatabase,
   createModuleRuntime,
   createQueueConnection,
+  declaredPermissions,
   emailServiceFor,
   ModuleMigrationError,
   loadEnv,
@@ -114,6 +116,9 @@ try {
   await migrateCore(database);
   await migrateModules(database, installed);
   await syncMultiTenant(database.db, env.multiTenant);
+  // The default grants of workspace-scoped permissions that appeared since
+  // the last start, such as those of a module installed since (#105).
+  await applyPermissionDefaults(database.db, declaredPermissions(installed));
 
   // While no organization exists, print a one-time token for first-run
   // setup. This is the only secret ever written to the log.

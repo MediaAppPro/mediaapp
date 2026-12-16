@@ -37,8 +37,12 @@ const PASSWORD = "correct horse battery";
 const notes = defineModule({
   id: "notes",
   permissions: [
-    { key: "notes.read", defaultRoles: ["admin", "member"] },
-    { key: "notes.delete", defaultRoles: ["admin"] },
+    {
+      key: "notes.read",
+      scope: "organization",
+      defaultRoles: ["admin", "member"],
+    },
+    { key: "notes.delete", scope: "organization", defaultRoles: ["admin"] },
   ],
   routes: async (app: FastifyInstance) => {
     app.get("/whoami", async (request) => {
@@ -74,7 +78,9 @@ const notes = defineModule({
 /** A second module, to ask about another module's permission. */
 const tasks = defineModule({
   id: "tasks",
-  permissions: [{ key: "tasks.read", defaultRoles: ["member"] }],
+  permissions: [
+    { key: "tasks.read", scope: "organization", defaultRoles: ["member"] },
+  ],
 });
 
 describe("modules", () => {

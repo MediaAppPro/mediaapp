@@ -187,7 +187,11 @@ describe("workspaces", () => {
       const owner = await addUser("Owner");
       const orgId = await newOrganization(owner);
       const [main] = await workspacesOf(orgId);
-      const history = await historyOf(orgId);
+      // The starting roles' default permissions are recorded too, under
+      // the roles (role-permissions.test.ts).
+      const history = (await historyOf(orgId)).filter(
+        (row) => row.subject_type === "workspace",
+      );
       expect(history).toHaveLength(1);
       expect(history[0]).toMatchObject({
         actor_id: owner,

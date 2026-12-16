@@ -3,7 +3,11 @@ import {
   NOTIFICATION_TYPE,
   NOTIFICATION_TYPE_MAX,
   type NotifyInput,
+  PERMISSION_SCOPES,
+  type PermissionScope,
+  ROLES,
   type Role,
+  STARTING_WORKSPACE_ROLES,
   type SettingsSchema,
   settingsSchemaProblems,
 } from "@mediaapp/shared";
@@ -187,6 +191,17 @@ export interface NotificationTypeDeclaration {
 export interface PermissionDeclaration {
   /** Namespaced by the module id, for example `projects.task.create`. */
   key: string;
+  /**
+   * `organization`: granted by the organization role, from `defaultRoles`.
+   * `workspace`: granted by the roles a person holds in the workspace in
+   * question (module contract, section 20).
+   */
+  scope: PermissionScope;
+  /**
+   * For `organization`, the organization roles that hold it. For
+   * `workspace`, the starting workspace roles core gives it to once per
+   * organization; from then on the stored grants decide.
+   */
   defaultRoles: readonly string[];
 }
 
@@ -262,6 +277,8 @@ const RESERVED_IDS: readonly string[] = [
   "search",
   "settings",
   "trash",
+  "workspace",
+  "workspaces",
 ];
 
 /**
@@ -329,18 +346,7 @@ export function validateManifest(
     problems.push(`${at} lists a capability under "uses" more than once`);
   }
 
-  const seenPermissions = new Set<string>();
-  for (const permission of manifest.permissions ?? []) {
-    if (!permission.key.startsWith(`${id}.`)) {
-      problems.push(
-        `${at} declares permission "${permission.key}", which must start with "${id}."`,
-      );
-    }
-    if (seenPermissions.has(permission.key)) {
-      problems.push(`${at} declares permission "${permission.key}" twice`);
-    }
-    seenPermissions.add(permission.key);
-  }
+  problems.push(...permissionProblems(at, id, manifest.permissions));
 
   const provided = Object.keys(manifest.provides ?? {});
   const events = manifest.events ?? {};
@@ -425,6 +431,72 @@ export function validateManifest(
 
   problems.push(...notificationProblems(at, manifest.notifications));
 
+  return problems;
+}
+
+/** The roles `defaultRoles` may name, by scope. */
+const DEFAULT_ROLES: Record<PermissionScope, readonly string[]> = {
+  organization: ROLES,
+  workspace: STARTING_WORKSPACE_ROLES,
+};
+
+/**
+ * What is wrong with a list of permission declarations whose keys must
+ * start with `<prefix>.`. Core checks its own declarations with this too.
+ */
+export function permissionProblems(
+  at: string,
+  prefix: string,
+  permissions: unknown,
+): string[] {
+  if (permissions === undefined) return [];
+  if (!Array.isArray(permissions)) {
+    return [`${at} must give permissions as a list`];
+  }
+  const problems: string[] = [];
+  const seen = new Set<string>();
+  for (const permission of permissions as unknown[]) {
+    const { key, scope, defaultRoles } = (permission ?? {}) as {
+      key?: unknown;
+      scope?: unknown;
+      defaultRoles?: unknown;
+    };
+    if (typeof key !== "string") {
+      problems.push(`${at} declares a permission without a key`);
+      continue;
+    }
+    const where = `${at} permission "${key}"`;
+    if (!key.startsWith(`${prefix}.`)) {
+      problems.push(
+        `${at} declares permission "${key}", which must start with "${prefix}."`,
+      );
+    }
+    if (seen.has(key)) {
+      problems.push(`${at} declares permission "${key}" twice`);
+    }
+    seen.add(key);
+    if (
+      typeof scope !== "string" ||
+      !(PERMISSION_SCOPES as readonly string[]).includes(scope)
+    ) {
+      problems.push(
+        `${where} must declare scope as "organization" or "workspace"`,
+      );
+      continue;
+    }
+    const allowed = DEFAULT_ROLES[scope as PermissionScope];
+    if (
+      !Array.isArray(defaultRoles) ||
+      !defaultRoles.every(
+        (role): role is string =>
+          typeof role === "string" && allowed.includes(role),
+      )
+    ) {
+      problems.push(
+        `${where} has scope "${scope}", so defaultRoles may only name ${allowed.map((role) => `"${role}"`).join(", ")}`,
+      );
+    }
+  }
   return problems;
 }
 

@@ -28,13 +28,27 @@ const CORE_MEMBER = [
 const notes = defineModule({
   id: "notes",
   permissions: [
-    { key: "notes.note.read", defaultRoles: ["admin", "member"] },
-    { key: "notes.note.delete", defaultRoles: ["admin"] },
+    {
+      key: "notes.note.read",
+      scope: "organization",
+      defaultRoles: ["admin", "member"],
+    },
+    {
+      key: "notes.note.delete",
+      scope: "organization",
+      defaultRoles: ["admin"],
+    },
   ],
 });
 const billing = defineModule({
   id: "billing",
-  permissions: [{ key: "billing.invoice.read", defaultRoles: ["member"] }],
+  permissions: [
+    {
+      key: "billing.invoice.read",
+      scope: "organization",
+      defaultRoles: ["member"],
+    },
+  ],
 });
 /** A module without permissions, enabled. */
 const tasks = defineModule({ id: "tasks" });

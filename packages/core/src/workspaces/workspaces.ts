@@ -2,6 +2,10 @@
 // #105). Every organization has workspace 0, created with it, and the
 // starting workspace roles. Routes come later; this is what core itself
 // writes, acting for the whole organization.
+import {
+  STARTING_WORKSPACE_ROLES,
+  type StartingWorkspaceRole,
+} from "@mediaapp/shared";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import {
   type Database,
@@ -20,13 +24,8 @@ import { nameKey } from "../items/catalog.ts";
 /** Workspace 0's key until it is renamed; the web app translates it. */
 export const MAIN_WORKSPACE_KEY = "default";
 
-/** The workspace roles every organization starts with, in order. */
-export const STARTING_WORKSPACE_ROLES = [
-  "manager",
-  "contributor",
-  "reviewer",
-] as const;
-export type StartingWorkspaceRole = (typeof STARTING_WORKSPACE_ROLES)[number];
+// Declared once, in shared.
+export { STARTING_WORKSPACE_ROLES, type StartingWorkspaceRole };
 
 /**
  * Runs `work` in `tx` acting for the whole organization (`app.whole_org`),

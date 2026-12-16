@@ -10,6 +10,7 @@ import {
   type ModuleContext,
   type ModuleLogger,
   type ModuleUser,
+  type PermissionDeclaration,
   type RequestModuleContext,
 } from "./manifest.ts";
 import {
@@ -46,9 +47,11 @@ export interface ModuleContextInput {
   actorId?: string;
 }
 
-interface DeclaredPermission {
+interface DeclaredPermission extends Pick<
+  PermissionDeclaration,
+  "scope" | "defaultRoles"
+> {
   moduleId: string;
-  defaultRoles: readonly string[];
 }
 
 const permissionIndexes = new WeakMap<
@@ -63,12 +66,12 @@ function permissionIndex(
   let index = permissionIndexes.get(registry);
   if (!index) {
     index = new Map();
-    for (const { key, defaultRoles } of CORE_PERMISSIONS) {
-      index.set(key, { moduleId: CORE_ID, defaultRoles });
+    for (const { key, scope, defaultRoles } of CORE_PERMISSIONS) {
+      index.set(key, { moduleId: CORE_ID, scope, defaultRoles });
     }
     for (const manifest of registry.modules) {
-      for (const { key, defaultRoles } of manifest.permissions ?? []) {
-        index.set(key, { moduleId: manifest.id, defaultRoles });
+      for (const { key, scope, defaultRoles } of manifest.permissions ?? []) {
+        index.set(key, { moduleId: manifest.id, scope, defaultRoles });
       }
     }
     permissionIndexes.set(registry, index);
@@ -270,6 +273,9 @@ export function createModuleContext(input: ModuleContextInput): ModuleContext {
       if (!user) return false;
       const declared = permissions.get(permission);
       if (!declared) return false;
+      // A workspace-scoped permission checked with no workspace is false
+      // (section 20); `ctx` has no workspace yet (#105, PR 4).
+      if (declared.scope === "workspace") return false;
       // The permissions of a disabled module are kept but grant nothing.
       // Core's are always on.
       if (

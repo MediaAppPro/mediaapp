@@ -14,6 +14,7 @@ import {
   createInvitation,
   createOrganization,
   createVerifiedAccount,
+  declaredPermissions,
   deleteAccount,
   findRole,
   isSetupOpen,
@@ -166,6 +167,8 @@ export function registerAuth(
   services: AuthServices,
 ): void {
   const { db, auth, multiTenant } = services;
+  /** A new organization gets the defaults of these (#105, section 3). */
+  const permissions = declaredPermissions(app.modules.modules);
 
   /**
    * Guards core's state-changing routes; see `checkOrigin`. It runs before
@@ -280,7 +283,13 @@ export function registerAuth(
       });
       let orgId: string;
       try {
-        orgId = await createFirstOrganization(db, token, userId, organization);
+        orgId = await createFirstOrganization(
+          db,
+          token,
+          userId,
+          organization,
+          permissions,
+        );
       } catch (error) {
         await deleteAccount(auth, userId);
         throw error;
@@ -308,6 +317,7 @@ export function registerAuth(
         multiTenant,
         session.user.id,
         request.body,
+        permissions,
       );
       return reply.status(201).send({ orgId });
     },

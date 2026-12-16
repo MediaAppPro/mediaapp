@@ -83,9 +83,15 @@ from `@mediaapp/core`:
 | `ctx.queue(name).add`  | Queues one of the module's own jobs (see below)                      |
 | `ctx.capability(name)` | Another capability, or `undefined` (see below)                       |
 
-`ctx.can` grants an owner every permission. Any other role holds a permission
-when the role is in the permission's `defaultRoles`. A permission of a module
-that is off in the organization grants nothing.
+Every permission declares its `scope`, `organization` or `workspace`; a
+manifest without it is refused at startup. For an organization-scoped
+permission, `ctx.can` grants an owner every permission, and any other role
+holds it when the role is in the permission's `defaultRoles`. A
+workspace-scoped permission names starting workspace roles (`manager`,
+`contributor`, `reviewer`) in `defaultRoles`; core writes those grants once
+per organization, and from then on the roles' stored permissions decide.
+Until requests carry a workspace, `ctx.can` answers `false` for it. A
+permission of a module that is off in the organization grants nothing.
 
 ## Capabilities
 

@@ -12,7 +12,12 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { migrateCore, withOrgContext } from "@mediaapp/core/host";
+import {
+  applyPermissionDefaults,
+  declaredPermissions,
+  migrateCore,
+  withOrgContext,
+} from "@mediaapp/core/host";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
@@ -152,7 +157,21 @@ describe("workspaces migration", () => {
         "workspace_roles",
         "workspace_members",
         "access_history",
+        "workspace_role_permissions",
+        "permission_defaults",
       ]),
     );
+
+    // At startup, after the migrations, the starting roles get the defaults
+    // of the declared workspace-scoped permissions (#105, section 6).
+    expect(await applyPermissionDefaults(db, declaredPermissions([]))).toBe(1);
+    const grants = await read<{ role: string; permission: string }>(
+      sql`select r.key as role, p.permission
+            from core.workspace_role_permissions p
+            join core.workspace_roles r on r.org_id = p.org_id and r.id = p.role_id`,
+    );
+    expect(grants).toEqual([
+      { role: "manager", permission: "workspace.members.manage" },
+    ]);
   });
 });
