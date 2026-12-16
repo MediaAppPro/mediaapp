@@ -1,5 +1,5 @@
-import { ITEM_PERMISSIONS } from "@mediaapp/shared";
-import type { PermissionDeclaration } from "./manifest.ts";
+import { ITEM_PERMISSIONS, WORKSPACE_PERMISSIONS } from "@mediaapp/shared";
+import type { ModuleManifest, PermissionDeclaration } from "./manifest.ts";
 
 /**
  * The permissions core declares itself (module contract, section 13), in the
@@ -8,15 +8,62 @@ import type { PermissionDeclaration } from "./manifest.ts";
  *
  * `items.trash` reaches any item for an owner or admin, and only the items a
  * member created for a member; core's items code applies that rule.
+ *
+ * `workspace.members.manage` lets the holder add, remove and change the role
+ * of the members of a workspace (#105, decision 3). Owners and admins hold
+ * it in every workspace.
  */
 export const CORE_PERMISSIONS: readonly PermissionDeclaration[] = [
-  { key: ITEM_PERMISSIONS.read, defaultRoles: ["admin", "member"] },
-  { key: ITEM_PERMISSIONS.create, defaultRoles: ["admin", "member"] },
-  { key: ITEM_PERMISSIONS.update, defaultRoles: ["admin", "member"] },
-  { key: ITEM_PERMISSIONS.trash, defaultRoles: ["admin", "member"] },
-  { key: ITEM_PERMISSIONS.delete, defaultRoles: ["admin"] },
-  { key: ITEM_PERMISSIONS.manage, defaultRoles: ["admin"] },
+  {
+    key: ITEM_PERMISSIONS.read,
+    scope: "organization",
+    defaultRoles: ["admin", "member"],
+  },
+  {
+    key: ITEM_PERMISSIONS.create,
+    scope: "organization",
+    defaultRoles: ["admin", "member"],
+  },
+  {
+    key: ITEM_PERMISSIONS.update,
+    scope: "organization",
+    defaultRoles: ["admin", "member"],
+  },
+  {
+    key: ITEM_PERMISSIONS.trash,
+    scope: "organization",
+    defaultRoles: ["admin", "member"],
+  },
+  {
+    key: ITEM_PERMISSIONS.delete,
+    scope: "organization",
+    defaultRoles: ["admin"],
+  },
+  {
+    key: ITEM_PERMISSIONS.manage,
+    scope: "organization",
+    defaultRoles: ["admin"],
+  },
+  {
+    key: WORKSPACE_PERMISSIONS.manageMembers,
+    scope: "workspace",
+    defaultRoles: ["manager"],
+  },
 ];
 
 /** The id core's own declarations go by, where a module's id would. */
 export const CORE_ID = "core";
+
+/**
+ * Every permission core and the given modules declare, core's first. The
+ * modules are the installed ones, enabled or not: a disabled module's
+ * permissions are kept (section 13).
+ */
+export function declaredPermissions(
+  modules: readonly Pick<ModuleManifest, "permissions">[],
+): PermissionDeclaration[] {
+  return [
+    ...CORE_PERMISSIONS,
+    ...modules.flatMap((manifest) => manifest.permissions ?? []),
+  ];
+}

@@ -135,7 +135,10 @@ export { coreDailyJobs } from "./core-daily-jobs.ts";
 export { itemCatalog } from "./items/catalog.ts";
 export { itemsAdmin } from "./items/items.ts";
 export { purgeExpiredTrash } from "./items/jobs.ts";
-export { CORE_PERMISSIONS } from "./modules/core-permissions.ts";
+export {
+  CORE_PERMISSIONS,
+  declaredPermissions,
+} from "./modules/core-permissions.ts";
 export type { QueuedJob } from "./modules/outbox.ts";
 export {
   NOTIFICATION_DELIVERY_JOB,
@@ -212,6 +215,13 @@ export type {
   CreatedWorkspace,
   StartingWorkspaceRole,
 } from "./workspaces/workspaces.ts";
+export {
+  applyPermissionDefaults,
+  archiveWorkspaceRole,
+  setRolePermissions,
+  writePermissionDefaults,
+} from "./workspaces/roles.ts";
+export type { RolePermissionChanges } from "./workspaces/roles.ts";
 export type {
   Member,
   MemberName,

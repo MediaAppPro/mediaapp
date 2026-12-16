@@ -68,7 +68,9 @@ const record = (name: string) => {
 const notes = defineModule({
   id: "notes",
   provides: { "note-taking": () => ({}) },
-  permissions: [{ key: "notes.read", defaultRoles: ["member"] }],
+  permissions: [
+    { key: "notes.read", scope: "organization", defaultRoles: ["member"] },
+  ],
   onEnable: (ctx) => {
     enabledHooks.push(ctx.org.id);
   },

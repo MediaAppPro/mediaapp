@@ -1,7 +1,9 @@
+import { CORE_PERMISSIONS } from "./core-permissions.ts";
 import {
   type ModuleManifest,
   ModuleDefinitionError,
   defineModule,
+  permissionProblems,
   validateManifest,
 } from "./manifest.ts";
 
@@ -18,7 +20,11 @@ describe("defineModule", () => {
       provides: { "work-items": () => ({}) },
       uses: ["assets"],
       permissions: [
-        { key: "projects.task.create", defaultRoles: ["admin", "manager"] },
+        {
+          key: "projects.task.create",
+          scope: "workspace",
+          defaultRoles: ["manager", "contributor"],
+        },
       ],
       events: {
         emits: ["work-items.task.created"],
@@ -43,7 +49,9 @@ describe("defineModule", () => {
     const define = () =>
       defineModule({
         id: "projects",
-        permissions: [{ key: "tasks.create", defaultRoles: [] }],
+        permissions: [
+          { key: "tasks.create", scope: "organization", defaultRoles: [] },
+        ],
         uses: ["Assets"],
       });
     expect(define).toThrow(ModuleDefinitionError);
@@ -81,6 +89,8 @@ describe("validateManifest", () => {
       "search",
       "settings",
       "trash",
+      "workspace",
+      "workspaces",
       "pg-stats",
       // Core's own pages in the web app.
       "inbox",
@@ -101,22 +111,115 @@ describe("validateManifest", () => {
     const problems = validateManifest({
       id: "projects",
       permissions: [
-        { key: "projects.task.read", defaultRoles: ["member"] },
-        { key: "projectsx.task.read", defaultRoles: [] },
-        { key: "review.item.read", defaultRoles: [] },
+        {
+          key: "projects.task.read",
+          scope: "organization",
+          defaultRoles: ["member"],
+        },
+        { key: "projectsx.task.read", scope: "organization", defaultRoles: [] },
+        { key: "review.item.read", scope: "organization", defaultRoles: [] },
       ],
     });
     expect(problems).toHaveLength(2);
   });
 
   it("rejects a permission declared twice", () => {
-    const permission = { key: "projects.task.read", defaultRoles: [] };
+    const permission = {
+      key: "projects.task.read",
+      scope: "organization",
+      defaultRoles: [],
+    } as const;
     expect(
       validateManifest({
         id: "projects",
         permissions: [permission, permission],
       }),
     ).toHaveLength(1);
+  });
+
+  describe("permission scope", () => {
+    const withPermission = (permission: Record<string, unknown>) =>
+      loose({ id: "projects", permissions: [permission] });
+
+    it("refuses a permission that declares no scope", () => {
+      const manifest = withPermission({
+        key: "projects.task.read",
+        defaultRoles: ["member"],
+      });
+      expect(validateManifest(manifest)).toEqual([
+        'module "projects" permission "projects.task.read" must declare scope as "organization" or "workspace"',
+      ]);
+      expect(() => defineModule(manifest)).toThrow(ModuleDefinitionError);
+    });
+
+    it("refuses an unknown scope", () => {
+      const manifest = withPermission({
+        key: "projects.task.read",
+        scope: "team",
+        defaultRoles: ["member"],
+      });
+      expect(validateManifest(manifest)).toHaveLength(1);
+      expect(() => defineModule(manifest)).toThrow(ModuleDefinitionError);
+    });
+
+    it("accepts both scopes with the roles of each", () => {
+      expect(
+        validateManifest({
+          id: "projects",
+          permissions: [
+            {
+              key: "projects.task.read",
+              scope: "workspace",
+              defaultRoles: ["manager", "contributor", "reviewer"],
+            },
+            {
+              key: "projects.template.manage",
+              scope: "organization",
+              defaultRoles: ["admin"],
+            },
+          ],
+        }),
+      ).toEqual([]);
+    });
+
+    it("refuses default roles that do not belong to the scope", () => {
+      const problems = validateManifest({
+        id: "projects",
+        permissions: [
+          {
+            key: "projects.task.read",
+            scope: "workspace",
+            defaultRoles: ["member"],
+          },
+          {
+            key: "projects.template.manage",
+            scope: "organization",
+            defaultRoles: ["manager"],
+          },
+        ],
+      });
+      expect(problems).toHaveLength(2);
+      expect(problems[0]).toContain('"manager", "contributor", "reviewer"');
+    });
+
+    it("refuses default roles that are not a list", () => {
+      expect(
+        validateManifest(
+          withPermission({
+            key: "projects.task.read",
+            scope: "workspace",
+            defaultRoles: "manager",
+          }),
+        ),
+      ).toHaveLength(1);
+    });
+
+    it("holds for core's own permissions", () => {
+      for (const permission of CORE_PERMISSIONS) {
+        const prefix = permission.key.split(".", 1)[0] ?? "";
+        expect(permissionProblems("core", prefix, [permission])).toEqual([]);
+      }
+    });
   });
 
   it("rejects capability names that are not lower-case kebab", () => {

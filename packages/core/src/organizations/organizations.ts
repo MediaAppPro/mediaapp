@@ -17,6 +17,9 @@ import {
 } from "../db/schema.ts";
 import { CoreError } from "../errors.ts";
 import { insertItemDefaults } from "../items/catalog.ts";
+import { CORE_PERMISSIONS } from "../modules/core-permissions.ts";
+import type { PermissionDeclaration } from "../modules/manifest.ts";
+import { writePermissionDefaults } from "../workspaces/roles.ts";
 import {
   insertWorkspaceDefaults,
   recordWorkspaceDepartures,
@@ -61,29 +64,35 @@ function organizationError(error: unknown): unknown {
 
 /**
  * Inserts an organization and its owner inside `tx`, scoped to the new id,
- * with workspace 0 and the owner as its manager.
+ * with workspace 0, the owner as its contributor, and the default grants of
+ * the declared workspace-scoped `permissions` in the starting roles.
  */
 async function insertOrganization(
   tx: Transaction,
   orgId: string,
   ownerId: string,
   { name, slug }: OrganizationInput,
+  permissions: readonly PermissionDeclaration[],
 ): Promise<void> {
   await tx.insert(organization).values({ orgId, name: name.trim(), slug });
   await tx.insert(membership).values({ orgId, userId: ownerId, role: "owner" });
   await insertItemDefaults(tx, orgId);
   await insertWorkspaceDefaults(tx, orgId, ownerId);
+  await writePermissionDefaults(tx, orgId, permissions);
 }
 
 /**
  * Creates the first organization during setup and uses up the setup token in
  * the same transaction, so two concurrent setups cannot both succeed.
+ * `permissions` are those of core and the installed modules; the defaults
+ * of the workspace-scoped ones are written into the starting roles.
  */
 export async function createFirstOrganization(
   db: Database,
   setupToken: string,
   ownerId: string,
   input: OrganizationInput,
+  permissions: readonly PermissionDeclaration[] = CORE_PERMISSIONS,
 ): Promise<string> {
   checkInput(input);
   const orgId = randomUUID();
@@ -99,7 +108,7 @@ export async function createFirstOrganization(
       if (used.length === 0) {
         throw new CoreError("error.setup.token_invalid", 403);
       }
-      await insertOrganization(tx, orgId, ownerId, input);
+      await insertOrganization(tx, orgId, ownerId, input, permissions);
     });
   } catch (error) {
     throw organizationError(error);
@@ -110,20 +119,21 @@ export async function createFirstOrganization(
 /**
  * Creates another organization owned by `ownerId`. Refused with
  * `error.organization.limit` while multi-tenancy is off; the database refuses
- * it too.
+ * it too. `permissions` as for `createFirstOrganization`.
  */
 export async function createOrganization(
   db: Database,
   multiTenant: boolean,
   ownerId: string,
   input: OrganizationInput,
+  permissions: readonly PermissionDeclaration[] = CORE_PERMISSIONS,
 ): Promise<string> {
   if (!multiTenant) throw new CoreError("error.organization.limit", 409);
   checkInput(input);
   const orgId = randomUUID();
   try {
     await withOrgContext(db, orgId, (tx) =>
-      insertOrganization(tx, orgId, ownerId, input),
+      insertOrganization(tx, orgId, ownerId, input, permissions),
     );
   } catch (error) {
     throw organizationError(error);

@@ -10,8 +10,10 @@ import type { ModuleRegistry } from "./registry.ts";
 /**
  * What the web app needs after sign-in (module contract, section 15): the
  * installed modules the organization has enabled, in installation order, and
- * the permissions the role grants among core's and theirs. A disabled
- * module's permissions grant nothing, as with `ctx.can()`.
+ * the organization-scoped permissions the role grants among core's and
+ * theirs. A disabled module's permissions grant nothing, as with
+ * `ctx.can()`. Workspace-scoped permissions are not listed until the
+ * response names a current workspace (#105, PR 4).
  */
 export async function loadBootstrap(
   services: MembershipServices,
@@ -35,7 +37,9 @@ export async function loadBootstrap(
   const granted = (declarations: readonly PermissionDeclaration[]) =>
     declarations
       .filter(
-        ({ defaultRoles }) => role === "owner" || defaultRoles.includes(role),
+        ({ scope, defaultRoles }) =>
+          scope === "organization" &&
+          (role === "owner" || defaultRoles.includes(role)),
       )
       .map(({ key }) => key);
   return {

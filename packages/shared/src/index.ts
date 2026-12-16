@@ -91,6 +91,15 @@ export type {
   RouteSchema,
 } from "./schemas/routes.ts";
 export { sessionRoutes } from "./schemas/session.ts";
+export {
+  PERMISSION_SCOPES,
+  STARTING_WORKSPACE_ROLES,
+  WORKSPACE_PERMISSIONS,
+} from "./schemas/workspaces.ts";
+export type {
+  PermissionScope,
+  StartingWorkspaceRole,
+} from "./schemas/workspaces.ts";
 export type { SessionUser } from "./schemas/session.ts";
 export { normalizeSearchText } from "./search-text.ts";
 export {
