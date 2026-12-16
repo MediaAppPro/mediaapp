@@ -1,6 +1,11 @@
 // Each installed module's migrations at startup, into its own schema (#26;
 // module contract, sections 7 and 11).
-import { ModuleMigrationError, migrateModules } from "@mediaapp/core/host";
+import {
+  CoreSchemaError,
+  ModuleMigrationError,
+  migrateCore,
+  migrateModules,
+} from "@mediaapp/core/host";
 import { type TestDatabase, createTestDatabase } from "./testing.ts";
 
 const fixture = (name: string) =>
@@ -70,6 +75,51 @@ describe("module migrations", () => {
         'table "open_notes"."open" does not enable row level security',
       ].join("\n"),
     );
+  });
+
+  it("accepts a workspace-level table whose policy has the agreed form", async () => {
+    await migrateModules(database.client, [
+      { id: "cards", migrations: fixture("cards") },
+    ]);
+    expect(
+      await query(
+        "select table_name from information_schema.tables where table_schema = 'cards'",
+      ),
+    ).toEqual([{ table_name: "card" }]);
+  });
+
+  it("refuses a table with workspace_id whose policy lacks the agreed form, naming it", async () => {
+    const run = migrateModules(database.client, [
+      { id: "loose-cards", migrations: fixture("loose-cards") },
+    ]);
+    await expect(run).rejects.toThrow(ModuleMigrationError);
+    await expect(run).rejects.toThrow(
+      [
+        'module "loose-cards" breaks the data rules (module contract, section 12):',
+        'table "loose_cards"."card" has a workspace_id column and its policy "card_current" lacks workspace_id = any ((select core.visible_workspaces())::uuid[])',
+      ].join("\n"),
+    );
+  });
+
+  it("refuses to start when one of core's own tables has workspace_id and a policy without the form", async () => {
+    // Core's own tables pass the same check, but for the ones it lists as
+    // exempt; core.parked_job is one, and every test database starts.
+    await query(
+      `create table core.stray (org_id uuid not null, workspace_id uuid not null);
+       alter table core.stray enable row level security;
+       create policy stray_current on core.stray
+         using (org_id = nullif(current_setting('app.org_id', true), '')::uuid)`,
+    );
+    try {
+      const run = migrateCore(database.client);
+      await expect(run).rejects.toThrow(CoreSchemaError);
+      await expect(run).rejects.toThrow(
+        'table "core"."stray" has a workspace_id column and its policy "stray_current" lacks workspace_id = any ((select core.visible_workspaces())::uuid[])',
+      );
+    } finally {
+      await query("drop table core.stray");
+    }
+    await migrateCore(database.client);
   });
 
   it("names the module whose migration fails, and applies none of it", async () => {

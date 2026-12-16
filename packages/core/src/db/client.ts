@@ -118,3 +118,32 @@ export function withOrgContext<T>(
     return work(tx);
   });
 }
+
+/**
+ * Who a transaction acts for (module contract, section 20): one user, whose
+ * workspaces `core.visible_workspaces()` then lists, or the whole
+ * organization, as event handlers and jobs do.
+ */
+export type TransactionActor = { userId: string } | "whole-organization";
+
+/**
+ * Runs `work` in a transaction scoped to one organization and acting for
+ * `actor`: it sets `app.org_id` and either `app.user_id` or `app.whole_org`,
+ * in one statement. Every setting is local to the transaction, so none of
+ * them is left on the connection when it returns to the pool.
+ */
+export function withActorContext<T>(
+  db: Database,
+  orgId: string,
+  actor: TransactionActor,
+  work: (tx: Transaction) => Promise<T>,
+): Promise<T> {
+  return db.transaction(async (tx) => {
+    await tx.execute(
+      actor === "whole-organization"
+        ? sql`select set_config('app.org_id', ${orgId}, true), set_config('app.whole_org', 'on', true)`
+        : sql`select set_config('app.org_id', ${orgId}, true), set_config('app.user_id', ${actor.userId}, true)`,
+    );
+    return work(tx);
+  });
+}

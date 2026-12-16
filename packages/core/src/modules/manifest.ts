@@ -98,7 +98,11 @@ export interface ModuleContext {
   readonly db: {
     /**
      * Runs `work` in a short transaction scoped to the organization. No
-     * external I/O and no capability calls inside (section 6).
+     * external I/O and no capability calls inside (section 6). For a
+     * request it acts for the user, so workspace-level tables show only the
+     * rows of workspaces they can open; for an event handler or a job it
+     * acts for the whole organization, archived workspaces included
+     * (section 20).
      */
     tx<T>(work: (tx: Transaction) => Promise<T>): Promise<T>;
   };

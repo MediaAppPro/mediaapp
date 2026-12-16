@@ -28,6 +28,7 @@ export {
 } from "./db/client.ts";
 export type { Database, DatabaseClient, DatabaseOptions } from "./db/client.ts";
 export {
+  CoreSchemaError,
   ModuleMigrationError,
   createModuleSchemas,
   migrateCore,
