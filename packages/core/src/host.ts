@@ -45,10 +45,13 @@ export type {
   SmtpSettings,
 } from "./email/config.ts";
 export { readEmailConfig } from "./email/config.ts";
+export { INVITATION_EMAIL } from "./email/invitation.ts";
+export { coreEmailKinds } from "./email/kinds.ts";
 export {
   EMAIL_ATTEMPTS,
   EMAIL_FIRST_RETRY_MS,
   EMAIL_SEND_JOB,
+  EmailCancelled,
   EmailDeliveryBusy,
   queueEmail,
   sendQueuedEmail,
@@ -207,9 +210,9 @@ export {
 export type {
   AcceptingUser,
   CreatedInvitation,
+  InvitationEmailing,
   InvitationInput,
   InvitationPreview,
-  InvitationSender,
 } from "./organizations/invitations.ts";
 export {
   changeMemberRole,

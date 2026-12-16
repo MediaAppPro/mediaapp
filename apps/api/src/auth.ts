@@ -6,7 +6,6 @@ import {
   type Cooldown,
   type Database,
   type EmailService,
-  type InvitationSender,
   type ModuleWorkspace,
   type Role,
   acceptInvitation,
@@ -41,8 +40,6 @@ export interface AuthServices {
   encryptionKey: Buffer;
   auth: Auth;
   multiTenant: boolean;
-  /** Absent while no email sender is configured: links are copied instead. */
-  sendInvitation?: InvitationSender;
   /** The install's outgoing email. Absent means not configured. */
   email?: EmailService;
   /** Spaces out each owner's test emails. Defaults to one kept in Valkey. */
@@ -401,7 +398,10 @@ export function registerAuth(
           role: request.body.role,
           invitedBy: session.user.id,
         },
-        services.sendInvitation,
+        // Email is in addition to the link, and only while it is set up.
+        services.email?.transport
+          ? { encryptionKey: services.encryptionKey }
+          : undefined,
       );
       return reply.status(201).send(created);
     },

@@ -1,14 +1,25 @@
-import { INVITATION_DAYS } from "@mediaapp/shared";
+import { INVITATION_DAYS, LOCALES, type Locale } from "@mediaapp/shared";
 import { and, eq, gt, isNull, sql } from "drizzle-orm";
 import { hashSecret, newSecret } from "../auth/secret.ts";
-import { type Database, withOrgContext } from "../db/client.ts";
+import {
+  type Database,
+  type Transaction,
+  withOrgContext,
+} from "../db/client.ts";
 import {
   ROLES,
   invitation,
   membership,
   organization,
   type Role,
+  user,
 } from "../db/schema.ts";
+import { isPlainAddress } from "../email/config.ts";
+import {
+  INVITATION_EMAIL,
+  renderInvitationEmail,
+} from "../email/invitation.ts";
+import { EmailCancelled, type EmailKind, queueEmail } from "../email/send.ts";
 import { CoreError } from "../errors.ts";
 import { joinOnlyWorkspace } from "../workspaces/workspaces.ts";
 
@@ -17,9 +28,6 @@ export { INVITATION_DAYS };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** Sends an invitation link by email. Absent while no sender is configured. */
-export type InvitationSender = (to: string, link: string) => Promise<void>;
-
 export interface InvitationInput {
   orgId: string;
   email: string;
@@ -27,13 +35,21 @@ export interface InvitationInput {
   invitedBy: string;
 }
 
+/** Present while the install sends email: the invitation is also emailed. */
+export interface InvitationEmailing {
+  /** The key from `ENCRYPTION_KEY`, to seal the token in the queued job. */
+  encryptionKey: Buffer;
+}
+
 export interface CreatedInvitation {
   id: string;
   /**
-   * The link to copy, present only when no email sender is configured. This
-   * is the only time the secret leaves the server.
+   * The link to copy. This is the only time the secret leaves the server,
+   * apart from the email, which is sent by a job.
    */
-  link?: string;
+  link: string;
+  /** Whether the invitation email was queued as well. */
+  emailed: boolean;
 }
 
 /**
@@ -48,14 +64,33 @@ export function invitationLink(orgId: string, secret: string): string {
 const invalid = () => new CoreError("error.invitation.invalid", 400);
 
 /**
- * Creates an invitation, revoking any earlier pending one for the same email.
- * With a sender the link is emailed after the transaction; without one it is
- * returned for the admin to copy.
+ * The language of an invitation email: the recipient's profile language when
+ * they already have an account and chose one. Anyone else gets English; the
+ * organization's default language, a setting #105 adds, is the one meant for
+ * them.
+ */
+async function recipientLocale(
+  tx: Transaction,
+  address: string,
+): Promise<Locale> {
+  const [row] = await tx
+    .select({ locale: user.locale })
+    .from(user)
+    .where(sql`lower(${user.email}) = ${address}`)
+    .limit(1);
+  return LOCALES.find((locale) => locale === row?.locale) ?? "en";
+}
+
+/**
+ * Creates an invitation, revoking any earlier pending one for the same email,
+ * and returns its link to copy. While the install sends email, the same
+ * transaction also queues the invitation email through the outbox; the job
+ * sends it later, with no request waiting.
  */
 export async function createInvitation(
   db: Database,
   { orgId, email, role, invitedBy }: InvitationInput,
-  send?: InvitationSender,
+  emailing?: InvitationEmailing,
 ): Promise<CreatedInvitation> {
   const address = email.trim().toLowerCase();
   if (!/^[^\s@]+@[^\s@]+$/.test(address)) {
@@ -65,7 +100,7 @@ export async function createInvitation(
     throw new CoreError("error.invitation.role_invalid", 400);
   }
   const secret = newSecret();
-  const id = await withOrgContext(db, orgId, async (tx) => {
+  const { id, emailed } = await withOrgContext(db, orgId, async (tx) => {
     await tx
       .update(invitation)
       .set({ revokedAt: sql`now()` })
@@ -89,15 +124,68 @@ export async function createInvitation(
       })
       .returning({ id: invitation.id });
     if (!created) throw new Error("invitation insert returned no row");
-    return created.id;
+    // An address email cannot be sent to as it is keeps the link only.
+    const emailed = emailing !== undefined && isPlainAddress(address);
+    if (emailing && emailed) {
+      await queueEmail(tx, emailing.encryptionKey, {
+        orgId,
+        type: INVITATION_EMAIL,
+        to: address,
+        locale: await recipientLocale(tx, address),
+        ref: created.id,
+        secret,
+      });
+    }
+    return { id: created.id, emailed };
   });
+  return { id, link: invitationLink(orgId, secret), emailed };
+}
 
-  const link = invitationLink(orgId, secret);
-  if (send) {
-    await send(address, link);
-    return { id };
-  }
-  return { id, link };
+const DAY_MS = 86_400_000;
+
+/**
+ * The invitation email, for the `core.email-send` job. When the job runs it
+ * reads the invitation again, and sends nothing for one that was accepted,
+ * revoked, replaced or has expired since it was queued: the delivery is
+ * recorded as failed with `error.invitation.invalid`.
+ */
+export function invitationEmail(services: {
+  db: Database;
+  /** The app's address, such as `https://media.example.com`. */
+  publicUrl: string;
+}): EmailKind {
+  return {
+    async render({ orgId, locale, ref, secret }) {
+      if (ref === undefined || secret === undefined || !UUID.test(ref)) {
+        throw new EmailCancelled("error.invitation.invalid");
+      }
+      const [row] = await withOrgContext(services.db, orgId, (tx) =>
+        tx
+          .select({
+            organizationName: organization.name,
+            expiresAt: invitation.expiresAt,
+          })
+          .from(invitation)
+          .innerJoin(organization, eq(organization.orgId, invitation.orgId))
+          .where(
+            and(
+              eq(invitation.id, ref),
+              eq(invitation.tokenHash, hashSecret(secret)),
+              isNull(invitation.acceptedAt),
+              isNull(invitation.revokedAt),
+              gt(invitation.expiresAt, sql`now()`),
+            ),
+          ),
+      );
+      if (!row) throw new EmailCancelled("error.invitation.invalid");
+      const left = row.expiresAt.getTime() - Date.now();
+      return renderInvitationEmail(locale, {
+        organizationName: row.organizationName,
+        link: new URL(invitationLink(orgId, secret), services.publicUrl).href,
+        days: Math.max(1, Math.ceil(left / DAY_MS)),
+      });
+    },
+  };
 }
 
 export interface InvitationPreview {

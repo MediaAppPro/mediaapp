@@ -103,16 +103,20 @@ function Header(props: { children?: ReactNode }) {
   );
 }
 
-/** An invitation that was made: for whom, and the link if there is one. */
+/**
+ * An invitation that was made: for whom, the link if there is one, and
+ * whether it was emailed.
+ */
 export interface MadeInvitation {
   email: string;
   link?: string;
+  emailed?: true;
 }
 
 /**
- * What is shown once an invitation is made. With an email sender it says
- * the invitation is on its way. Without one it shows the link, which the
- * server gives only this once, with a button that copies it.
+ * What is shown once an invitation is made: that it is on its way when it
+ * was emailed, and the link, which the server gives only this once, with a
+ * button that copies it.
  */
 export function InvitationMade(props: {
   invitation: MadeInvitation;
@@ -125,7 +129,8 @@ export function InvitationMade(props: {
   const field = useRef<HTMLInputElement>(null);
   const label = useId();
   const [copied, setCopied] = useState<"yes" | "refused" | null>(null);
-  const { email, link } = props.invitation;
+  const { email, link, emailed } = props.invitation;
+  const sent = emailed === true || link === undefined;
   const address = link === undefined ? "" : fullLink(link, props.origin);
 
   const copy = () => {
@@ -143,14 +148,19 @@ export function InvitationMade(props: {
     <>
       <DialogHeader>
         <DialogTitle>
-          {link === undefined
+          {sent
             ? t("app.members.invite.sent.title")
             : t("app.members.invite.link.title", { email })}
         </DialogTitle>
         <DialogDescription>
           {link === undefined
             ? t("app.members.invite.sent", { email })
-            : t("app.members.invite.link", { count: INVITATION_DAYS })}
+            : emailed === true
+              ? t("app.members.invite.sent.link", {
+                  email,
+                  count: INVITATION_DAYS,
+                })
+              : t("app.members.invite.link", { count: INVITATION_DAYS })}
         </DialogDescription>
       </DialogHeader>
       {link === undefined ? null : (
@@ -197,7 +207,9 @@ export function InvitationMade(props: {
 /** The invitation form: an email address and one of the roles on offer. */
 function InvitationForm(props: {
   roles: readonly Role[];
-  onInvite: (input: InvitationInput) => Promise<{ link?: string }>;
+  onInvite: (
+    input: InvitationInput,
+  ) => Promise<{ link?: string; emailed?: true }>;
   onMade: (invitation: MadeInvitation) => void;
 }) {
   const { t } = useTranslation();
@@ -221,8 +233,12 @@ function InvitationForm(props: {
       setFailure(null);
       try {
         const { email } = invitationRequest(value);
-        const { link } = await props.onInvite(value);
-        props.onMade({ email, ...(link === undefined ? {} : { link }) });
+        const { link, emailed } = await props.onInvite(value);
+        props.onMade({
+          email,
+          ...(link === undefined ? {} : { link }),
+          ...(emailed === undefined ? {} : { emailed }),
+        });
       } catch (error) {
         setFailure(error);
       }
@@ -557,7 +573,9 @@ export function MemberList(props: {
   origin: string;
   onChangeRole: (userId: string, role: Role) => Promise<void>;
   onRemove: (userId: string) => Promise<void>;
-  onInvite: (input: InvitationInput) => Promise<{ link?: string }>;
+  onInvite: (
+    input: InvitationInput,
+  ) => Promise<{ link?: string; emailed?: true }>;
   copy?: (text: string) => Promise<void>;
 }) {
   const { t } = useTranslation();

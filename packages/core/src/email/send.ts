@@ -53,9 +53,30 @@ export interface EmailContent {
   html?: string;
 }
 
+/**
+ * Thrown by a kind's `render` when the email is no longer wanted, such as an
+ * invitation revoked before its job ran. Nothing is sent, no later attempt
+ * is made, and the delivery is recorded as failed with `code`.
+ */
+export class EmailCancelled extends Error {
+  override name = "EmailCancelled";
+  readonly code: ErrorCode;
+
+  constructor(code: ErrorCode) {
+    super(code);
+    this.code = code;
+  }
+}
+
 /** A kind of email core sends, such as an invitation. */
 export interface EmailKind {
+  /**
+   * Renders the email, with no transaction open. It may read what it needs
+   * in a short transaction of its own, and throws `EmailCancelled` when the
+   * email should no longer be sent.
+   */
   render(input: {
+    orgId: string;
     locale: Locale;
     /** What the email is about, such as an invitation's id. */
     ref?: string;
@@ -273,11 +294,18 @@ async function send(
       throw new Refused("error.email.secret_unreadable");
     }
   }
-  const content = await kind.render({
-    locale: data.locale,
-    ...(data.ref !== undefined ? { ref: data.ref } : {}),
-    ...(secret !== undefined ? { secret } : {}),
-  });
+  let content: EmailContent;
+  try {
+    content = await kind.render({
+      orgId,
+      locale: data.locale,
+      ...(data.ref !== undefined ? { ref: data.ref } : {}),
+      ...(secret !== undefined ? { secret } : {}),
+    });
+  } catch (error) {
+    if (error instanceof EmailCancelled) throw new Refused(error.code);
+    throw error;
+  }
   await transport.send({
     to: recipient,
     ...content,
