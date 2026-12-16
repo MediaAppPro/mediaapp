@@ -1,4 +1,10 @@
-import { INVITATION_DAYS, type Role, accountRoutes } from "@mediaapp/shared";
+import {
+  INVITATION_DAYS,
+  type InvitationDelivery,
+  type InvitationRenewal,
+  type Role,
+  accountRoutes,
+} from "@mediaapp/shared";
 import {
   Badge,
   Button,
@@ -49,11 +55,14 @@ import {
   ChevronDownIcon,
   CopyIcon,
   EllipsisIcon,
+  LinkIcon,
+  SendIcon,
   UserPlusIcon,
 } from "lucide-react";
 import {
   type ReactNode,
   type Ref,
+  useCallback,
   useContext,
   useEffect,
   useId,
@@ -61,18 +70,26 @@ import {
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { ApiError } from "../api.ts";
+import { type Api, ApiError } from "../api.ts";
 import { checkForm, errorMessage } from "../explain.ts";
 import {
   type InvitationInput,
+  type Invitations,
   type Member,
+  type NewInvitation,
+  type PendingInvitation,
   type Viewer,
   changeMemberRole,
+  deliveryOf,
+  emailsUnderWay,
   fullLink,
   invitationRequest,
   inviteMember,
+  listInvitations,
   mayRemove,
+  nextRead,
   removeMember,
+  renewInvitation,
   reversible,
   rolesToGive,
   rolesToInvite,
@@ -104,33 +121,54 @@ function Header(props: { children?: ReactNode }) {
 }
 
 /**
- * An invitation that was made: for whom, the link if there is one, and
- * whether it was emailed.
+ * An invitation that was made: for whom, the link if there is one, whether
+ * it was emailed, and whether it replaced an earlier one (Copy link).
  */
-export interface MadeInvitation {
+export interface MadeInvitation extends NewInvitation {
   email: string;
-  link?: string;
-  emailed?: true;
+  replaced?: true;
+}
+
+/** Where an invitation's email stands, as a tag; "not delivered" stands out. */
+export function DeliveryBadge(props: { delivery: InvitationDelivery }) {
+  const { t } = useTranslation();
+  return (
+    <Badge
+      className={props.delivery === "failed" ? "text-destructive" : undefined}
+    >
+      {t(`app.members.delivery.${props.delivery}`)}
+    </Badge>
+  );
 }
 
 /**
- * What is shown once an invitation is made: that it is on its way when it
- * was emailed, and the link, which the server gives only this once, with a
- * button that copies it.
+ * What is shown once an invitation is made: when it was emailed, where the
+ * email stands, with Resend, which replaces the invitation; and the link,
+ * which the server gives only this once, with a button that copies it.
  */
 export function InvitationMade(props: {
   invitation: MadeInvitation;
+  /** Where its email stands, while it is emailed. */
+  delivery: InvitationDelivery;
+  /** Whether the installation sends email. */
+  emailing: boolean;
   /** The app's own address, which the link starts with. */
   origin: string;
   /** Puts text on the clipboard. Rejects where the browser refuses. */
   copy: (text: string) => Promise<void>;
+  /** Resend or Copy link instead; rejects with what the server answered. */
+  onRenew?: (by: InvitationRenewal) => Promise<void>;
 }) {
   const { t } = useTranslation();
   const field = useRef<HTMLInputElement>(null);
   const label = useId();
+  const statusLabel = useId();
   const [copied, setCopied] = useState<"yes" | "refused" | null>(null);
-  const { email, link, emailed } = props.invitation;
-  const sent = emailed === true || link === undefined;
+  const [renewing, setRenewing] = useState(false);
+  const [failure, setFailure] = useState<unknown>(null);
+  const { link, emailed, replaced } = props.invitation;
+  // Kept apart from the sentence around it, which may run right to left.
+  const email = `\u2068${props.invitation.email}\u2069`;
   const address = link === undefined ? "" : fullLink(link, props.origin);
 
   const copy = () => {
@@ -144,6 +182,27 @@ export function InvitationMade(props: {
     );
   };
 
+  const renew = (by: InvitationRenewal) => {
+    if (!props.onRenew) return;
+    setFailure(null);
+    setRenewing(true);
+    props
+      .onRenew(by)
+      .catch((error: unknown) => setFailure(error))
+      .finally(() => setRenewing(false));
+  };
+
+  const sent = emailed === true || link === undefined;
+  const description = sent
+    ? link === undefined
+      ? t("app.members.invite.sent", { email })
+      : t("app.members.invite.sent.link", { email, count: INVITATION_DAYS })
+    : replaced
+      ? t("app.members.invite.link.replaced", { count: INVITATION_DAYS })
+      : props.emailing
+        ? t("app.members.invite.link.plain", { count: INVITATION_DAYS })
+        : t("app.members.invite.link", { count: INVITATION_DAYS });
+
   return (
     <>
       <DialogHeader>
@@ -152,17 +211,51 @@ export function InvitationMade(props: {
             ? t("app.members.invite.sent.title")
             : t("app.members.invite.link.title", { email })}
         </DialogTitle>
-        <DialogDescription>
-          {link === undefined
-            ? t("app.members.invite.sent", { email })
-            : emailed === true
-              ? t("app.members.invite.sent.link", {
-                  email,
-                  count: INVITATION_DAYS,
-                })
-              : t("app.members.invite.link", { count: INVITATION_DAYS })}
-        </DialogDescription>
+        <DialogDescription>{description}</DialogDescription>
       </DialogHeader>
+      {failure ? <Failure>{errorMessage(t, failure)}</Failure> : null}
+      {emailed === true ? (
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-wrap items-center gap-2 ps-4">
+            <span id={statusLabel} className="text-sm font-medium">
+              {t("app.members.delivery")}
+            </span>
+            <span role="status" aria-labelledby={statusLabel}>
+              <DeliveryBadge delivery={props.delivery} />
+            </span>
+          </div>
+          {props.delivery === "failed" ? (
+            <p className="ps-4 text-sm text-muted-foreground">
+              {t("app.members.delivery.failed.help")}
+            </p>
+          ) : null}
+          {props.onRenew ? (
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={renewing}
+                onClick={() => renew("email")}
+              >
+                <SendIcon aria-hidden="true" />
+                {t("app.members.invitations.resend")}
+              </Button>
+              {/* Without a link to show, a new one is had in its place. */}
+              {link === undefined ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={renewing}
+                  onClick={() => renew("link")}
+                >
+                  <LinkIcon aria-hidden="true" />
+                  {t("app.members.invite.copy_instead")}
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
       {link === undefined ? null : (
         <div className="flex flex-col gap-2">
           <div className="flex flex-wrap items-center gap-2">
@@ -196,7 +289,7 @@ export function InvitationMade(props: {
         </div>
       )}
       <DialogFooter>
-        <DialogClose render={<Button />}>
+        <DialogClose disabled={renewing} render={<Button />}>
           {t("app.members.invite.done")}
         </DialogClose>
       </DialogFooter>
@@ -205,11 +298,11 @@ export function InvitationMade(props: {
 }
 
 /** The invitation form: an email address and one of the roles on offer. */
-function InvitationForm(props: {
+export function InvitationForm(props: {
   roles: readonly Role[];
-  onInvite: (
-    input: InvitationInput,
-  ) => Promise<{ link?: string; emailed?: true }>;
+  /** Whether the installation sends email; if not, the form says so. */
+  emailing: boolean;
+  onInvite: (input: InvitationInput) => Promise<NewInvitation>;
   onMade: (invitation: MadeInvitation) => void;
 }) {
   const { t } = useTranslation();
@@ -233,12 +326,7 @@ function InvitationForm(props: {
       setFailure(null);
       try {
         const { email } = invitationRequest(value);
-        const { link, emailed } = await props.onInvite(value);
-        props.onMade({
-          email,
-          ...(link === undefined ? {} : { link }),
-          ...(emailed === undefined ? {} : { emailed }),
-        });
+        props.onMade({ email, ...(await props.onInvite(value)) });
       } catch (error) {
         setFailure(error);
       }
@@ -261,6 +349,14 @@ function InvitationForm(props: {
           {t("app.members.invite.description")}
         </DialogDescription>
       </DialogHeader>
+      {props.emailing ? null : (
+        <p
+          role="note"
+          className="rounded-2xl bg-well px-4 py-3 text-sm text-muted-foreground"
+        >
+          {t("app.members.invite.no_email")}
+        </p>
+      )}
       {failure ? <Failure>{errorMessage(t, failure)}</Failure> : null}
       <FieldGroup>
         <form.Field name="email">
@@ -544,6 +640,220 @@ function MemberItem(props: {
   );
 }
 
+/** What can be done about a pending invitation, from its row. */
+interface InvitationActions {
+  /** Whether Resend is offered: only while the installation sends email. */
+  emailing: boolean;
+  /** The roles the viewer may invite with: only those are renewed. */
+  roles: readonly Role[];
+  busy: boolean;
+  onRenew: (
+    invitation: PendingInvitation,
+    by: InvitationRenewal,
+    from: HTMLElement | null,
+  ) => void;
+}
+
+/** A pending invitation as a row of the table. */
+function InvitationRow(
+  props: InvitationActions & { invitation: PendingInvitation },
+) {
+  const { t } = useTranslation();
+  const locale = useLocale();
+  const { invitation, busy } = props;
+  return (
+    <TableRow>
+      <TableCell>
+        <bdi className="font-medium">{invitation.email}</bdi>
+      </TableCell>
+      <TableCell>{t(`app.role.${invitation.role}`)}</TableCell>
+      <TableCell>
+        <DeliveryBadge delivery={invitation.delivery} />
+      </TableCell>
+      <TableCell>{formatDay(locale, new Date(invitation.expiresAt))}</TableCell>
+      <TableCell className="text-end">
+        {props.roles.includes(invitation.role) ? (
+          <div className="flex justify-end gap-1">
+            {props.emailing ? (
+              <Button
+                variant="ghost"
+                disabled={busy}
+                aria-label={t("app.members.invitations.resend.label", {
+                  email: invitation.email,
+                })}
+                onClick={(event) =>
+                  props.onRenew(invitation, "email", event.currentTarget)
+                }
+              >
+                {t("app.members.invitations.resend")}
+              </Button>
+            ) : null}
+            <Button
+              variant="ghost"
+              disabled={busy}
+              aria-label={t("app.members.invitations.copy.label", {
+                email: invitation.email,
+              })}
+              onClick={(event) =>
+                props.onRenew(invitation, "link", event.currentTarget)
+              }
+            >
+              {t("app.members.invite.copy")}
+            </Button>
+          </div>
+        ) : null}
+      </TableCell>
+    </TableRow>
+  );
+}
+
+/**
+ * A pending invitation as a row of the list that stands for the table below
+ * 1024px: the address, the role and when it expires, and where its email
+ * stands as a tag below them, with one button that opens what can be done
+ * about it.
+ */
+function InvitationItem(
+  props: InvitationActions & { invitation: PendingInvitation },
+) {
+  const { t } = useTranslation();
+  const locale = useLocale();
+  const menu = useRef<HTMLButtonElement>(null);
+  // What was chosen waits until the menu has gone.
+  const chosen = useRef<(() => void) | null>(null);
+  const { invitation, busy } = props;
+  const actions = t("app.members.invitations.actions.for", {
+    email: invitation.email,
+  });
+  return (
+    <Item role="listitem">
+      <ItemContent>
+        <ItemTitle className="flex">
+          <bdi className="min-inline-0 truncate rtl:text-end">
+            {invitation.email}
+          </bdi>
+        </ItemTitle>
+        <ItemDescription>
+          {t("app.members.invitations.summary", {
+            role: t(`app.role.${invitation.role}`),
+            date: formatDay(locale, new Date(invitation.expiresAt)),
+          })}
+        </ItemDescription>
+        {/* On its own line, so that the address keeps the width. */}
+        <span className="flex pbs-1">
+          <DeliveryBadge delivery={invitation.delivery} />
+        </span>
+      </ItemContent>
+      {props.roles.includes(invitation.role) ? (
+        <DropdownMenu
+          onOpenChangeComplete={(open) => {
+            const next = chosen.current;
+            chosen.current = null;
+            if (!open) next?.();
+          }}
+        >
+          <DropdownMenuTrigger
+            render={
+              <Button
+                ref={menu}
+                variant="ghost"
+                size="icon"
+                disabled={busy}
+                aria-label={actions}
+                className="-me-2"
+              />
+            }
+          >
+            <EllipsisIcon aria-hidden="true" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent aria-label={actions}>
+            {props.emailing ? (
+              <DropdownMenuItem
+                onClick={() => {
+                  chosen.current = () =>
+                    props.onRenew(invitation, "email", menu.current);
+                }}
+              >
+                <SendIcon aria-hidden="true" />
+                {t("app.members.invitations.resend")}
+              </DropdownMenuItem>
+            ) : null}
+            <DropdownMenuItem
+              onClick={() => {
+                chosen.current = () =>
+                  props.onRenew(invitation, "link", menu.current);
+              }}
+            >
+              <LinkIcon aria-hidden="true" />
+              {t("app.members.invite.copy")}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      ) : null}
+    </Item>
+  );
+}
+
+/**
+ * The invitations still pending, under the members: each with where its
+ * email stands, Resend (while email is sent) and Copy link. Both replace
+ * the invitation with a new one.
+ */
+function PendingInvitations(
+  props: InvitationActions & {
+    invitations: readonly PendingInvitation[];
+    small: boolean;
+  },
+) {
+  const { t } = useTranslation();
+  const heading = useId();
+  const { invitations, small, ...actions } = props;
+  if (invitations.length === 0) return null;
+  return (
+    <section aria-labelledby={heading} className="flex flex-col gap-3">
+      <h2 id={heading} className="text-base font-semibold">
+        {t("app.members.invitations.title")}
+      </h2>
+      {small ? (
+        <ItemGroup role="list" aria-labelledby={heading}>
+          {invitations.map((invitation) => (
+            <InvitationItem
+              key={invitation.id}
+              invitation={invitation}
+              {...actions}
+            />
+          ))}
+        </ItemGroup>
+      ) : (
+        <Table aria-labelledby={heading} aria-busy={actions.busy}>
+          <TableHeader>
+            <TableRow>
+              <TableHead scope="col">{t("app.members.invite.email")}</TableHead>
+              <TableHead scope="col">{t("app.members.role")}</TableHead>
+              <TableHead scope="col">{t("app.members.delivery")}</TableHead>
+              <TableHead scope="col">
+                {t("app.members.invitations.expires")}
+              </TableHead>
+              <TableHead scope="col">
+                <span className="sr-only">{t("app.members.actions")}</span>
+              </TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {invitations.map((invitation) => (
+              <InvitationRow
+                key={invitation.id}
+                invitation={invitation}
+                {...actions}
+              />
+            ))}
+          </TableBody>
+        </Table>
+      )}
+    </section>
+  );
+}
+
 /** Where a role stands, from the one that may do least. */
 const ORDER: Record<Role, number> = { member: 0, admin: 1, owner: 2 };
 
@@ -573,9 +883,11 @@ export function MemberList(props: {
   origin: string;
   onChangeRole: (userId: string, role: Role) => Promise<void>;
   onRemove: (userId: string) => Promise<void>;
-  onInvite: (
-    input: InvitationInput,
-  ) => Promise<{ link?: string; emailed?: true }>;
+  onInvite: (input: InvitationInput) => Promise<NewInvitation>;
+  /** The pending invitations, and whether the installation sends email. */
+  invitations: Invitations;
+  /** Resend or Copy link: replaces the invitation with a new one. */
+  onRenew: (id: string, by: InvitationRenewal) => Promise<NewInvitation>;
   copy?: (text: string) => Promise<void>;
 }) {
   const { t } = useTranslation();
@@ -599,6 +911,23 @@ export function MemberList(props: {
     setSending(true);
     try {
       return await props.onInvite(input);
+    } finally {
+      setSending(false);
+    }
+  };
+  const { emailing } = props.invitations;
+  // Resend and Copy link from the dialog: the new invitation takes the place
+  // of the one shown.
+  const renewMade = async (by: InvitationRenewal) => {
+    if (!made) return;
+    setSending(true);
+    try {
+      const renewed = await props.onRenew(made.id, by);
+      setMade({
+        email: made.email,
+        ...renewed,
+        ...(by === "link" ? { replaced: true as const } : {}),
+      });
     } finally {
       setSending(false);
     }
@@ -665,6 +994,31 @@ export function MemberList(props: {
       opener.current = from;
       run(member.userId, () => props.onChangeRole(member.userId, role));
     }
+  };
+
+  // Resend and Copy link from a row: the dialog opens with the new
+  // invitation once the server has made it.
+  const renewRow = (
+    invitation: PendingInvitation,
+    by: InvitationRenewal,
+    from: HTMLElement | null,
+  ) => {
+    opener.current = from;
+    setFailure(null);
+    setBusy(invitation.id);
+    ran.current = true;
+    props
+      .onRenew(invitation.id, by)
+      .then((renewed) => {
+        setMade({
+          email: invitation.email,
+          ...renewed,
+          ...(by === "link" ? { replaced: true as const } : {}),
+        });
+        setInviting(({ turn }) => ({ open: true, turn: turn + 1 }));
+      })
+      .catch((error: unknown) => setFailure(error))
+      .finally(() => setBusy(null));
   };
 
   const kind = asked?.kind ?? "remove";
@@ -748,11 +1102,21 @@ export function MemberList(props: {
           </TableBody>
         </Table>
       )}
-      {members.length < 2 && invitable.length > 0 ? (
+      {members.length < 2 &&
+      invitable.length > 0 &&
+      props.invitations.invitations.length === 0 ? (
         <p className="text-sm text-muted-foreground">
           {t("app.members.alone")}
         </p>
       ) : null}
+      <PendingInvitations
+        invitations={props.invitations.invitations}
+        emailing={emailing}
+        roles={invitable}
+        small={small}
+        busy={busy !== null}
+        onRenew={renewRow}
+      />
       <Dialog
         open={question !== null}
         onOpenChange={(open) => {
@@ -803,14 +1167,20 @@ export function MemberList(props: {
         <DialogContent finalFocus={opener} showCloseButton={!sending}>
           {made ? (
             <InvitationMade
+              // A new invitation is a new dialog: nothing copied yet.
+              key={made.id}
               invitation={made}
+              delivery={deliveryOf(props.invitations.invitations, made.id)}
+              emailing={emailing}
               origin={props.origin}
               copy={props.copy ?? copyText}
+              onRenew={renewMade}
             />
           ) : (
             <InvitationForm
               key={inviting.turn}
               roles={invitable}
+              emailing={emailing}
               onInvite={invite}
               onMade={setMade}
             />
@@ -826,12 +1196,58 @@ async function copyText(text: string): Promise<void> {
   await navigator.clipboard.writeText(text);
 }
 
+/**
+ * The pending invitations as last read: from the page's loader, then read
+ * again while an email is on its way, and after each invitation made.
+ */
+function useInvitations(api: Api | undefined, loaded: Invitations) {
+  // What was read since, for the list the loader gave: a newer load wins.
+  const [read, setRead] = useState<{
+    from: Invitations;
+    list: Invitations;
+  } | null>(null);
+  const invitations = read?.from === loaded ? read.list : loaded;
+  const reads = useRef(0);
+  // Each read is numbered: an answer to an older read than the newest is
+  // dropped, so a list from before a Resend never replaces one from after.
+  const asked = useRef(0);
+  const reload = useCallback(async () => {
+    if (!api) return;
+    const turn = ++asked.current;
+    try {
+      const list = await listInvitations(api);
+      if (turn === asked.current) setRead({ from: loaded, list });
+    } catch {
+      if (turn !== asked.current) return;
+      // Kept as it was; read again later while an email is on its way.
+      setRead((last) => ({
+        from: loaded,
+        list: { ...(last?.from === loaded ? last.list : loaded) },
+      }));
+    }
+  }, [api, loaded]);
+  const underWay = emailsUnderWay(invitations.invitations);
+  useEffect(() => {
+    if (!underWay) {
+      reads.current = 0;
+      return;
+    }
+    const timer = setTimeout(() => {
+      reads.current += 1;
+      void reload();
+    }, nextRead(reads.current));
+    return () => clearTimeout(timer);
+  }, [underWay, invitations, reload]);
+  return { invitations, reload };
+}
+
 /** The members page: the list, with its changes sent to the server. */
 export function MembersPage() {
-  const members = route.useLoaderData();
+  const loaded = route.useLoaderData();
   const { api, user, role } = route.useRouteContext();
   const router = useRouter();
   const refresh = useContext(SessionRefresh);
+  const { invitations, reload } = useInvitations(api, loaded.invitations);
   if (!api || !user) return null;
   // A change to one's own membership changes what the app may show: the
   // session is read again. Where the page is no longer theirs, its address
@@ -851,9 +1267,14 @@ export function MembersPage() {
     }
     throw error;
   };
+  // A new invitation shows in the list, and the one it replaced goes.
+  const listed = (made: NewInvitation) => {
+    void reload();
+    return made;
+  };
   return (
     <MemberList
-      members={members}
+      members={loaded.members}
       viewer={{ userId: user.id, role }}
       origin={globalThis.location?.origin ?? ""}
       onChangeRole={async (userId, next) => {
@@ -864,7 +1285,11 @@ export function MembersPage() {
         await removeMember(api, userId).catch(refused);
         await reread(userId, false);
       }}
-      onInvite={(input) => inviteMember(api, input)}
+      onInvite={async (input) => listed(await inviteMember(api, input))}
+      invitations={invitations}
+      onRenew={async (id, by) =>
+        listed(await renewInvitation(api, id, by).catch(refused))
+      }
     />
   );
 }

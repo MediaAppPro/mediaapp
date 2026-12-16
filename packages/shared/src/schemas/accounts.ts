@@ -21,6 +21,32 @@ export const INVITATION_DAYS = 7;
 
 const invitationLink = z.strictObject({ org: id, token: secret });
 
+/**
+ * Where a pending invitation's email stands (#104), from its delivery
+ * record: `none` when it was not emailed and its link is passed on by hand.
+ */
+export const INVITATION_DELIVERIES = [
+  "none",
+  "queued",
+  "sent",
+  "failed",
+] as const;
+export type InvitationDelivery = (typeof INVITATION_DELIVERIES)[number];
+
+/** How a renewed invitation reaches the person: emailed, or a link to copy. */
+export const INVITATION_RENEWALS = ["email", "link"] as const;
+export type InvitationRenewal = (typeof INVITATION_RENEWALS)[number];
+
+/**
+ * A new invitation. `link`, which core always returns, is the one time the
+ * server gives it. `emailed` says whether it was also emailed.
+ */
+const madeInvitation = z.object({
+  id,
+  link: z.string().optional(),
+  emailed: z.boolean().optional(),
+});
+
 export const accountRoutes = defineRoutes({
   setupStatus: {
     method: "GET",
@@ -88,15 +114,44 @@ export const accountRoutes = defineRoutes({
     url: "/api/organizations/current/invitations",
     schema: {
       body: z.strictObject({ email, role }),
+      response: { 201: madeInvitation },
+    },
+  },
+
+  // For owners and admins: the invitations that can still be accepted, and
+  // whether the install sends email. Never a token or a link, and nothing
+  // from a delivery record but where it stands.
+  listInvitations: {
+    method: "GET",
+    url: "/api/organizations/current/invitations",
+    schema: {
       response: {
-        // The link to copy; core always returns it. `emailed` says whether
-        // the invitation was also emailed.
-        201: z.object({
-          id,
-          link: z.string().optional(),
-          emailed: z.boolean().optional(),
+        200: z.object({
+          emailing: z.boolean(),
+          invitations: z.array(
+            z.object({
+              id,
+              email: z.string(),
+              role,
+              createdAt: timestamp,
+              expiresAt: timestamp,
+              delivery: z.enum(INVITATION_DELIVERIES),
+            }),
+          ),
         }),
       },
+    },
+  },
+
+  // Resend (`email`) and Copy link (`link`): a new invitation for the same
+  // address and role replaces the old one, whose link stops working.
+  renewInvitation: {
+    method: "POST",
+    url: "/api/organizations/current/invitations/:invitationId/renew",
+    schema: {
+      params: z.strictObject({ invitationId: id }),
+      body: z.strictObject({ by: z.enum(INVITATION_RENEWALS) }),
+      response: { 201: madeInvitation },
     },
   },
 

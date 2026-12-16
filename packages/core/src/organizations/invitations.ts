@@ -1,5 +1,10 @@
-import { INVITATION_DAYS, LOCALES, type Locale } from "@mediaapp/shared";
-import { and, eq, gt, isNull, sql } from "drizzle-orm";
+import {
+  INVITATION_DAYS,
+  type InvitationDelivery,
+  LOCALES,
+  type Locale,
+} from "@mediaapp/shared";
+import { and, desc, eq, gt, isNull, sql } from "drizzle-orm";
 import { hashSecret, newSecret } from "../auth/secret.ts";
 import {
   type Database,
@@ -7,7 +12,9 @@ import {
   withOrgContext,
 } from "../db/client.ts";
 import {
+  type EmailDeliveryStatus,
   ROLES,
+  emailDelivery,
   invitation,
   membership,
   organization,
@@ -82,6 +89,69 @@ async function recipientLocale(
 }
 
 /**
+ * Revokes any pending invitation for `address` and creates a new one in `tx`.
+ * While the install sends email, also queues the invitation email through
+ * the outbox and links its delivery record to the invitation.
+ */
+async function inviteIn(
+  tx: Transaction,
+  {
+    orgId,
+    address,
+    role,
+    invitedBy,
+  }: {
+    orgId: string;
+    address: string;
+    role: Role;
+    invitedBy: string;
+  },
+  emailing: InvitationEmailing | undefined,
+): Promise<CreatedInvitation> {
+  const secret = newSecret();
+  await tx
+    .update(invitation)
+    .set({ revokedAt: sql`now()` })
+    .where(
+      and(
+        eq(invitation.orgId, orgId),
+        eq(invitation.email, address),
+        isNull(invitation.acceptedAt),
+        isNull(invitation.revokedAt),
+      ),
+    );
+  const [created] = await tx
+    .insert(invitation)
+    .values({
+      orgId,
+      email: address,
+      role,
+      invitedBy,
+      tokenHash: hashSecret(secret),
+      expiresAt: sql`now() + make_interval(days => ${INVITATION_DAYS})`,
+    })
+    .returning({ id: invitation.id });
+  if (!created) throw new Error("invitation insert returned no row");
+  // An address email cannot be sent to as it is keeps the link only.
+  const emailed = emailing !== undefined && isPlainAddress(address);
+  if (emailing && emailed) {
+    const deliveryId = await queueEmail(tx, emailing.encryptionKey, {
+      orgId,
+      type: INVITATION_EMAIL,
+      to: address,
+      locale: await recipientLocale(tx, address),
+      ref: created.id,
+      secret,
+    });
+    await tx
+      .update(invitation)
+      .set({ emailDeliveryId: deliveryId })
+      .where(eq(invitation.id, created.id));
+  }
+  return { id: created.id, link: invitationLink(orgId, secret), emailed };
+}
+
+/**
  * Creates an invitation, revoking any earlier pending one for the same email,
  * and returns its link to copy. While the install sends email, the same
  * transaction also queues the invitation email through the outbox; the job
@@ -99,46 +169,113 @@ export async function createInvitation(
   if (!ROLES.includes(role)) {
     throw new CoreError("error.invitation.role_invalid", 400);
   }
-  const secret = newSecret();
-  const { id, emailed } = await withOrgContext(db, orgId, async (tx) => {
-    await tx
-      .update(invitation)
-      .set({ revokedAt: sql`now()` })
+  return withOrgContext(db, orgId, (tx) =>
+    inviteIn(tx, { orgId, address, role, invitedBy }, emailing),
+  );
+}
+
+export interface InvitationRenewal {
+  orgId: string;
+  invitationId: string;
+  /** Who renews it: they become its inviter. */
+  invitedBy: string;
+  /** Their role: only an owner renews an invitation to be an owner. */
+  callerRole: Role;
+}
+
+/**
+ * Replaces a pending invitation with a new one for the same address and
+ * role, as Resend and Copy link do (#104): the old link stops working. With
+ * `emailing` the new invitation is emailed; without, only its link is given.
+ * Refuses with `error.invitation.not_found` when the invitation is unknown or
+ * was accepted or replaced in the meantime.
+ */
+export async function renewInvitation(
+  db: Database,
+  { orgId, invitationId, invitedBy, callerRole }: InvitationRenewal,
+  emailing?: InvitationEmailing,
+): Promise<CreatedInvitation> {
+  const notFound = () => new CoreError("error.invitation.not_found", 404);
+  if (!UUID.test(invitationId)) throw notFound();
+  return withOrgContext(db, orgId, async (tx) => {
+    const [row] = await tx
+      .select({ email: invitation.email, role: invitation.role })
+      .from(invitation)
       .where(
         and(
-          eq(invitation.orgId, orgId),
-          eq(invitation.email, address),
+          eq(invitation.id, invitationId),
           isNull(invitation.acceptedAt),
           isNull(invitation.revokedAt),
         ),
-      );
-    const [created] = await tx
-      .insert(invitation)
-      .values({
-        orgId,
-        email: address,
-        role,
-        invitedBy,
-        tokenHash: hashSecret(secret),
-        expiresAt: sql`now() + make_interval(days => ${INVITATION_DAYS})`,
-      })
-      .returning({ id: invitation.id });
-    if (!created) throw new Error("invitation insert returned no row");
-    // An address email cannot be sent to as it is keeps the link only.
-    const emailed = emailing !== undefined && isPlainAddress(address);
-    if (emailing && emailed) {
-      await queueEmail(tx, emailing.encryptionKey, {
-        orgId,
-        type: INVITATION_EMAIL,
-        to: address,
-        locale: await recipientLocale(tx, address),
-        ref: created.id,
-        secret,
-      });
+      )
+      .for("update");
+    if (!row) throw notFound();
+    if (row.role === "owner" && callerRole !== "owner") {
+      throw new CoreError("error.permission.denied", 403);
     }
-    return { id: created.id, emailed };
+    return inviteIn(
+      tx,
+      { orgId, address: row.email, role: row.role, invitedBy },
+      emailing,
+    );
   });
-  return { id, link: invitationLink(orgId, secret), emailed };
+}
+
+/** The delivery state of an invitation, from its delivery record, if any. */
+export function invitationDelivery(
+  deliveryId: string | null,
+  status: EmailDeliveryStatus | null,
+): InvitationDelivery {
+  if (deliveryId === null) return "none";
+  // A record that cannot be read is not reported as sent.
+  return status ?? "queued";
+}
+
+export interface PendingInvitation {
+  id: string;
+  email: string;
+  role: Role;
+  createdAt: Date;
+  expiresAt: Date;
+  delivery: InvitationDelivery;
+}
+
+/**
+ * The organization's invitations that can still be accepted, newest first,
+ * each with where its email stands. Never a token, a link or anything else
+ * from the delivery record.
+ */
+export async function listInvitations(
+  db: Database,
+  orgId: string,
+): Promise<PendingInvitation[]> {
+  const rows = await withOrgContext(db, orgId, (tx) =>
+    tx
+      .select({
+        id: invitation.id,
+        email: invitation.email,
+        role: invitation.role,
+        createdAt: invitation.createdAt,
+        expiresAt: invitation.expiresAt,
+        deliveryId: invitation.emailDeliveryId,
+        status: emailDelivery.status,
+      })
+      .from(invitation)
+      .leftJoin(emailDelivery, eq(emailDelivery.id, invitation.emailDeliveryId))
+      .where(
+        and(
+          eq(invitation.orgId, orgId),
+          isNull(invitation.acceptedAt),
+          isNull(invitation.revokedAt),
+          gt(invitation.expiresAt, sql`now()`),
+        ),
+      )
+      .orderBy(desc(invitation.createdAt)),
+  );
+  return rows.map(({ deliveryId, status, ...row }) => ({
+    ...row,
+    delivery: invitationDelivery(deliveryId, status),
+  }));
 }
 
 const DAY_MS = 86_400_000;

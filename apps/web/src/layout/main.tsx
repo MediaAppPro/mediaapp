@@ -28,7 +28,7 @@ import billing from "../fixtures/billing/index.ts";
 import notes from "../fixtures/notes/index.ts";
 import { createI18n, loadModuleMessages } from "../i18n.ts";
 import { directionOf } from "../locale.ts";
-import type { Member } from "../member-admin.ts";
+import type { Member, PendingInvitation } from "../member-admin.ts";
 import type { ModuleState } from "../module-admin.ts";
 import { applyTheme } from "../preferences.ts";
 import { createAppRouter } from "../router.tsx";
@@ -87,6 +87,23 @@ const members: Member[] = [
   joinedAt: "2026-12-09T12:00:00.000Z",
 }));
 
+/** One invitation in each state its email can be in, with long addresses. */
+const invitations: PendingInvitation[] = (
+  [
+    ["abdelrahman.al-hashimi@partner-agency.example", "member", "failed"],
+    ["lina@north-studio.example", "admin", "queued"],
+    ["yusuf.okonkwo-bergstrom@north-studio.example", "member", "sent"],
+    ["guest@freelance.example", "member", "none"],
+  ] as const
+).map(([email, role, delivery], index) => ({
+  id: `0198f2c4-7b8e-7a51-9b3c-2f4d6e8a0c3${index}`,
+  email,
+  role,
+  createdAt: "2026-12-14T10:00:00.000Z",
+  expiresAt: "2026-12-21T10:00:00.000Z",
+  delivery,
+}));
+
 const moduleStates: ModuleState[] = [
   { id: "studio", enabled: true, parked: { expire: 0, resume: 0, hold: 3 } },
   { id: "notes", enabled: true, parked: { expire: 0, resume: 0, hold: 0 } },
@@ -99,6 +116,23 @@ function fakeApi(mode: "answer" | "wait" | "fail"): Api {
     if (mode === "wait") return new Promise(() => {});
     if (mode === "fail") throw new ApiError(503, "error.service.unavailable");
     if (route === accountRoutes.listMembers) return { members };
+    if (route === accountRoutes.listInvitations) {
+      return { emailing: page !== "members-no-email", invitations };
+    }
+    // A new invitation, with its link: also emailed where email is set up.
+    if (
+      route === accountRoutes.createInvitation ||
+      route === accountRoutes.renewInvitation
+    ) {
+      const emailed =
+        page !== "members-no-email" &&
+        (input?.body as { by?: string } | undefined)?.by !== "link";
+      return {
+        id: `0198f2c4-7b8e-7a51-9b3c-2f4d6e8a0c3${emailed ? 9 : 8}`,
+        link: "/invite#org=0198f2c4-7b8e-7a51-9b3c-2f4d6e8a0c12&token=made-up-token-for-the-layout-page",
+        emailed,
+      };
+    }
     if (
       route === profileRoutes.getProfile ||
       route === profileRoutes.updateProfile
@@ -227,6 +261,11 @@ const inside: Partial<Record<LayoutPage, Inside>> = {
   home: { path: "/", bootstrap: owner(ALL), api: "answer" },
   "home-empty": { path: "/", bootstrap: owner([]), api: "answer" },
   members: { path: "/settings/members", bootstrap: owner(ALL), api: "answer" },
+  "members-no-email": {
+    path: "/settings/members",
+    bootstrap: owner(ALL),
+    api: "answer",
+  },
   modules: { path: "/settings/modules", bootstrap: owner(ALL), api: "answer" },
   "modules-empty": {
     path: "/settings/modules",
