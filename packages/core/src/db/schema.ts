@@ -74,10 +74,12 @@ export const organization = coreSchema
         using: sql`${table.orgId} = ${currentOrg}`,
         withCheck: sql`${table.orgId} = ${currentOrg}`,
       }),
-      // A user may see the organizations they belong to, to choose one.
+      // A user may see the organizations they belong to, to choose one, but
+      // only while no organization is set: a transaction of one
+      // organization never shows another's row, even the user's own.
       pgPolicy("organization_member", {
         for: "select",
-        using: sql`exists (select 1 from core.membership m where m.org_id = ${table.orgId} and m.user_id = ${currentUser})`,
+        using: sql`${currentOrg} is null and exists (select 1 from core.membership m where m.org_id = ${table.orgId} and m.user_id = ${currentUser})`,
       }),
       pgPolicy("organization_permission_defaults", {
         for: "select",
@@ -114,10 +116,12 @@ export const membership = coreSchema
         using: sql`${table.orgId} = ${currentOrg}`,
         withCheck: sql`${table.orgId} = ${currentOrg}`,
       }),
-      // A user may list their own memberships across organizations.
+      // A user may list their own memberships across organizations, but
+      // only while no organization is set (at sign-in, in the organization
+      // chooser); with one set, only that organization's rows show.
       pgPolicy("membership_own", {
         for: "select",
-        using: sql`${table.userId} = ${currentUser}`,
+        using: sql`${currentOrg} is null and ${table.userId} = ${currentUser}`,
       }),
     ],
   )

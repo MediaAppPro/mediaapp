@@ -1,0 +1,2 @@
+ALTER POLICY "membership_own" ON "core"."membership" TO public USING (nullif(current_setting('app.org_id', true), '')::uuid is null and "core"."membership"."user_id" = nullif(current_setting('app.user_id', true), '')::uuid);--> statement-breakpoint
+ALTER POLICY "organization_member" ON "core"."organization" TO public USING (nullif(current_setting('app.org_id', true), '')::uuid is null and exists (select 1 from core.membership m where m.org_id = "core"."organization"."org_id" and m.user_id = nullif(current_setting('app.user_id', true), '')::uuid));

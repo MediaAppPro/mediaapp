@@ -183,6 +183,13 @@
       "when": 1797437184335,
       "tag": "0025_invitation_email_delivery",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1797443316309,
+      "tag": "0026_own_rows_without_organization",
+      "breakpoints": true
     }
   ]
 }

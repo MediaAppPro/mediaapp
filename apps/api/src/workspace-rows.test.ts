@@ -274,4 +274,55 @@ describe("the rows a module's transaction sees", () => {
       await solo.close();
     }
   });
+
+  it("shows a user of two organizations only the set organization's rows, and both with none set", async () => {
+    const beta = await createOrganization(db(), true, owner, {
+      name: "Beta",
+      slug: "beta",
+    });
+    const count = async (
+      setOrg: boolean,
+    ): Promise<{ memberships: string[]; organizations: string[] }> =>
+      db().transaction(async (tx) => {
+        if (setOrg) {
+          await tx.execute(
+            sql`select set_config('app.org_id', ${orgId}, true)`,
+          );
+        }
+        await tx.execute(sql`select set_config('app.user_id', ${owner}, true)`);
+        const memberships = await tx.execute<{ org_id: string }>(
+          sql`select org_id from core.membership where user_id = ${owner} order by org_id`,
+        );
+        const organizations = await tx.execute<{ org_id: string }>(
+          sql`select org_id from core.organization order by org_id`,
+        );
+        return {
+          memberships: memberships.rows.map((row) => row.org_id),
+          organizations: organizations.rows.map((row) => row.org_id),
+        };
+      });
+
+    // With the organization set, only its own rows.
+    expect(await count(true)).toEqual({
+      memberships: [orgId],
+      organizations: [orgId],
+    });
+    // A module's request transaction sets both too.
+    const throughCtx = await ctxOf({ id: owner, role: "owner" }).db.tx(
+      async (tx) =>
+        (
+          await tx.execute<{ org_id: string }>(
+            sql`select org_id from core.membership where user_id = ${owner}`,
+          )
+        ).rows.map((row) => row.org_id),
+    );
+    expect(throughCtx).toEqual([orgId]);
+    // With only the user set, as at sign-in and in the organization chooser,
+    // every organization they belong to.
+    const both = [orgId, beta].sort();
+    expect(await count(false)).toEqual({
+      memberships: both,
+      organizations: both,
+    });
+  });
 });
