@@ -17,6 +17,10 @@ import {
 } from "../db/schema.ts";
 import { CoreError } from "../errors.ts";
 import { insertItemDefaults } from "../items/catalog.ts";
+import {
+  insertWorkspaceDefaults,
+  recordWorkspaceDepartures,
+} from "../workspaces/workspaces.ts";
 
 export interface OrganizationInput {
   name: string;
@@ -55,7 +59,10 @@ function organizationError(error: unknown): unknown {
   }
 }
 
-/** Inserts an organization and its owner inside `tx`, scoped to the new id. */
+/**
+ * Inserts an organization and its owner inside `tx`, scoped to the new id,
+ * with workspace 0 and the owner as its manager.
+ */
 async function insertOrganization(
   tx: Transaction,
   orgId: string,
@@ -65,6 +72,7 @@ async function insertOrganization(
   await tx.insert(organization).values({ orgId, name: name.trim(), slug });
   await tx.insert(membership).values({ orgId, userId: ownerId, role: "owner" });
   await insertItemDefaults(tx, orgId);
+  await insertWorkspaceDefaults(tx, orgId, ownerId);
 }
 
 /**
@@ -425,6 +433,9 @@ export async function removeMember(
       if (!mayRemoveMember(actor.role, target.role, actorId === userId)) {
         throw new CoreError("error.permission.denied", 403);
       }
+      // The workspace memberships go with the membership, by cascade; the
+      // access history records them first.
+      await recordWorkspaceDepartures(tx, orgId, userId, actorId);
       await tx
         .delete(membership)
         .where(and(eq(membership.orgId, orgId), eq(membership.userId, userId)));

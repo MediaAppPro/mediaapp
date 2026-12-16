@@ -202,6 +202,16 @@ export {
   mayRemoveMember,
   removeMember,
 } from "./organizations/organizations.ts";
+export {
+  MAIN_WORKSPACE_KEY,
+  STARTING_WORKSPACE_ROLES,
+  asWholeOrganization,
+  createWorkspace,
+} from "./workspaces/workspaces.ts";
+export type {
+  CreatedWorkspace,
+  StartingWorkspaceRole,
+} from "./workspaces/workspaces.ts";
 export type {
   Member,
   MemberName,

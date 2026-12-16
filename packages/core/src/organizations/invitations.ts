@@ -10,6 +10,7 @@ import {
   type Role,
 } from "../db/schema.ts";
 import { CoreError } from "../errors.ts";
+import { joinOnlyWorkspace } from "../workspaces/workspaces.ts";
 
 /** How long an invitation can be accepted: declared once, in shared. */
 export { INVITATION_DAYS };
@@ -144,7 +145,8 @@ export interface AcceptingUser {
  * Accepts an invitation for a signed-in user whose verified email matches.
  * The row is locked and marked accepted in the transaction that creates the
  * membership, so a token works once even under concurrency. A mismatch
- * leaves the invitation usable for the right person.
+ * leaves the invitation usable for the right person. A new member joins
+ * the organization's only workspace, if it has one open workspace.
  */
 export async function acceptInvitation(
   db: Database,
@@ -181,10 +183,12 @@ export async function acceptInvitation(
       .update(invitation)
       .set({ acceptedAt: sql`now()` })
       .where(eq(invitation.id, row.id));
-    await tx
+    const joined = await tx
       .insert(membership)
       .values({ orgId, userId: user.id, role: row.role })
-      .onConflictDoNothing();
+      .onConflictDoNothing()
+      .returning({ userId: membership.userId });
+    if (joined.length > 0) await joinOnlyWorkspace(tx, orgId, user.id);
     return row.role;
   });
 }

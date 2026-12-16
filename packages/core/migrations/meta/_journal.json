@@ -120,6 +120,27 @@
       "when": 1797336369973,
       "tag": "0016_profile_preferences",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1797355932996,
+      "tag": "0017_visible_workspaces",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1797421641891,
+      "tag": "0018_workspaces",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1797421643669,
+      "tag": "0019_workspaces_rls",
+      "breakpoints": true
     }
   ]
 }
