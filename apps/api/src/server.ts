@@ -41,6 +41,8 @@ let reportCacheError: (operation: string, error: unknown) => void = () =>
   undefined;
 const onCacheError = (operation: string, error: unknown) =>
   reportCacheError(operation, error);
+// One email service for the API and the jobs, built once at startup.
+const email = emailServiceFor(env.email);
 
 const app = buildApp(
   {
@@ -62,7 +64,7 @@ const app = buildApp(
       baseURL: publicUrl,
     }),
     multiTenant: env.multiTenant,
-    email: emailServiceFor(env.email),
+    email,
     onCacheError,
     // Outside production, warn about module transactions that stay open.
     ...(process.env["NODE_ENV"] === "production"
@@ -82,6 +84,7 @@ const runtime = createModuleRuntime({
   registry: app.modules,
   connection: queueConnection,
   log: app.log,
+  email: { service: email },
   ...(process.env["NODE_ENV"] === "production"
     ? {}
     : { slowTransactionMs: SLOW_TRANSACTION_MS }),

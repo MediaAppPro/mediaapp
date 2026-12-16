@@ -1,10 +1,4 @@
 import {
-  createCipheriv,
-  createDecipheriv,
-  hkdfSync,
-  randomBytes,
-} from "node:crypto";
-import {
   type SettingsSchema,
   checkSettings,
   readSettings,
@@ -16,6 +10,7 @@ import { type Transaction, withOrgContext } from "../db/client.ts";
 import { moduleSetting } from "../db/schema.ts";
 import { CoreError } from "../errors.ts";
 import type { MembershipServices } from "../organizations/organizations.ts";
+import { seal, unseal } from "../seal.ts";
 import type { ModuleLogger } from "./manifest.ts";
 import type { ModuleRegistry } from "./registry.ts";
 
@@ -25,29 +20,13 @@ export interface SettingsServices extends MembershipServices {
   encryptionKey: Buffer;
 }
 
-/** Every encrypted value starts with this, so the format can change later. */
-const VERSION = "v1";
-const IV_BYTES = 12;
-const TAG_BYTES = 16;
-
-const keys = new WeakMap<Buffer, Buffer>();
-
-/** A key for settings only, derived from the encryption key. */
-function settingsKey(encryptionKey: Buffer): Buffer {
-  let key = keys.get(encryptionKey);
-  if (!key) {
-    key = Buffer.from(
-      hkdfSync("sha256", encryptionKey, "", "mediaapp:module-settings", 32),
-    );
-    keys.set(encryptionKey, key);
-  }
-  return key;
-}
-
-/** Binds a value to its organization, module and field. */
-function boundTo(orgId: string, moduleId: string, field: string): Buffer {
-  return Buffer.from(`${orgId}\0${moduleId}\0${field}`);
-}
+/** Settings' own key and their binding to organization, module and field. */
+const PURPOSE = "mediaapp:module-settings";
+const partsOf = (where: { orgId: string; moduleId: string; field: string }) => [
+  where.orgId,
+  where.moduleId,
+  where.field,
+];
 
 /** AES-256-GCM: `v1.` followed by base64url of IV, tag and ciphertext. */
 export function encryptSetting(
@@ -55,15 +34,7 @@ export function encryptSetting(
   where: { orgId: string; moduleId: string; field: string },
   plaintext: string,
 ): string {
-  const iv = randomBytes(IV_BYTES);
-  const cipher = createCipheriv("aes-256-gcm", settingsKey(encryptionKey), iv);
-  cipher.setAAD(boundTo(where.orgId, where.moduleId, where.field));
-  const body = Buffer.concat([
-    cipher.update(plaintext, "utf8"),
-    cipher.final(),
-  ]);
-  const sealed = Buffer.concat([iv, cipher.getAuthTag(), body]);
-  return `${VERSION}.${sealed.toString("base64url")}`;
+  return seal(encryptionKey, PURPOSE, partsOf(where), plaintext);
 }
 
 /** Reverses `encryptSetting`. Throws if the value was changed or moved. */
@@ -72,22 +43,7 @@ export function decryptSetting(
   where: { orgId: string; moduleId: string; field: string },
   sealed: string,
 ): string {
-  const [version, payload = ""] = sealed.split(".", 2);
-  if (version !== VERSION) {
-    throw new Error(`unknown setting encryption version "${version}"`);
-  }
-  const bytes = Buffer.from(payload, "base64url");
-  const decipher = createDecipheriv(
-    "aes-256-gcm",
-    settingsKey(encryptionKey),
-    bytes.subarray(0, IV_BYTES),
-  );
-  decipher.setAAD(boundTo(where.orgId, where.moduleId, where.field));
-  decipher.setAuthTag(bytes.subarray(IV_BYTES, IV_BYTES + TAG_BYTES));
-  return Buffer.concat([
-    decipher.update(bytes.subarray(IV_BYTES + TAG_BYTES)),
-    decipher.final(),
-  ]).toString("utf8");
+  return unseal(encryptionKey, PURPOSE, partsOf(where), sealed);
 }
 
 interface StoredSettings {

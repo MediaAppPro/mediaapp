@@ -1,8 +1,23 @@
-import { Queue, Worker, type Job, type JobsOptions } from "bullmq";
+import {
+  DelayedError,
+  Queue,
+  Worker,
+  type Job,
+  type JobsOptions,
+} from "bullmq";
 import { inArray, sql } from "drizzle-orm";
 import type { Redis } from "ioredis";
 import type { Database, Transaction } from "../db/client.ts";
 import { outbox } from "../db/schema.ts";
+import {
+  EMAIL_ATTEMPTS,
+  EMAIL_FIRST_RETRY_MS,
+  EMAIL_SEND_JOB,
+  EmailDeliveryBusy,
+  type EmailKinds,
+  sendQueuedEmail,
+} from "../email/send.ts";
+import type { EmailService } from "../email/test-email.ts";
 import { ITEMS_INDEX_JOB } from "../items/common.ts";
 import { indexItems } from "../items/jobs.ts";
 import {
@@ -46,6 +61,12 @@ export interface ModuleRuntimeOptions {
   concurrency?: number;
   /** Passed to every handler's `ctx`; see `createModuleContext`. */
   slowTransactionMs?: number;
+  /**
+   * The install's email and the kinds of email core sends, for the
+   * `core.email-send` job. Without a transport, queued emails fail as
+   * `error.email.not_configured`.
+   */
+  email?: { service?: EmailService | undefined; kinds?: EmailKinds };
 }
 
 export interface ModuleRuntime {
@@ -81,6 +102,16 @@ const JOB_OPTIONS: JobsOptions = {
   removeOnFail: { age: 7 * 86_400 },
 };
 
+/**
+ * Email rides out a mail server outage: the first retry after 30 seconds,
+ * each wait twice the last, about four hours in all (#104).
+ */
+export const EMAIL_JOB_OPTIONS: JobsOptions = {
+  ...JOB_OPTIONS,
+  attempts: EMAIL_ATTEMPTS,
+  backoff: { type: "exponential", delay: EMAIL_FIRST_RETRY_MS },
+};
+
 /** Runs `work` in a transaction that may read every organization's outbox. */
 function asRelay<T>(
   db: Database,
@@ -106,6 +137,7 @@ export function createModuleRuntime({
   batchSize = 100,
   concurrency = 10,
   slowTransactionMs,
+  email,
 }: ModuleRuntimeOptions): ModuleRuntime {
   const events = new Queue<Delivery>("events", { connection, prefix });
   const jobs = new Queue<QueuedJob>("jobs", { connection, prefix });
@@ -174,7 +206,10 @@ export function createModuleRuntime({
         runs.push({
           name: job.name,
           data: job,
-          opts: { ...JOB_OPTIONS, jobId: row.id },
+          opts: {
+            ...(job.name === EMAIL_SEND_JOB ? EMAIL_JOB_OPTIONS : JOB_OPTIONS),
+            jobId: row.id,
+          },
         });
       }
     }
@@ -236,7 +271,11 @@ export function createModuleRuntime({
   }
 
   /** Runs one of core's own jobs. */
-  async function runCore(queued: QueuedJob): Promise<void> {
+  async function runCore(
+    queued: QueuedJob,
+    job: Job<QueuedJob>,
+    token: string | undefined,
+  ): Promise<void> {
     if (queued.name === ITEMS_INDEX_JOB) {
       await indexItems(
         contextFor("core", queued.orgId, { jobId: queued.id }),
@@ -248,13 +287,35 @@ export function createModuleRuntime({
       await deliverNotification(services, registry, queued);
       return;
     }
+    if (queued.name === EMAIL_SEND_JOB) {
+      try {
+        await sendQueuedEmail(
+          {
+            db: services.db,
+            encryptionKey: services.encryptionKey,
+            email: email?.service,
+            kinds: email?.kinds ?? {},
+            log: log.child({ jobId: queued.id }),
+          },
+          queued,
+          { lastAttempt: job.attemptsMade + 1 >= (job.opts.attempts ?? 1) },
+        );
+      } catch (error) {
+        if (!(error instanceof EmailDeliveryBusy)) throw error;
+        // Another run is sending it. Look again later, without using up
+        // one of its attempts.
+        await job.moveToDelayed(Date.now() + EMAIL_FIRST_RETRY_MS, token);
+        throw new DelayedError();
+      }
+      return;
+    }
     await runLifecycle(queued);
   }
 
-  async function run(job: Job<QueuedJob>): Promise<void> {
+  async function run(job: Job<QueuedJob>, token?: string): Promise<void> {
     const queued = job.data;
     const moduleId = jobModule(queued.name);
-    if (moduleId === "core") return runCore(queued);
+    if (moduleId === "core") return runCore(queued, job, token);
     const definition = registry.module(moduleId)?.jobs?.[queued.name];
     if (!definition) {
       throw new Error(`no installed module has job "${queued.name}"`);

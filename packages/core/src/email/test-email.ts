@@ -22,12 +22,20 @@ export interface EmailService {
   status: EmailStatus;
   /** Present only while the status is `configured`. */
   transport?: EmailTransport;
+  /** The sender's domain, for Message-IDs. Present with `transport`. */
+  domain?: string;
 }
 
 /** The email service for the configuration read at startup. */
 export function emailServiceFor(config: EmailConfig): EmailService {
   return config.status === "configured"
-    ? { status: "configured", transport: createSmtpTransport(config) }
+    ? {
+        status: "configured",
+        transport: createSmtpTransport(config),
+        domain: config.from.address.slice(
+          config.from.address.lastIndexOf("@") + 1,
+        ),
+      }
     : { status: config.status };
 }
 
