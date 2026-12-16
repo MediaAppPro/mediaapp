@@ -89,9 +89,13 @@ export const accountRoutes = defineRoutes({
     schema: {
       body: z.strictObject({ email, role }),
       response: {
-        // The link to copy; core always returns it. While email is set up,
-        // the invitation is also emailed.
-        201: z.object({ id, link: z.string().optional() }),
+        // The link to copy; core always returns it. `emailed` says whether
+        // the invitation was also emailed.
+        201: z.object({
+          id,
+          link: z.string().optional(),
+          emailed: z.boolean().optional(),
+        }),
       },
     },
   },

@@ -144,7 +144,8 @@ describe("the invitation email", () => {
 
   it("never puts the token or the link in the job, the record or the log", async () => {
     const recipient = "new@example.com";
-    const { id, link } = await invite(recipient);
+    const { id, link, emailed } = await invite(recipient);
+    expect(emailed).toBe(true);
     // The copy-link path stays: the inviter still gets the link.
     expect(link).toMatch(/^\/invite#org=.+&token=.+$/);
     const token = tokenOf(link);
@@ -190,7 +191,8 @@ describe("the invitation email", () => {
 
   it("still invites, with the link, when email is not set up", async () => {
     const recipient = "nomail@example.com";
-    const { id, link } = await invite(recipient, false);
+    const { id, link, emailed } = await invite(recipient, false);
+    expect(emailed).toBe(false);
     expect(link).toMatch(/^\/invite#org=.+&token=.+$/);
     expect(await jobOf(id)).toEqual([]);
     const { rows } = await withOrgContext(db(), orgId, (tx) =>

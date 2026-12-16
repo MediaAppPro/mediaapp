@@ -345,6 +345,7 @@ describe("organizations and invitations", () => {
       await withEmail.close();
       expect(response.statusCode).toBe(201);
       expect(response.json().link).toMatch(/^\/invite#org=.+&token=.+$/);
+      expect(response.json().emailed).toBe(true);
       const { rows } = await withOrgContext(database.client.db, orgA, (tx) =>
         tx.execute<{ status: string }>(
           sql`select status from core.email_deliveries where recipient = 'mailed@example.com'`,
@@ -367,6 +368,7 @@ describe("organizations and invitations", () => {
       await without.close();
       expect(response.statusCode).toBe(201);
       expect(response.json().link).toMatch(/^\/invite#org=.+&token=.+$/);
+      expect(response.json().emailed).toBe(false);
       const { rows } = await withOrgContext(database.client.db, orgA, (tx) =>
         tx.execute(
           sql`select 1 from core.email_deliveries where recipient = 'unmailed@example.com'`,

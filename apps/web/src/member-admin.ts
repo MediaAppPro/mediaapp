@@ -54,11 +54,14 @@ export function invitationRequest(input: InvitationInput): InvitationInput {
 export async function inviteMember(
   api: Api,
   input: InvitationInput,
-): Promise<{ link?: string }> {
-  const { link } = await api(accountRoutes.createInvitation, {
+): Promise<{ link?: string; emailed?: true }> {
+  const { link, emailed } = await api(accountRoutes.createInvitation, {
     body: invitationRequest(input),
   });
-  return link === undefined ? {} : { link };
+  return {
+    ...(link === undefined ? {} : { link }),
+    ...(emailed === true ? { emailed } : {}),
+  };
 }
 
 /** An invitation link as it is sent to someone: with the app's address. */

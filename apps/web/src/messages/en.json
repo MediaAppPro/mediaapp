@@ -162,6 +162,8 @@
   "app.members.invite.sending": "Inviting…",
   "app.members.invite.sent.title": "Invitation sent",
   "app.members.invite.sent": "An email with the invitation is on its way to {{email}}.",
+  "app.members.invite.sent.link_one": "An email with the invitation is on its way to {{email}}. You can also copy the link and pass it on yourself. It is shown only now, works once, and expires after {{count}} day.",
+  "app.members.invite.sent.link_other": "An email with the invitation is on its way to {{email}}. You can also copy the link and pass it on yourself. It is shown only now, works once, and expires after {{count}} days.",
   "app.members.invite.link.title": "Send this link to {{email}}",
   "app.members.invite.link_one": "This installation sends no email, so the link is yours to pass on. It is shown only now, works once, and expires after {{count}} day.",
   "app.members.invite.link_other": "This installation sends no email, so the link is yours to pass on. It is shown only now, works once, and expires after {{count}} days.",

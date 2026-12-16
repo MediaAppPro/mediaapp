@@ -48,6 +48,8 @@ export interface CreatedInvitation {
    * apart from the email, which is sent by a job.
    */
   link: string;
+  /** Whether the invitation email was queued as well. */
+  emailed: boolean;
 }
 
 /**
@@ -98,7 +100,7 @@ export async function createInvitation(
     throw new CoreError("error.invitation.role_invalid", 400);
   }
   const secret = newSecret();
-  const id = await withOrgContext(db, orgId, async (tx) => {
+  const { id, emailed } = await withOrgContext(db, orgId, async (tx) => {
     await tx
       .update(invitation)
       .set({ revokedAt: sql`now()` })
@@ -123,7 +125,8 @@ export async function createInvitation(
       .returning({ id: invitation.id });
     if (!created) throw new Error("invitation insert returned no row");
     // An address email cannot be sent to as it is keeps the link only.
-    if (emailing && isPlainAddress(address)) {
+    const emailed = emailing !== undefined && isPlainAddress(address);
+    if (emailing && emailed) {
       await queueEmail(tx, emailing.encryptionKey, {
         orgId,
         type: INVITATION_EMAIL,
@@ -133,9 +136,9 @@ export async function createInvitation(
         secret,
       });
     }
-    return created.id;
+    return { id: created.id, emailed };
   });
-  return { id, link: invitationLink(orgId, secret) };
+  return { id, link: invitationLink(orgId, secret), emailed };
 }
 
 const DAY_MS = 86_400_000;
