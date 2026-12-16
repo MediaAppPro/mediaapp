@@ -500,6 +500,34 @@ describe("workspace role permissions", () => {
     });
   });
 
+  describe("the access history", () => {
+    it("can be added to, but neither changed nor removed, even by an owner", async () => {
+      const owner = await addUser("Owner");
+      const orgId = await newOrganization(owner);
+      for (const as of [{ userId: owner }, "whole"] as const) {
+        expect(
+          await inOrg(
+            orgId,
+            sql`update core.access_history set change = '{"action":"none"}' where org_id = ${orgId} returning id`,
+            as,
+          ),
+        ).toEqual([]);
+        expect(
+          await inOrg(
+            orgId,
+            sql`delete from core.access_history where org_id = ${orgId} returning id`,
+            as,
+          ),
+        ).toEqual([]);
+      }
+      const [row] = await inOrg<{ count: string }>(
+        orgId,
+        sql`select count(*) from core.access_history where org_id = ${orgId}`,
+      );
+      expect(Number(row?.count)).toBeGreaterThan(0);
+    });
+  });
+
   describe("across organizations", () => {
     it("never gives a role of one organization to a member of another", async () => {
       const ownerA = await addUser("Owner A");
@@ -647,6 +675,42 @@ describe("workspace role permissions", () => {
       await expect(
         archiveWorkspaceRole(db(), orgId, member, manager),
       ).rejects.toMatchObject({ code: "error.permission.denied" });
+    });
+
+    it("never lets an archive and a new holder of the same role both happen", async () => {
+      const main = await mainWorkspace(orgId);
+      for (let round = 0; round < 10; round++) {
+        const person = await addUser(`Person ${round}`);
+        await join(orgId, person, "member");
+        const [role] = await inOrg<{ id: string }>(
+          orgId,
+          sql`insert into core.workspace_roles (org_id, name, name_key, position)
+              values (${orgId}, ${`Race ${round}`}, ${`race ${round}`}, ${100 + round}) returning id`,
+        );
+        const id = role?.id ?? "";
+        const [archived, given] = await Promise.allSettled([
+          archiveWorkspaceRole(db(), orgId, owner, id),
+          inOrg(
+            orgId,
+            sql`insert into core.workspace_members (org_id, workspace_id, user_id, role_id)
+                values (${orgId}, ${main}, ${person}, ${id})`,
+          ),
+        ]);
+        // Exactly one wins; the other is refused, never by a deadlock.
+        expect(
+          [archived, given].filter((r) => r.status === "fulfilled"),
+        ).toHaveLength(1);
+        const refusal =
+          archived.status === "rejected"
+            ? (archived.reason as { code?: string }).code
+            : given.status === "rejected"
+              ? failureOf(given.reason).constraint
+              : undefined;
+        expect([
+          "error.workspace_role.in_use",
+          "workspace_members_role_open",
+        ]).toContain(refusal);
+      }
     });
 
     it("works once nobody holds the role, is recorded, and the role can then be given to no one", async () => {

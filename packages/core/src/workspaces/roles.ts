@@ -175,7 +175,10 @@ async function lockRole(
     .select({ archivedAt: workspaceRoles.archivedAt })
     .from(workspaceRoles)
     .where(and(eq(workspaceRoles.orgId, orgId), eq(workspaceRoles.id, roleId)))
-    .for("update");
+    // Not FOR UPDATE: that would block the foreign key checks of a new
+    // holder of the role, which take the role's advisory lock first (see
+    // migration 0021), and the two would deadlock.
+    .for("no key update");
   if (!role) throw new CoreError("error.workspace_role.not_found", 404);
   return role;
 }

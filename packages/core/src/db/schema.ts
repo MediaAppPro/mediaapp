@@ -1096,7 +1096,16 @@ export const accessHistory = coreSchema
         "access_history_subject_type",
         sql`${table.subjectType} in ('workspace', 'workspace_role', 'team')`,
       ),
-      orgPolicy("access_history_current", table.orgId),
+      // Appended to, never changed: no policy allows an update or a delete
+      // (the cascade from deleting the organization is not subject to it).
+      pgPolicy("access_history_read", {
+        for: "select",
+        using: sql`${table.orgId} = ${currentOrg}`,
+      }),
+      pgPolicy("access_history_insert", {
+        for: "insert",
+        withCheck: sql`${table.orgId} = ${currentOrg}`,
+      }),
     ],
   )
   .enableRLS();

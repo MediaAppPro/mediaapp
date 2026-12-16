@@ -1,6 +1,6 @@
 {
-  "id": "511fe963-f1ae-44fd-941d-578930b4bce7",
-  "prevId": "2332ae89-46dc-4d0e-b1c0-2b0504fab8a1",
+  "id": "4b88e4a9-de03-471b-aa4f-597b19ef7bba",
+  "prevId": "9c9e368a-5d27-47f0-97d4-a59b9069f0f0",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -150,14 +150,22 @@
       },
       "uniqueConstraints": {},
       "policies": {
-        "access_history_current": {
-          "name": "access_history_current",
+        "access_history_read": {
+          "name": "access_history_read",
           "as": "PERMISSIVE",
-          "for": "ALL",
+          "for": "SELECT",
           "to": [
             "public"
           ],
-          "using": "\"core\".\"access_history\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
+          "using": "\"core\".\"access_history\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
+        },
+        "access_history_insert": {
+          "name": "access_history_insert",
+          "as": "PERMISSIVE",
+          "for": "INSERT",
+          "to": [
+            "public"
+          ],
           "withCheck": "\"core\".\"access_history\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
         }
       },

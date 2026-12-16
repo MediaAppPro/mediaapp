@@ -19,7 +19,10 @@ ALTER TABLE "core"."workspace_role_permissions" ENABLE ROW LEVEL SECURITY;--> st
 ALTER TABLE "core"."permission_defaults" ADD CONSTRAINT "permission_defaults_org_id_organization_org_id_fk" FOREIGN KEY ("org_id") REFERENCES "core"."organization"("org_id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "core"."workspace_role_permissions" ADD CONSTRAINT "workspace_role_permissions_org_id_organization_org_id_fk" FOREIGN KEY ("org_id") REFERENCES "core"."organization"("org_id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "core"."workspace_role_permissions" ADD CONSTRAINT "workspace_role_permissions_role_fk" FOREIGN KEY ("org_id","role_id") REFERENCES "core"."workspace_roles"("org_id","id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+DROP POLICY "access_history_current" ON "core"."access_history" CASCADE;--> statement-breakpoint
 DROP POLICY "workspace_roles_current" ON "core"."workspace_roles" CASCADE;--> statement-breakpoint
+CREATE POLICY "access_history_read" ON "core"."access_history" AS PERMISSIVE FOR SELECT TO public USING ("core"."access_history"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
+CREATE POLICY "access_history_insert" ON "core"."access_history" AS PERMISSIVE FOR INSERT TO public WITH CHECK ("core"."access_history"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
 CREATE POLICY "organization_permission_defaults" ON "core"."organization" AS PERMISSIVE FOR SELECT TO public USING (current_setting('app.permission_defaults_sweep', true) = 'on');--> statement-breakpoint
 CREATE POLICY "workspace_roles_read" ON "core"."workspace_roles" AS PERMISSIVE FOR SELECT TO public USING ("core"."workspace_roles"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
 CREATE POLICY "workspace_roles_insert" ON "core"."workspace_roles" AS PERMISSIVE FOR INSERT TO public WITH CHECK ("core"."workspace_roles"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid and (select core.sees_all_workspaces()));--> statement-breakpoint
