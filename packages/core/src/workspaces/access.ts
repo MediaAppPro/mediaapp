@@ -9,6 +9,7 @@ import { and, asc, eq, sql } from "drizzle-orm";
 import {
   type Database,
   type Transaction,
+  withActorContext,
   withOrgContext,
 } from "../db/client.ts";
 import { workspaces } from "../db/schema.ts";
@@ -41,10 +42,7 @@ export function asWorkspaceUser<T>(
   userId: string,
   work: (tx: Transaction) => Promise<T>,
 ): Promise<T> {
-  return withOrgContext(db, orgId, async (tx) => {
-    await tx.execute(sql`select set_config('app.user_id', ${userId}, true)`);
-    return work(tx);
-  });
+  return withActorContext(db, orgId, { userId }, work);
 }
 
 /**

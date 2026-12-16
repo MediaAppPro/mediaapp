@@ -1,5 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { type Transaction, withOrgContext } from "../db/client.ts";
+import {
+  type Transaction,
+  withActorContext,
+  withOrgContext,
+} from "../db/client.ts";
 import { writeNotification } from "../notifications/delivery.ts";
 import type { MembershipServices } from "../organizations/organizations.ts";
 import {
@@ -150,8 +154,15 @@ export function createModuleContext(input: ModuleContextInput): ModuleContext {
                 );
               }, slowTransactionMs);
         try {
-          return await withOrgContext(services.db, orgId, (tx) =>
-            inTransaction(tx, orgId, () => work(tx)),
+          // A request's transaction acts for its user, so the policies of
+          // workspace-level tables show only the workspaces they can open;
+          // an event handler's or a job's acts for the whole organization
+          // (section 20). Both are local to the transaction.
+          return await withActorContext(
+            services.db,
+            orgId,
+            user ? { userId: user.id } : "whole-organization",
+            (tx) => inTransaction(tx, orgId, () => work(tx)),
           );
         } finally {
           clearTimeout(timer);

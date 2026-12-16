@@ -5,6 +5,11 @@ import type { PoolClient } from "pg";
 import type { ModuleManifest } from "../modules/manifest.ts";
 import { moduleSchemaName } from "../modules/schema-name.ts";
 import type { DatabaseClient } from "./client.ts";
+import {
+  CORE_WORKSPACE_POLICY_EXEMPT,
+  workspacePolicyProblems,
+  workspaceTablePolicies,
+} from "./workspace-policy.ts";
 
 const MIGRATIONS = fileURLToPath(new URL("../../migrations", import.meta.url));
 
@@ -47,7 +52,18 @@ async function withMigrationLock(
   }
 }
 
-/** Applies core's migrations. */
+/** Thrown at startup when one of core's own tables breaks the data rules. */
+export class CoreSchemaError extends Error {
+  override name = "CoreSchemaError";
+}
+
+/**
+ * Applies core's migrations, then checks core's workspace-level tables as
+ * module tables are checked: every table with a `workspace_id` column needs
+ * the agreed form in its policy, except the few listed, with their reasons,
+ * in `CORE_WORKSPACE_POLICY_EXEMPT`. Throws `CoreSchemaError` naming the
+ * tables otherwise.
+ */
 export async function migrateCore(database: DatabaseClient): Promise<void> {
   await withMigrationLock(database, async (connection) => {
     await migrate(drizzle({ client: connection }), {
@@ -55,6 +71,16 @@ export async function migrateCore(database: DatabaseClient): Promise<void> {
       migrationsTable: "core_migrations",
       migrationsSchema: "drizzle",
     });
+    const problems = workspacePolicyProblems(
+      "core",
+      await workspaceTablePolicies(connection, "core"),
+      { exempt: CORE_WORKSPACE_POLICY_EXEMPT, allowEscape: true },
+    );
+    if (problems.length > 0) {
+      throw new CoreSchemaError(
+        `core breaks the data rules (module contract, section 20):\n${problems.join("\n")}`,
+      );
+    }
   });
 }
 
@@ -77,8 +103,10 @@ export async function createModuleSchemas(
  * Creates each installed module's schema and applies its pending migrations,
  * enabled or not, in installation order (module contract, sections 7 and 11).
  * Then checks that every table in the schema has an `org_id` column and
- * Row-Level Security enabled and forced. Throws `ModuleMigrationError`,
- * naming the module, on the first failure.
+ * Row-Level Security enabled and forced, and that every table with a
+ * `workspace_id` column has the agreed form in its policy (section 20).
+ * Throws `ModuleMigrationError`, naming the module and the tables, on the
+ * first failing module.
  */
 export async function migrateModules(
   database: DatabaseClient,
@@ -116,7 +144,11 @@ export async function migrateModules(
   });
 }
 
-/** Tables in `schema` without `org_id` or without Row-Level Security enabled and forced. */
+/**
+ * Tables in `schema` without `org_id`, without Row-Level Security enabled and
+ * forced, or with a `workspace_id` column and a policy without the agreed
+ * form.
+ */
 async function schemaProblems(
   connection: PoolClient,
   schema: string,
@@ -139,7 +171,6 @@ async function schemaProblems(
        join pg_namespace n on n.oid = c.relnamespace
       where n.nspname = $1
         and c.relkind in ('r', 'p')
-        and not c.relispartition
       order by c.relname`,
     [schema],
   );
@@ -152,5 +183,11 @@ async function schemaProblems(
       problems.push(`${at} does not force row level security`);
     }
   }
+  problems.push(
+    ...workspacePolicyProblems(
+      schema,
+      await workspaceTablePolicies(connection, schema),
+    ),
+  );
   return problems;
 }
