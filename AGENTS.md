@@ -177,7 +177,10 @@ refreshes the graph, but it does not typecheck or check formatting.
     permission with `ctx.can(permission, { workspace })`, where `workspace`
     is the workspace's id, never its number (by default `ctx.workspace`;
     with no workspace the answer is `false`), in the record's own workspace
-    when it acts on an existing record. A workspace-scoped notification is
+    when it acts on an existing record. A request names its workspace by id
+    in the `x-mediaapp-workspace` header, and every workspace-level route
+    carries `config: { workspace: "required" }`, so core refuses it without
+    one (`error.workspace.required`). A workspace-scoped notification is
     sent with the workspace's id (core refuses it otherwise and never takes
     it from `ctx.workspace`); core delivers it only to recipients who can
     open that workspace and stores the id on the inbox row. A module never
