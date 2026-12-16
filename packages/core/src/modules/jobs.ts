@@ -84,6 +84,7 @@ export async function parkJob(
         policy: definition.whenDisabled,
         data: job.data ?? null,
         progress: progress ?? null,
+        workspaceId: job.workspaceId ?? null,
         queuedAt: new Date(job.queuedAt),
         expiresAt,
       })
@@ -111,6 +112,7 @@ async function requeue(tx: Transaction, rows: readonly ParkedRow[]) {
       resumed: true,
       progress: row.progress,
       ...(row.policy === "hold" ? { releasedAt: now } : {}),
+      ...(row.workspaceId ? { workspaceId: row.workspaceId } : {}),
     });
   }
   await tx.delete(parkedJob).where(

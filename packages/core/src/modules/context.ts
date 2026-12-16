@@ -2,6 +2,11 @@ import { randomUUID } from "node:crypto";
 import { type Transaction, withOrgContext } from "../db/client.ts";
 import { writeNotification } from "../notifications/delivery.ts";
 import type { MembershipServices } from "../organizations/organizations.ts";
+import {
+  type WorkspaceGrants,
+  asWorkspaceUser,
+  workspaceGrants,
+} from "../workspaces/access.ts";
 import { CORE_ID, CORE_PERMISSIONS } from "./core-permissions.ts";
 import { isModuleEnabled } from "./enabled.ts";
 import {
@@ -10,6 +15,7 @@ import {
   type ModuleContext,
   type ModuleLogger,
   type ModuleUser,
+  type ModuleWorkspace,
   type PermissionDeclaration,
   type RequestModuleContext,
 } from "./manifest.ts";
@@ -34,6 +40,11 @@ export interface ModuleContextInput {
   orgId: string;
   /** The signed-in user; omitted for event handlers and jobs. */
   user?: ModuleUser;
+  /**
+   * The workspace the request, event or job works in. For a request, core's
+   * guard has checked that the user can open it.
+   */
+  workspace?: ModuleWorkspace;
   log: ModuleLogger;
   /**
    * Warn when a transaction is still open after this many milliseconds.
@@ -95,6 +106,7 @@ export function createModuleContext(input: ModuleContextInput): ModuleContext {
     moduleId,
     orgId,
     user,
+    workspace,
     log,
     slowTransactionMs,
     actorId,
@@ -108,6 +120,8 @@ export function createModuleContext(input: ModuleContextInput): ModuleContext {
   /** Implementations built for this ctx, by capability. */
   const built = new Map<string, unknown>();
   let settings: Promise<Record<string, unknown>> | undefined;
+  /** What the user holds in each workspace asked about, read once per ctx. */
+  const grants = new Map<string, Promise<WorkspaceGrants | undefined>>();
 
   /** Runs `write` in the open `ctx.db.tx`, or in a short transaction. */
   const inOutbox = (write: (tx: Transaction) => Promise<void>) => {
@@ -118,6 +132,9 @@ export function createModuleContext(input: ModuleContextInput): ModuleContext {
   const self: ModuleContext = {
     org: { id: orgId },
     ...(user ? { user: { id: user.id, role: user.role } } : {}),
+    ...(workspace
+      ? { workspace: { id: workspace.id, number: workspace.number } }
+      : {}),
     log,
     db: {
       async tx(work) {
@@ -164,6 +181,7 @@ export function createModuleContext(input: ModuleContextInput): ModuleContext {
           orgId,
           occurredAt: new Date().toISOString(),
           actor: user ? { type: "user", id: user.id } : { type: "system" },
+          ...(workspace ? { workspaceId: workspace.id } : {}),
           payload: payload ?? null,
         };
         await writeEvent(tx, event);
@@ -188,6 +206,7 @@ export function createModuleContext(input: ModuleContextInput): ModuleContext {
               queuedAt: (await databaseNow(tx)).toISOString(),
               resumed: false,
               progress: null,
+              ...(workspace ? { workspaceId: workspace.id } : {}),
             }),
           );
           return id;
@@ -269,13 +288,10 @@ export function createModuleContext(input: ModuleContextInput): ModuleContext {
         return settings as Promise<T>;
       },
     },
-    async can(permission) {
+    async can(permission, options) {
       if (!user) return false;
       const declared = permissions.get(permission);
       if (!declared) return false;
-      // A workspace-scoped permission checked with no workspace is false
-      // (section 20); `ctx` has no workspace yet (#105, PR 4).
-      if (declared.scope === "workspace") return false;
       // The permissions of a disabled module are kept but grant nothing.
       // Core's are always on.
       if (
@@ -285,7 +301,30 @@ export function createModuleContext(input: ModuleContextInput): ModuleContext {
       ) {
         return false;
       }
-      return user.role === "owner" || declared.defaultRoles.includes(user.role);
+      if (declared.scope === "organization") {
+        return (
+          user.role === "owner" || declared.defaultRoles.includes(user.role)
+        );
+      }
+      // Workspace-scoped (section 20): in the workspace given, by default
+      // `ctx.workspace`; with none, false.
+      const workspaceId =
+        options === undefined ? workspace?.id : options.workspace;
+      if (!workspaceId) return false;
+      let held = grants.get(workspaceId);
+      if (!held) {
+        held = asWorkspaceUser(services.db, orgId, user.id, (tx) =>
+          workspaceGrants(tx, orgId, workspaceId),
+        );
+        grants.set(workspaceId, held);
+        // A failed read is not kept, so the next call tries again.
+        held.catch(() => grants.delete(workspaceId));
+      }
+      const found = await held;
+      return (
+        found !== undefined &&
+        (found.all || found.permissions.includes(permission))
+      );
     },
   };
   return self;

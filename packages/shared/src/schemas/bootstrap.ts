@@ -1,9 +1,11 @@
 // What the web app loads after sign-in: the modules enabled for the current
-// organization and the user's permissions (module contract, section 15).
+// organization, the user's permissions and the workspaces they can open
+// (module contract, sections 15 and 20).
 import * as z from "zod";
 import { id, role } from "./common.ts";
 import { moduleId } from "./modules.ts";
 import { defineRoutes } from "./routes.ts";
+import { currentWorkspace, visibleWorkspace } from "./workspaces.ts";
 
 /** A permission key, namespaced by its module id: `projects.task.read`. */
 export const permissionKey = z.string().min(3).max(200);
@@ -13,8 +15,22 @@ export const bootstrapResponse = z.object({
   role,
   /** Enabled modules, in installation order. */
   modules: z.array(moduleId).max(1000),
-  /** The permissions the user has in the organization. */
+  /**
+   * The permissions the user has: the organization-scoped ones, and the
+   * workspace-scoped ones they hold in the current workspace.
+   */
   permissions: z.array(permissionKey).max(10_000),
+  /**
+   * The workspaces the user can open, in their order: their own, or every
+   * one for owners and admins; none for a member in no workspace. A
+   * workspace they cannot open is never listed.
+   */
+  workspaces: z.array(visibleWorkspace).max(10_000),
+  /**
+   * The workspace the request named in its workspace header, or null when
+   * it named none.
+   */
+  workspace: currentWorkspace.nullable(),
   /** Whether the user sees the install's email status (#104). */
   emailSettings: z.boolean(),
 });

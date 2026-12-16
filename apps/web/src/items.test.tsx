@@ -208,6 +208,8 @@ async function renderAt(
     modules: ["notes"],
     permissions: MEMBER,
     emailSettings: false,
+    workspaces: [],
+    workspace: null,
     ...bootstrap,
   };
   const i18n = await createI18n(locale, installed);

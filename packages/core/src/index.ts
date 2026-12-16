@@ -7,6 +7,7 @@ export type { Transaction } from "./db/client.ts";
 export { CoreError } from "./errors.ts";
 export { defineModule } from "./modules/manifest.ts";
 export type {
+  CanOptions,
   CapabilityCaller,
   CapabilityFactory,
   Duration,
@@ -20,6 +21,7 @@ export type {
   ModuleLogger,
   ModuleManifest,
   ModuleUser,
+  ModuleWorkspace,
   NotificationTypeDeclaration,
   PermissionDeclaration,
   RequestModuleContext,

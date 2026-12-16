@@ -19,6 +19,8 @@ export interface QueuedJob {
   progress: unknown;
   /** For a `hold` job: when a user released it, ISO 8601 UTC. */
   releasedAt?: string;
+  /** The id of the workspace it was queued in (`ctx.workspace`), if any. */
+  workspaceId?: string;
 }
 
 interface OpenTransaction {

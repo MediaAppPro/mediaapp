@@ -391,6 +391,9 @@ An operation that must keep the same address whichever module provides it,
 such as a request to the AI capability, is a capability route. Its request
 and response schemas live in the contract.
 
+A workspace-level module route carries `config: { workspace: "required" }`
+(section 20).
+
 ### What is never allowed
 
 - Querying another module's tables.
@@ -802,6 +805,26 @@ workspace-scoped permission checked with no workspace is `false`; an
 organization-scoped permission ignores the argument. A module that acts on
 an existing record checks the record's own workspace, not `ctx.workspace`.
 Events and jobs carry the workspace they were created in.
+
+**Routes.** A request names its workspace by the workspace's id in the
+`x-mediaapp-workspace` header; the number is for URLs only. Before a module's
+handler runs, core checks that the user can open that workspace and sets
+`ctx.workspace`. Another organization's workspace, an archived one (for
+anyone but an owner or admin) and one the user does not belong to all get
+the same refusal, `403 error.workspace.not_member`, so the answer never tells
+whether a workspace exists. A request with no header has no
+`ctx.workspace`. Every workspace-level route must carry the marker
+`config: { workspace: "required" }`; core then refuses a request to it that
+names no workspace, such as one from a member who belongs to none, with
+`403 error.workspace.required`. Organization-level routes carry no marker
+and work without a workspace.
+
+```ts
+app.get("/tasks", { config: { workspace: "required" } }, async (request) => {
+  const ctx = moduleContext(request);
+  // ctx.workspace is set and the user can open it.
+});
+```
 
 **Data.** A workspace-level table has a `workspace_id` column holding the
 workspace's id as a plain value (foreign keys go only to core's organization

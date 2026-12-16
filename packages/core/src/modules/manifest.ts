@@ -51,7 +51,30 @@ export interface EventEnvelope<P = unknown> {
   /** ISO 8601, UTC. */
   occurredAt: string;
   actor: EventActor;
+  /**
+   * The id of the workspace the event was emitted in (`ctx.workspace` of
+   * the emitter); absent when it was emitted in none.
+   */
+  workspaceId?: string;
   payload: P;
+}
+
+/** The workspace a handler works in (module contract, section 20). */
+export interface ModuleWorkspace {
+  /** The id modules store and pass. */
+  readonly id: string;
+  /** What people see in URLs; never stored by a module. */
+  readonly number: number;
+}
+
+/** Options of `ctx.can`. */
+export interface CanOptions {
+  /**
+   * The id of the workspace a workspace-scoped permission is checked in:
+   * the record's own when acting on an existing record. Omit the options
+   * to check in `ctx.workspace`. Ignored for organization-scoped ones.
+   */
+  workspace?: string | null;
 }
 
 /**
@@ -65,6 +88,12 @@ export interface ModuleContext {
    * and jobs, which run on no one's request.
    */
   readonly user?: ModuleUser;
+  /**
+   * The workspace the request, event or job works in, or undefined. For a
+   * request, the workspace its header names, which core has checked the
+   * user can open; for an event or a job, the one it was created in.
+   */
+  readonly workspace?: ModuleWorkspace;
   readonly log: ModuleLogger;
   readonly db: {
     /**
@@ -115,11 +144,13 @@ export interface ModuleContext {
    */
   capability<T = unknown>(name: string): Promise<T | undefined>;
   /**
-   * Whether the user holds a permission declared by an installed module.
-   * Always false without a user. `resource` is accepted for per-resource
-   * checks, which come later.
+   * Whether the user holds a permission declared by core or an installed
+   * module. Always false without a user, and for a permission of a disabled
+   * module. A workspace-scoped permission is checked in `options.workspace`,
+   * or in `ctx.workspace` when no options are given, and is false with no
+   * workspace or in one the user cannot open (module contract, section 20).
    */
-  can(permission: string, resource?: unknown): Promise<boolean>;
+  can(permission: string, options?: CanOptions): Promise<boolean>;
 }
 
 /** The `ctx` of a route handler, which always has a user. */

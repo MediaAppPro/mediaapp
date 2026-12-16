@@ -56,6 +56,8 @@ const member: Bootstrap = {
   modules: ["notes"],
   permissions: [ITEM_PERMISSIONS.read],
   emailSettings: false,
+  workspaces: [],
+  workspace: null,
 };
 
 const id = (n: number) =>

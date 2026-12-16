@@ -239,6 +239,7 @@ export {
   writePermissionDefaults,
 } from "./workspaces/roles.ts";
 export type { RolePermissionChanges } from "./workspaces/roles.ts";
+export { openableWorkspace } from "./workspaces/access.ts";
 export type {
   Member,
   MemberName,

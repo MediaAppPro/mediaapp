@@ -169,6 +169,13 @@
       "when": 1797429537984,
       "tag": "0023_email_deliveries_rls",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1797431422205,
+      "tag": "0024_parked_job_workspace",
+      "breakpoints": true
     }
   ]
 }
