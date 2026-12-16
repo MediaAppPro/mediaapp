@@ -48,17 +48,20 @@ export function invitationRequest(input: InvitationInput): InvitationInput {
 }
 
 /**
- * Invites someone. The answer carries the link only when the installation
- * sends no email: it is then the one time the link can be read.
+ * Invites someone. The answer carries the link to copy, the one time the
+ * app can read it; while the installation sends email, it is emailed too.
  */
 export async function inviteMember(
   api: Api,
   input: InvitationInput,
-): Promise<{ link?: string }> {
-  const { link } = await api(accountRoutes.createInvitation, {
+): Promise<{ link?: string; emailed?: true }> {
+  const { link, emailed } = await api(accountRoutes.createInvitation, {
     body: invitationRequest(input),
   });
-  return link === undefined ? {} : { link };
+  return {
+    ...(link === undefined ? {} : { link }),
+    ...(emailed === true ? { emailed } : {}),
+  };
 }
 
 /** An invitation link as it is sent to someone: with the app's address. */

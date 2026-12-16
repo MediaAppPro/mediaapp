@@ -1419,7 +1419,7 @@ describe("the members page", () => {
     await removeMember(api, yusuf.userId);
     expect(calls[2]?.route).toBe(`DELETE ${one}`);
 
-    // Without an email sender the answer carries the link; with one, not.
+    // The answer carries the link to copy; an answer without one has none.
     const input = { email: "  new@example.com ", role: "member" as const };
     expect(await inviteMember(api, input)).toEqual({
       link: "/invite#org=a&token=b",
@@ -1552,7 +1552,7 @@ describe("the members page", () => {
   it("gives the link to pass on where no email is sent", async () => {
     const said = async (
       locale: Locale,
-      made: { email: string; link?: string },
+      made: { email: string; link?: string; emailed?: true },
     ) =>
       renderToString(
         <I18nextProvider i18n={await createI18n(locale, [notes])}>
@@ -1586,7 +1586,19 @@ describe("the members page", () => {
     expect(arabic).toContain("وتنتهي صلاحيته بعد 7 أيام.");
     expect(arabic).not.toMatch(OTHER_DIGITS);
 
-    // With an email sender there is no link to show.
+    // Emailed: on its way, and the link can still be copied.
+    const mailed = await said("en", { email, link: path, emailed: true });
+    expect(mailed).toContain("Invitation sent");
+    expect(mailed).toContain("on its way to new@example.com.");
+    expect(mailed).toContain("expires after 7 days.");
+    expect(mailed).not.toContain("sends no email");
+    expect(mailed).toMatch(/<button[^>]*>.*Copy link<\/button>/);
+    const mailedArabic = await said("ar", { email, link: path, emailed: true });
+    expect(mailedArabic).toContain("أُرسلت الدعوة");
+    expect(mailedArabic).toContain("بعد 7 أيام.");
+    expect(mailedArabic).not.toMatch(OTHER_DIGITS);
+
+    // With no link there is none to show.
     const sent = await said("en", { email });
     expect(sent).toContain("Invitation sent");
     expect(sent).toContain("on its way to new@example.com.");
