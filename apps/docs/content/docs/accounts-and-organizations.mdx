@@ -161,13 +161,16 @@ sure an old role cannot stay in the cache. Try again once Valkey is back.
 Owners and admins invite people by email address and role, with **Invite** on
 the Members page. A role above your own is not offered.
 
-The invitation is created and its link is shown once, with a button that
-copies it, to send any way you like. To get a new link, invite the same
-address again; the earlier link stops working.
+When email is not set up, the form says so before you invite, and the
+invitation's link is shown once, with a button that copies it, to send any
+way you like. Nothing else about the email settings is shown.
 
 When email is set up (see [Configuration](/docs/configuration#email)), the
-link is also emailed to the invited address, in plain text and HTML, and the
-form says the email is on its way while still showing the link to copy:
+invitation is also emailed to the invited address, in plain text and HTML.
+The form says the email is on its way, shows where it stands (**Email
+queued**, **Email sent** or **Email not delivered**) and offers **Resend**
+(see [Pending invitations](#pending-invitations)). It still shows the link
+once, with the button that copies it.
 
 - The email is sent in the background, so the invitation never waits for the
   mail server, and a server that is down is tried again for about four hours.
@@ -179,6 +182,29 @@ form says the email is on its way while still showing the link to copy:
 - When the invitation is replaced, used or has expired before the email is
   sent, nothing is sent.
 - The link and its token are never stored with the email, and never logged.
+
+### Pending invitations
+
+Below the members, the Members page lists the invitations that can still be
+accepted, newest first: the address, the role, where the email stands
+(**Link only** when it was not emailed) and the day it expires. While an
+email is on its way, the page looks again by itself, less often as time
+passes, until it is sent or not delivered.
+
+- **Resend**, offered while email is set up, emails a new invitation and
+  shows its link once.
+- **Copy link** shows a new link once, with a button that copies it, and
+  sends no email.
+
+Both replace the invitation with a new one for the same address and role:
+the earlier link, and the link in an earlier email, stop working. Inviting
+the same address again does the same. Only the roles you may invite with can
+be renewed, so an admin cannot renew an invitation to be an owner. An
+invitation that was accepted or replaced in the meantime is answered with
+`error.invitation.not_found`.
+
+Only owners and admins can read the list. It holds no link and no token, and
+of the email only where it stands.
 
 The link has the form `/invite#org=…&token=…`. The organization and the token
 are after the `#`, a part of the address that a browser never sends to a
@@ -215,25 +241,27 @@ An invitation:
 
 ## API routes
 
-| Route                                           | Purpose                                                    |
-| ----------------------------------------------- | ---------------------------------------------------------- |
-| `GET /api/setup`                                | Whether first-run setup is open                            |
-| `POST /api/setup`                               | Create the owner and the organization with the setup token |
-| `GET /api/auth/get-session`                     | Who is signed in, or `null`                                |
-| `GET /api/profile`                              | Your name, email, language and appearance                  |
-| `PATCH /api/profile`                            | Change your `name`, `locale` or `colorScheme`              |
-| `POST /api/auth/sign-in/email`                  | Sign in                                                    |
-| `POST /api/auth/sign-out`                       | Sign out                                                   |
-| `GET /api/organizations`                        | Your organizations and your role in each                   |
-| `POST /api/session/organization`                | Choose the organization to work in                         |
-| `GET /api/organizations/current`                | The chosen organization and your role                      |
-| `POST /api/organizations/current/invitations`   | Invite someone                                             |
-| `GET /api/organizations/current/members`        | The members, for owners and admins                         |
-| `GET /api/organizations/current/member-names`   | The members' ids and names, for every member               |
-| `PATCH /api/organizations/current/members/:id`  | Change a member's role with `{ "role": "admin" }`          |
-| `DELETE /api/organizations/current/members/:id` | Remove a member, or leave                                  |
-| `POST /api/invitations/preview`                 | What an invitation offers, for `{ "org": …, "token": … }`  |
-| `POST /api/invitations/accept`                  | Accept an invitation                                       |
+| Route                                                   | Purpose                                                                |
+| ------------------------------------------------------- | ---------------------------------------------------------------------- |
+| `GET /api/setup`                                        | Whether first-run setup is open                                        |
+| `POST /api/setup`                                       | Create the owner and the organization with the setup token             |
+| `GET /api/auth/get-session`                             | Who is signed in, or `null`                                            |
+| `GET /api/profile`                                      | Your name, email, language and appearance                              |
+| `PATCH /api/profile`                                    | Change your `name`, `locale` or `colorScheme`                          |
+| `POST /api/auth/sign-in/email`                          | Sign in                                                                |
+| `POST /api/auth/sign-out`                               | Sign out                                                               |
+| `GET /api/organizations`                                | Your organizations and your role in each                               |
+| `POST /api/session/organization`                        | Choose the organization to work in                                     |
+| `GET /api/organizations/current`                        | The chosen organization and your role                                  |
+| `POST /api/organizations/current/invitations`           | Invite someone                                                         |
+| `GET /api/organizations/current/invitations`            | The pending invitations, for owners and admins                         |
+| `POST /api/organizations/current/invitations/:id/renew` | Resend with `{ "by": "email" }`, or a new link with `{ "by": "link" }` |
+| `GET /api/organizations/current/members`                | The members, for owners and admins                                     |
+| `GET /api/organizations/current/member-names`           | The members' ids and names, for every member                           |
+| `PATCH /api/organizations/current/members/:id`          | Change a member's role with `{ "role": "admin" }`                      |
+| `DELETE /api/organizations/current/members/:id`         | Remove a member, or leave                                              |
+| `POST /api/invitations/preview`                         | What an invitation offers, for `{ "org": …, "token": … }`              |
+| `POST /api/invitations/accept`                          | Accept an invitation                                                   |
 
 A name is changed only through `PATCH /api/profile`, which checks it:
 `POST /api/auth/update-user` answers `error.route.not_found`. In the profile,

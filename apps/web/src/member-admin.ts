@@ -1,6 +1,12 @@
 // An organization's members, for its owners and admins: the list, a
-// member's role, removing a member, and inviting someone.
-import { type Role, accountRoutes } from "@mediaapp/shared";
+// member's role, removing a member, inviting someone, and the invitations
+// still pending with where their emails stand.
+import {
+  type InvitationDelivery,
+  type InvitationRenewal,
+  type Role,
+  accountRoutes,
+} from "@mediaapp/shared";
 import type { Api } from "./api.ts";
 
 export interface Member {
@@ -48,20 +54,100 @@ export function invitationRequest(input: InvitationInput): InvitationInput {
 }
 
 /**
- * Invites someone. The answer carries the link to copy, the one time the
- * app can read it; while the installation sends email, it is emailed too.
+ * A new invitation, as the server answers: with its link, the one time the
+ * app can read it, and whether it was also emailed.
+ */
+export interface NewInvitation {
+  id: string;
+  link?: string;
+  emailed?: true;
+}
+
+const newInvitation = (answer: {
+  id: string;
+  link?: string | undefined;
+  emailed?: boolean | undefined;
+}): NewInvitation => ({
+  id: answer.id,
+  ...(answer.link === undefined ? {} : { link: answer.link }),
+  ...(answer.emailed === true ? { emailed: true } : {}),
+});
+
+/**
+ * Invites someone. The answer carries the link to copy; while the
+ * installation sends email, the invitation is emailed too.
  */
 export async function inviteMember(
   api: Api,
   input: InvitationInput,
-): Promise<{ link?: string; emailed?: true }> {
-  const { link, emailed } = await api(accountRoutes.createInvitation, {
-    body: invitationRequest(input),
-  });
-  return {
-    ...(link === undefined ? {} : { link }),
-    ...(emailed === true ? { emailed } : {}),
-  };
+): Promise<NewInvitation> {
+  return newInvitation(
+    await api(accountRoutes.createInvitation, {
+      body: invitationRequest(input),
+    }),
+  );
+}
+
+/** An invitation that can still be accepted. */
+export interface PendingInvitation {
+  id: string;
+  email: string;
+  role: Role;
+  createdAt: string;
+  expiresAt: string;
+  delivery: InvitationDelivery;
+}
+
+/** The pending invitations, and whether the installation sends email. */
+export interface Invitations {
+  emailing: boolean;
+  invitations: PendingInvitation[];
+}
+
+/** The pending invitations, newest first. */
+export async function listInvitations(api: Api): Promise<Invitations> {
+  return api(accountRoutes.listInvitations);
+}
+
+/**
+ * Resend (`email`) or Copy link (`link`): a new invitation replaces the one
+ * given, whose link stops working.
+ */
+export async function renewInvitation(
+  api: Api,
+  invitationId: string,
+  by: InvitationRenewal,
+): Promise<NewInvitation> {
+  return newInvitation(
+    await api(accountRoutes.renewInvitation, {
+      params: { invitationId },
+      body: { by },
+    }),
+  );
+}
+
+/**
+ * Where the email of an invitation just made stands. Until the list shows
+ * it, it is queued.
+ */
+export function deliveryOf(
+  invitations: readonly PendingInvitation[],
+  id: string,
+): InvitationDelivery {
+  return invitations.find((one) => one.id === id)?.delivery ?? "queued";
+}
+
+/** Whether an email is still on its way, so the list is worth reading again. */
+export function emailsUnderWay(invitations: readonly PendingInvitation[]) {
+  return invitations.some((one) => one.delivery === "queued");
+}
+
+/**
+ * How long to wait before reading the list again, after `reads` reads while
+ * an email was on its way: soon at first, then less and less often.
+ */
+export function nextRead(reads: number): number {
+  return Math.min(5_000 * 1.5 ** reads, 60_000);
 }
 
 /** An invitation link as it is sent to someone: with the app's address. */

@@ -142,6 +142,11 @@ export const invitation = coreSchema
       expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
       acceptedAt: timestamp("accepted_at", { withTimezone: true }),
       revokedAt: timestamp("revoked_at", { withTimezone: true }),
+      /** The email that carries it, while the install sends email (#104). */
+      emailDeliveryId: uuid("email_delivery_id").references(
+        () => emailDelivery.id,
+        { onDelete: "set null" },
+      ),
       createdAt: timestamp("created_at", { withTimezone: true })
         .notNull()
         .defaultNow(),

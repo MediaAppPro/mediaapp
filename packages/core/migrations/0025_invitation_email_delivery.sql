@@ -1,0 +1,2 @@
+ALTER TABLE "core"."invitation" ADD COLUMN "email_delivery_id" uuid;--> statement-breakpoint
+ALTER TABLE "core"."invitation" ADD CONSTRAINT "invitation_email_delivery_id_email_deliveries_id_fk" FOREIGN KEY ("email_delivery_id") REFERENCES "core"."email_deliveries"("id") ON DELETE set null ON UPDATE no action;

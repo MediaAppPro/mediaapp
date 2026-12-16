@@ -19,11 +19,13 @@ import {
   findRole,
   isSetupOpen,
   isSetupToken,
+  listInvitations,
   listMemberNames,
   listMembers,
   listOrganizations,
   openableWorkspace,
   previewInvitation,
+  renewInvitation,
   removeMember,
   setActiveOrganization,
 } from "@mediaapp/core/host";
@@ -374,6 +376,12 @@ export function registerAuth(
     },
   });
 
+  /** Email is in addition to the link, and only while it is set up. */
+  const emailing = () =>
+    services.email?.transport
+      ? { encryptionKey: services.encryptionKey }
+      : undefined;
+
   const requireAdmin = async (request: FastifyRequest) => {
     const context = await requireOrganization(request);
     if (context.role !== "owner" && context.role !== "admin") {
@@ -398,12 +406,53 @@ export function registerAuth(
           role: request.body.role,
           invitedBy: session.user.id,
         },
-        // Email is in addition to the link, and only while it is set up.
-        services.email?.transport
-          ? { encryptionKey: services.encryptionKey }
-          : undefined,
+        emailing(),
       );
       return reply.status(201).send(created);
+    },
+  });
+
+  // Who may invite sees the pending invitations and where their emails
+  // stand; only whether email is set up, never why not.
+  routes.route({
+    ...s.listInvitations,
+    async handler(request) {
+      const { orgId } = await requireAdmin(request);
+      const invitations = await listInvitations(db, orgId);
+      return {
+        emailing: emailing() !== undefined,
+        invitations: invitations.map(({ createdAt, expiresAt, ...rest }) => ({
+          ...rest,
+          createdAt: createdAt.toISOString(),
+          expiresAt: expiresAt.toISOString(),
+        })),
+      };
+    },
+  });
+
+  // Resend and Copy link: a new invitation replaces the old one. Core
+  // refuses an invitation to be an owner from anyone but an owner.
+  routes.route({
+    ...s.renewInvitation,
+    ...trustedOrigin,
+    async handler(request, reply) {
+      const { orgId, role, session } = await requireAdmin(request);
+      const by = request.body.by;
+      const sending = by === "email" ? emailing() : undefined;
+      if (by === "email" && !sending) {
+        throw new CoreError("error.email.not_configured", 409);
+      }
+      const renewed = await renewInvitation(
+        db,
+        {
+          orgId,
+          invitationId: request.params.invitationId,
+          invitedBy: session.user.id,
+          callerRole: role,
+        },
+        sending,
+      );
+      return reply.status(201).send(renewed);
     },
   });
 
