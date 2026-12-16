@@ -27,6 +27,8 @@ const bootstrap = (
   modules: [],
   permissions: [],
   emailSettings,
+  workspaces: [],
+  workspace: null,
 });
 
 function fakeApi(status: EmailStatus) {

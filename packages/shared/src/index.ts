@@ -94,11 +94,16 @@ export { sessionRoutes } from "./schemas/session.ts";
 export {
   PERMISSION_SCOPES,
   STARTING_WORKSPACE_ROLES,
+  WORKSPACE_HEADER,
+  WORKSPACE_NAME_MAX,
   WORKSPACE_PERMISSIONS,
+  currentWorkspace,
+  visibleWorkspace,
 } from "./schemas/workspaces.ts";
 export type {
   PermissionScope,
   StartingWorkspaceRole,
+  VisibleWorkspace,
 } from "./schemas/workspaces.ts";
 export type { SessionUser } from "./schemas/session.ts";
 export { normalizeSearchText } from "./search-text.ts";

@@ -19,6 +19,8 @@ const member: Bootstrap = {
   modules: ["notes"],
   permissions: [],
   emailSettings: false,
+  workspaces: [],
+  workspace: null,
 };
 
 async function renderAt(

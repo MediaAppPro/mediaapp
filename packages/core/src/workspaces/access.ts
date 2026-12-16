@@ -1,0 +1,161 @@
+// What a user can open and hold in workspaces (module contract, section 20;
+// #105, PR 4). Membership is resolved only by `core.visible_workspaces()`,
+// through the Row-Level Security of `core.workspaces`, and workspace-scoped
+// permissions only by `workspaceGrants` below; the header guard, `ctx.can`
+// and the bootstrap response all read these. The teams step (#103) extends
+// exactly these two places.
+import type { VisibleWorkspace } from "@mediaapp/shared";
+import { and, asc, eq, sql } from "drizzle-orm";
+import {
+  type Database,
+  type Transaction,
+  withOrgContext,
+} from "../db/client.ts";
+import { workspaces } from "../db/schema.ts";
+import type { ModuleWorkspace } from "../modules/manifest.ts";
+import { asWholeOrganization } from "./workspaces.ts";
+
+/** What a user holds in one workspace they can open. */
+export interface WorkspaceGrants {
+  /** Owners and admins hold every workspace-scoped permission. */
+  readonly all: boolean;
+  /** The permissions their roles there hold, declared or not. */
+  readonly permissions: readonly string[];
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Whether `value` has the form of an id, so it can be compared with one. */
+export function isWorkspaceId(value: unknown): value is string {
+  return typeof value === "string" && UUID.test(value);
+}
+
+/**
+ * Runs `work` in a transaction of the organization as `userId`, so the
+ * Row-Level Security of the workspace tables shows what that user can open.
+ * Both settings are local to the transaction.
+ */
+export function asWorkspaceUser<T>(
+  db: Database,
+  orgId: string,
+  userId: string,
+  work: (tx: Transaction) => Promise<T>,
+): Promise<T> {
+  return withOrgContext(db, orgId, async (tx) => {
+    await tx.execute(sql`select set_config('app.user_id', ${userId}, true)`);
+    return work(tx);
+  });
+}
+
+/**
+ * The workspace `workspaceId` if the user of `tx` can open it, otherwise
+ * undefined. A workspace of another organization, an archived one (for
+ * anyone but an owner or admin), one they do not belong to and an id that
+ * names nothing all look the same: Row-Level Security leaves them out.
+ */
+export async function findWorkspace(
+  tx: Transaction,
+  orgId: string,
+  workspaceId: string,
+): Promise<ModuleWorkspace | undefined> {
+  if (!isWorkspaceId(workspaceId)) return undefined;
+  const [row] = await tx
+    .select({ id: workspaces.id, number: workspaces.number })
+    .from(workspaces)
+    .where(
+      and(
+        eq(workspaces.orgId, orgId),
+        eq(workspaces.id, workspaceId.toLowerCase()),
+      ),
+    );
+  return row;
+}
+
+/**
+ * The workspaces the user of `tx` can open, in their order: their own open
+ * ones, or every one, archived included, for owners and admins.
+ */
+export async function listVisibleWorkspaces(
+  tx: Transaction,
+  orgId: string,
+): Promise<VisibleWorkspace[]> {
+  const rows = await tx
+    .select({
+      id: workspaces.id,
+      number: workspaces.number,
+      key: workspaces.key,
+      name: workspaces.name,
+      archivedAt: workspaces.archivedAt,
+    })
+    .from(workspaces)
+    .where(eq(workspaces.orgId, orgId))
+    .orderBy(asc(workspaces.position), asc(workspaces.number));
+  return rows.map(({ archivedAt, ...row }) => ({
+    ...row,
+    archived: archivedAt !== null,
+  }));
+}
+
+/**
+ * What the user of `tx` holds in `workspaceId`, or undefined when they
+ * cannot open it. The one place workspace-scoped permissions are resolved:
+ * every workspace for owners and admins; otherwise the permissions of the
+ * role they hold there directly (at most one). The teams step adds the roles
+ * of their teams there.
+ */
+export async function workspaceGrants(
+  tx: Transaction,
+  orgId: string,
+  workspaceId: string,
+): Promise<WorkspaceGrants | undefined> {
+  if (!isWorkspaceId(workspaceId)) return undefined;
+  const { rows } = await tx.execute<{
+    all: boolean;
+    permissions: string[];
+  }>(
+    sql`select (select core.sees_all_workspaces()) as "all",
+               coalesce(array(
+                 select p.permission
+                   from core.workspace_members m
+                   join core.workspace_role_permissions p
+                     on p.org_id = m.org_id and p.role_id = m.role_id
+                  where m.org_id = w.org_id and m.workspace_id = w.id
+                    and m.user_id = nullif(current_setting('app.user_id', true), '')::uuid
+               ), '{}') as permissions
+          from core.workspaces w
+         where w.org_id = ${orgId} and w.id = ${workspaceId.toLowerCase()}`,
+  );
+  const [row] = rows;
+  return row ? { all: row.all, permissions: row.permissions } : undefined;
+}
+
+/**
+ * The workspace `workspaceId` of the organization, read acting for the whole
+ * organization, as an event handler or a job sees it; undefined if there is
+ * no such workspace.
+ */
+export function workspaceOfOrganization(
+  db: Database,
+  orgId: string,
+  workspaceId: string,
+): Promise<ModuleWorkspace | undefined> {
+  return withOrgContext(db, orgId, (tx) =>
+    asWholeOrganization(tx, () => findWorkspace(tx, orgId, workspaceId)),
+  );
+}
+
+/**
+ * The workspace `workspaceId` if `userId` can open it, for the header guard
+ * of a request; undefined otherwise, whatever the reason.
+ */
+export function openableWorkspace(
+  db: Database,
+  orgId: string,
+  userId: string,
+  workspaceId: string,
+): Promise<ModuleWorkspace | undefined> {
+  if (!isWorkspaceId(workspaceId)) return Promise.resolve(undefined);
+  return asWorkspaceUser(db, orgId, userId, (tx) =>
+    findWorkspace(tx, orgId, workspaceId),
+  );
+}

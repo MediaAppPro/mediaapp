@@ -22,6 +22,8 @@ const bootstrap: Bootstrap = {
   modules: ["notes"],
   permissions: [],
   emailSettings: false,
+  workspaces: [],
+  workspace: null,
 };
 
 async function renderAt(path: string, locale: Locale = "en") {

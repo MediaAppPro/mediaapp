@@ -107,6 +107,8 @@ const bootstrap: Bootstrap = {
   modules: ["notes"],
   permissions: [],
   emailSettings: false,
+  workspaces: [],
+  workspace: null,
 };
 
 const link: InvitationLink = { org: north.orgId, token: "one-time-secret" };

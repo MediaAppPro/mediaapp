@@ -128,6 +128,16 @@ describe("bootstrap response", () => {
       role: "owner",
       modules: [],
       permissions: CORE_OWNER,
+      workspaces: [
+        {
+          id: expect.any(String),
+          number: 0,
+          key: "default",
+          name: null,
+          archived: false,
+        },
+      ],
+      workspace: null,
       emailSettings: true,
     });
     expect((await get(member)).json().permissions).toEqual(CORE_MEMBER);

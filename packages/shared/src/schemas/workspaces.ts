@@ -1,4 +1,6 @@
 // Workspaces and workspace roles (module contract, section 20; #105).
+import * as z from "zod";
+import { id } from "./common.ts";
 
 /** The workspace roles every organization starts with, in order. */
 export const STARTING_WORKSPACE_ROLES = [
@@ -20,3 +22,31 @@ export const WORKSPACE_PERMISSIONS = {
   /** Add, remove and change the role of a workspace's members. */
   manageMembers: "workspace.members.manage",
 } as const;
+
+/**
+ * The request header that names the workspace a request works in, by the
+ * workspace's id. Absent for a request that works in none, such as one from
+ * a member who belongs to no workspace.
+ */
+export const WORKSPACE_HEADER = "x-mediaapp-workspace";
+
+/** The longest name a workspace can have. */
+export const WORKSPACE_NAME_MAX = 100;
+
+/** The workspace a request works in. */
+export const currentWorkspace = z.object({
+  id,
+  number: z.number().int().min(0),
+});
+
+/**
+ * A workspace the user can open. Workspace 0 has a `key` until it is
+ * renamed, which the web app translates; a renamed or added one has a
+ * `name`, shown as written. Only owners and admins see archived ones.
+ */
+export const visibleWorkspace = currentWorkspace.extend({
+  key: z.string().max(100).nullable(),
+  name: z.string().max(WORKSPACE_NAME_MAX).nullable(),
+  archived: z.boolean(),
+});
+export type VisibleWorkspace = z.infer<typeof visibleWorkspace>;
