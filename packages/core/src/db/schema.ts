@@ -295,6 +295,11 @@ export const parkedJob = coreSchema
       policy: text("policy", { enum: ["expire", "resume", "hold"] }).notNull(),
       data: jsonb("data"),
       progress: jsonb("progress"),
+      /**
+       * The id of the workspace the job was queued in, so it runs there when
+       * it is queued again. A plain value, like a module's.
+       */
+      workspaceId: uuid("workspace_id"),
       queuedAt: timestamp("queued_at", { withTimezone: true }).notNull(),
       /** For `expire`: dropped from this moment on. */
       expiresAt: timestamp("expires_at", { withTimezone: true }),

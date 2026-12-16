@@ -1,0 +1,1 @@
+ALTER TABLE "core"."parked_job" ADD COLUMN "workspace_id" uuid;

@@ -22,6 +22,8 @@ const nothingOn: Bootstrap = {
   modules: [],
   permissions: [],
   emailSettings: false,
+  workspaces: [],
+  workspace: null,
 };
 
 async function renderAt(

@@ -7,6 +7,7 @@ import {
   type Database,
   type EmailService,
   type InvitationSender,
+  type ModuleWorkspace,
   type Role,
   acceptInvitation,
   changeMemberRole,
@@ -22,12 +23,13 @@ import {
   listMemberNames,
   listMembers,
   listOrganizations,
+  openableWorkspace,
   previewInvitation,
   removeMember,
   setActiveOrganization,
 } from "@mediaapp/core/host";
 import type { ZodTypeProvider } from "@fastify/type-provider-zod";
-import { accountRoutes } from "@mediaapp/shared";
+import { WORKSPACE_HEADER, accountRoutes } from "@mediaapp/shared";
 import { fromNodeHeaders } from "better-auth/node";
 import { cleanAuthSuccess, translateAuthError } from "./auth-errors.ts";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
@@ -105,6 +107,14 @@ export interface Access {
   requireSession(request: FastifyRequest): Promise<Session>;
   /** The membership check that runs on every organization-scoped request. */
   requireOrganization(request: FastifyRequest): Promise<OrganizationContext>;
+  /**
+   * The workspace the request names in its workspace header, once the
+   * organization check passed; undefined when it names none.
+   */
+  requestWorkspace(
+    request: FastifyRequest,
+    context: OrganizationContext,
+  ): Promise<ModuleWorkspace | undefined>;
   /** Refuses a state-changing request from an untrusted origin. */
   checkOrigin(request: FastifyRequest): Promise<void>;
 }
@@ -136,10 +146,32 @@ export function createAccess(services: AuthServices): Access {
     return { session, orgId, role };
   };
 
+  /**
+   * The header guard (module contract, section 20). A workspace the user
+   * cannot open is refused with one answer, whatever the reason: another
+   * organization's, an archived one (for anyone but an owner or admin), one
+   * they do not belong to, or an id that names nothing. So the answer never
+   * tells whether a workspace exists.
+   */
+  const requestWorkspace = async (
+    request: FastifyRequest,
+    { session, orgId }: OrganizationContext,
+  ): Promise<ModuleWorkspace | undefined> => {
+    const named = request.headers[WORKSPACE_HEADER];
+    if (named === undefined) return undefined;
+    const workspace =
+      typeof named === "string"
+        ? await openableWorkspace(services.db, orgId, session.user.id, named)
+        : undefined;
+    if (!workspace) throw new CoreError("error.workspace.not_member", 403);
+    return workspace;
+  };
+
   return {
     getSession,
     requireSession,
     requireOrganization,
+    requestWorkspace,
     checkOrigin: (request) => checkOrigin(auth, request),
   };
 }

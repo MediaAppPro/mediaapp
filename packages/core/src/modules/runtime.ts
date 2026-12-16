@@ -10,6 +10,7 @@ import {
   deliverNotification,
 } from "../notifications/delivery.ts";
 import type { MembershipServices } from "../organizations/organizations.ts";
+import { workspaceOfOrganization } from "../workspaces/access.ts";
 import { createModuleContext } from "./context.ts";
 import {
   MODULE_DISABLED_JOB,
@@ -17,7 +18,11 @@ import {
   isModuleEnabled,
 } from "./enabled.ts";
 import { jobDecision, parkJob } from "./jobs.ts";
-import type { EventEnvelope, ModuleLogger } from "./manifest.ts";
+import type {
+  EventEnvelope,
+  ModuleLogger,
+  ModuleWorkspace,
+} from "./manifest.ts";
 import { type QueuedJob, jobModule } from "./outbox.ts";
 import type { ModuleRegistry } from "./registry.ts";
 
@@ -122,6 +127,7 @@ export function createModuleRuntime({
     orgId: string,
     tags: Record<string, unknown>,
     actorId?: string,
+    workspace?: ModuleWorkspace,
   ) =>
     createModuleContext({
       services,
@@ -131,7 +137,18 @@ export function createModuleRuntime({
       log: log.child({ moduleId, orgId, ...tags }),
       ...(slowTransactionMs === undefined ? {} : { slowTransactionMs }),
       ...(actorId === undefined ? {} : { actorId }),
+      ...(workspace === undefined ? {} : { workspace }),
     });
+
+  /**
+   * The workspace an event or a job was created in, as its handler's
+   * `ctx.workspace`. Handlers act for the whole organization, so an archived
+   * workspace is found too.
+   */
+  const workspaceOf = (orgId: string, workspaceId: string | undefined) =>
+    workspaceId === undefined
+      ? Promise.resolve(undefined)
+      : workspaceOfOrganization(services.db, orgId, workspaceId);
 
   async function relayOnce(): Promise<number> {
     // 1. Claim a batch in a short transaction.
@@ -207,6 +224,7 @@ export function createModuleRuntime({
         { eventId: event.id },
         // A notification sent from the handler leaves out who caused the event.
         event.actor.type === "user" ? event.actor.id : undefined,
+        await workspaceOf(event.orgId, event.workspaceId),
       ),
       event,
     );
@@ -268,7 +286,13 @@ export function createModuleRuntime({
     }
     try {
       await definition.run(
-        contextFor(moduleId, queued.orgId, { jobId: queued.id }),
+        contextFor(
+          moduleId,
+          queued.orgId,
+          { jobId: queued.id },
+          undefined,
+          await workspaceOf(queued.orgId, queued.workspaceId),
+        ),
         queued.data,
         {
           id: queued.id,
