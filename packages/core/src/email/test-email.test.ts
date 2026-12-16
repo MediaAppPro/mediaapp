@@ -35,6 +35,7 @@ describe("emailServiceFor", () => {
     );
     expect(configured.status).toBe("configured");
     expect(configured.transport).toBeDefined();
+    expect(configured.domain).toBe("example.com");
 
     expect(emailServiceFor(readEmailConfig({}))).toEqual({
       status: "not_configured",

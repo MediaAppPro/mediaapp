@@ -1115,6 +1115,76 @@ export const accessHistory = coreSchema
   )
   .enableRLS();
 
+export const EMAIL_DELIVERY_STATUSES = ["queued", "sent", "failed"] as const;
+export type EmailDeliveryStatus = (typeof EMAIL_DELIVERY_STATUSES)[number];
+
+/**
+ * One email core sends, and how it went (#104). Kept permanently: no policy
+ * allows a delete. Holds the recipient, the type, the times and the result
+ * only; never a subject, a body, a token or a link.
+ */
+export const emailDelivery = coreSchema
+  .table(
+    "email_deliveries",
+    {
+      /** Also the Message-ID's left part and the job's id. */
+      id: uuid("id").primaryKey(),
+      orgId: uuid("org_id")
+        .notNull()
+        .references(() => organization.orgId, { onDelete: "cascade" }),
+      /** What the email is, such as `invitation`. */
+      type: text("type").notNull(),
+      /** One plain address. */
+      recipient: text("recipient").notNull(),
+      status: text("status", { enum: EMAIL_DELIVERY_STATUSES })
+        .notNull()
+        .default("queued"),
+      /** Sends tried so far, counting the one under way. */
+      attempts: integer("attempts").notNull().default(0),
+      /** The last failure, such as `error.email.recipient`. */
+      errorCode: text("error_code"),
+      /** The SMTP reply code of the last failure, when the server sent one. */
+      replyCode: integer("reply_code"),
+      /** While set and in the future, one run of the job is sending it. */
+      sendingUntil: timestamp("sending_until", { withTimezone: true }),
+      createdAt: timestamp("created_at", { withTimezone: true })
+        .notNull()
+        .defaultNow(),
+      sentAt: timestamp("sent_at", { withTimezone: true }),
+      failedAt: timestamp("failed_at", { withTimezone: true }),
+    },
+    (table) => [
+      index("email_deliveries_org_idx").on(table.orgId, table.createdAt),
+      check(
+        "email_deliveries_status",
+        sql`${table.status} in ('queued', 'sent', 'failed')`,
+      ),
+      check("email_deliveries_type", sql`length(${table.type}) <= 64`),
+      check(
+        "email_deliveries_recipient",
+        sql`length(${table.recipient}) <= 254`,
+      ),
+      check(
+        "email_deliveries_error_code",
+        sql`length(${table.errorCode}) <= 128`,
+      ),
+      pgPolicy("email_deliveries_read", {
+        for: "select",
+        using: sql`${table.orgId} = ${currentOrg}`,
+      }),
+      pgPolicy("email_deliveries_insert", {
+        for: "insert",
+        withCheck: sql`${table.orgId} = ${currentOrg}`,
+      }),
+      pgPolicy("email_deliveries_update", {
+        for: "update",
+        using: sql`${table.orgId} = ${currentOrg}`,
+        withCheck: sql`${table.orgId} = ${currentOrg}`,
+      }),
+    ],
+  )
+  .enableRLS();
+
 /**
  * One row describing this installation. It holds no organization data, so it
  * has no `org_id`. Triggers on `organization` keep `organization_count`

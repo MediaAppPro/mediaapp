@@ -1,5 +1,5 @@
 {
-  "id": "63773392-5e05-4617-b67c-9ccf90a886dd",
+  "id": "b7c47ad2-b27c-41b5-8f66-a2b64a0f8af1",
   "prevId": "4b88e4a9-de03-471b-aa4f-597b19ef7bba",
   "version": "7",
   "dialect": "postgresql",
@@ -173,6 +173,177 @@
         "access_history_subject_type": {
           "name": "access_history_subject_type",
           "value": "\"core\".\"access_history\".\"subject_type\" in ('workspace', 'workspace_role', 'team')"
+        }
+      },
+      "isRLSEnabled": true
+    },
+    "core.email_deliveries": {
+      "name": "email_deliveries",
+      "schema": "core",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "type": {
+          "name": "type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "recipient": {
+          "name": "recipient",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'queued'"
+        },
+        "attempts": {
+          "name": "attempts",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "error_code": {
+          "name": "error_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reply_code": {
+          "name": "reply_code",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "sending_until": {
+          "name": "sending_until",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "sent_at": {
+          "name": "sent_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "failed_at": {
+          "name": "failed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "email_deliveries_org_idx": {
+          "name": "email_deliveries_org_idx",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "email_deliveries_org_id_organization_org_id_fk": {
+          "name": "email_deliveries_org_id_organization_org_id_fk",
+          "tableFrom": "email_deliveries",
+          "tableTo": "organization",
+          "schemaTo": "core",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "columnsTo": [
+            "org_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {
+        "email_deliveries_read": {
+          "name": "email_deliveries_read",
+          "as": "PERMISSIVE",
+          "for": "SELECT",
+          "to": [
+            "public"
+          ],
+          "using": "\"core\".\"email_deliveries\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
+        },
+        "email_deliveries_insert": {
+          "name": "email_deliveries_insert",
+          "as": "PERMISSIVE",
+          "for": "INSERT",
+          "to": [
+            "public"
+          ],
+          "withCheck": "\"core\".\"email_deliveries\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
+        },
+        "email_deliveries_update": {
+          "name": "email_deliveries_update",
+          "as": "PERMISSIVE",
+          "for": "UPDATE",
+          "to": [
+            "public"
+          ],
+          "using": "\"core\".\"email_deliveries\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
+          "withCheck": "\"core\".\"email_deliveries\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
+        }
+      },
+      "checkConstraints": {
+        "email_deliveries_status": {
+          "name": "email_deliveries_status",
+          "value": "\"core\".\"email_deliveries\".\"status\" in ('queued', 'sent', 'failed')"
+        },
+        "email_deliveries_type": {
+          "name": "email_deliveries_type",
+          "value": "length(\"core\".\"email_deliveries\".\"type\") <= 64"
+        },
+        "email_deliveries_recipient": {
+          "name": "email_deliveries_recipient",
+          "value": "length(\"core\".\"email_deliveries\".\"recipient\") <= 254"
+        },
+        "email_deliveries_error_code": {
+          "name": "email_deliveries_error_code",
+          "value": "length(\"core\".\"email_deliveries\".\"error_code\") <= 128"
         }
       },
       "isRLSEnabled": true
@@ -2383,12 +2554,6 @@
         "progress": {
           "name": "progress",
           "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "workspace_id": {
-          "name": "workspace_id",
-          "type": "uuid",
           "primaryKey": false,
           "notNull": false
         },
