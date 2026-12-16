@@ -74,7 +74,7 @@ export async function migrateCore(database: DatabaseClient): Promise<void> {
     const problems = workspacePolicyProblems(
       "core",
       await workspaceTablePolicies(connection, "core"),
-      CORE_WORKSPACE_POLICY_EXEMPT,
+      { exempt: CORE_WORKSPACE_POLICY_EXEMPT, allowEscape: true },
     );
     if (problems.length > 0) {
       throw new CoreSchemaError(
@@ -171,7 +171,6 @@ async function schemaProblems(
        join pg_namespace n on n.oid = c.relnamespace
       where n.nspname = $1
         and c.relkind in ('r', 'p')
-        and not c.relispartition
       order by c.relname`,
     [schema],
   );

@@ -3,6 +3,7 @@
 import {
   CoreSchemaError,
   ModuleMigrationError,
+  createDatabase,
   migrateCore,
   migrateModules,
 } from "@mediaapp/core/host";
@@ -120,6 +121,33 @@ describe("module migrations", () => {
       await query("drop table core.stray");
     }
     await migrateCore(database.client);
+  });
+
+  it("finds the form whatever the connection's search path", async () => {
+    // With core on the search path, PostgreSQL would print the function
+    // without its schema; the check fixes the path while it reads.
+    const [{ name }] = (await query("select current_database() as name")) as [
+      { name: string },
+    ];
+    await query(`alter database "${name}" set search_path = core, public`);
+    const { connectionString } = (
+      database.client.pool as unknown as {
+        options: { connectionString: string };
+      }
+    ).options;
+    const fresh = createDatabase({ url: connectionString, max: 1 });
+    try {
+      expect(
+        (await fresh.pool.query("show search_path")).rows[0].search_path,
+      ).toBe("core, public");
+      await migrateCore(fresh);
+      await migrateModules(fresh, [
+        { id: "cards", migrations: fixture("cards") },
+      ]);
+    } finally {
+      await fresh.close();
+      await query(`alter database "${name}" reset search_path`);
+    }
   });
 
   it("names the module whose migration fails, and applies none of it", async () => {

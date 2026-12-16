@@ -8,6 +8,9 @@ import {
 /** How PostgreSQL prints the agreed form back from `pg_policy`. */
 const STORED =
   "((org_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid) AND (workspace_id = ANY (( SELECT core.visible_workspaces() AS visible_workspaces)::uuid[])))";
+/** The policy of core.workspace_members, with its escape. */
+const ESCAPED =
+  "((org_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid) AND ((current_setting('app.workspace_visibility'::text, true) = 'on'::text) OR (workspace_id = ANY (( SELECT core.visible_workspaces() AS visible_workspaces)::uuid[]))))";
 const ORG_ONLY =
   "(org_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)";
 
@@ -24,6 +27,25 @@ describe("the agreed form of a workspace-level policy", () => {
         '"workspace_id" = ANY ((SELECT "core"."visible_workspaces"())::uuid[])',
       ),
     ).toBe(true);
+  });
+
+  it("must be a condition joined by AND at the top, so nothing can widen it", () => {
+    const form =
+      "(workspace_id = ANY (( SELECT core.visible_workspaces() AS visible_workspaces)::uuid[]))";
+    expect(hasWorkspaceForm(`(${ORG_ONLY} AND (true AND ${form}))`)).toBe(true);
+    expect(hasWorkspaceForm(`(${ORG_ONLY} AND (${form} OR true))`)).toBe(false);
+    expect(hasWorkspaceForm(`((${ORG_ONLY} AND ${form}) OR true)`)).toBe(false);
+    expect(hasWorkspaceForm(`(${ORG_ONLY} AND (NOT ${form}))`)).toBe(false);
+  });
+
+  it("accepts the escape of core.visible_workspaces() in core's tables only", () => {
+    expect(hasWorkspaceForm(ESCAPED, { allowEscape: true })).toBe(true);
+    expect(hasWorkspaceForm(ESCAPED)).toBe(false);
+    expect(
+      hasWorkspaceForm(ESCAPED.replace("workspace_visibility", "anything"), {
+        allowEscape: true,
+      }),
+    ).toBe(false);
   });
 
   it("is not found in a per-row call, another column or another function", () => {
@@ -101,7 +123,7 @@ describe("the problems of workspace-level tables", () => {
       workspacePolicyProblems(
         "core",
         [row("parked_job", "parked_job_current", ORG_ONLY)],
-        ["parked_job"],
+        { exempt: ["parked_job"] },
       ),
     ).toEqual([]);
   });
