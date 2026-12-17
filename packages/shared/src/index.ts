@@ -214,6 +214,7 @@ export type {
   ListedItem,
 } from "./contracts/items.ts";
 export {
+  historyWorkspace,
   itemHistoryEntry,
   itemListEntry,
   itemRoutes,
@@ -224,6 +225,7 @@ export {
   programmeSeason,
 } from "./schemas/items.ts";
 export type {
+  HistoryWorkspace,
   ItemHistoryEntry,
   ItemListEntry,
   Programme,

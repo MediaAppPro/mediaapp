@@ -333,9 +333,9 @@ describe("item home workspace", () => {
     const again = await move(owner, workspaces["Studio"]);
     expect(again.json().version).toBe(2);
 
-    // History names the workspaces by number, and only those the viewer
-    // can open; never by id.
-    const changes = async (cookie: string) => {
+    // History describes the move. A side the viewer cannot open is hidden,
+    // without its name, number or id; no entry carries a raw workspace id.
+    const history = async (cookie: string) => {
       const response = await call(
         "GET",
         `/api/items/${item.id}/history`,
@@ -344,18 +344,42 @@ describe("item home workspace", () => {
       expect(response.statusCode).toBe(200);
       expect(response.body).not.toContain(workspaces["Studio"]);
       expect(response.body).not.toContain(workspaces["Main"]);
-      return (
-        response.json().entries as { changes: Record<string, unknown> }[]
-      ).map((entry) => entry.changes["workspace"]);
+      const entries = response.json().entries as {
+        changes: Record<string, unknown>;
+        move?: unknown;
+      }[];
+      for (const entry of entries) {
+        expect(entry.changes["workspace"]).toBeUndefined();
+      }
+      return { body: response.body, moves: entries.map((e) => e.move) };
     };
-    expect(await changes(owner)).toEqual([
-      { old: 0, new: 1 },
-      { old: null, new: 0 },
+    const seenByOwner = await history(owner);
+    expect(seenByOwner.moves).toEqual([
+      {
+        from: {
+          workspace: { number: 0, key: "default", name: null },
+          hidden: false,
+        },
+        to: {
+          workspace: { number: 1, key: null, name: "Studio" },
+          hidden: false,
+        },
+      },
+      undefined,
     ]);
-    expect(await changes(stay)).toEqual([
-      { old: 0, new: null },
-      { old: null, new: 0 },
+    const seenByStay = await history(stay);
+    expect(seenByStay.moves).toEqual([
+      {
+        from: {
+          workspace: { number: 0, key: "default", name: null },
+          hidden: false,
+        },
+        to: { workspace: null, hidden: true },
+      },
+      undefined,
     ]);
+    expect(seenByStay.body).not.toContain("Studio");
+    expect(seenByStay.body).not.toContain('"number":1');
 
     const trashed = await call("POST", `/api/items/${item.id}/trash`, owner);
     expect(trashed.statusCode).toBe(200);

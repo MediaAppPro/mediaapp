@@ -4,6 +4,7 @@
 import {
   EPISODE_MAX,
   ITEM_TITLE_MAX,
+  type HistoryWorkspace,
   type Item,
   type ItemHistoryEntry,
   type ItemPatch,
@@ -49,6 +50,7 @@ import { type ReactNode, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { Api } from "../api.ts";
 import { Failed, Loading } from "../pages/states.tsx";
+import { workspaceName } from "../workspace-admin.ts";
 import { Choice, NONE } from "./choice.tsx";
 import {
   type ItemAbilities,
@@ -516,6 +518,13 @@ function valueText(
   return String(value);
 }
 
+/** One side of a move: the workspace, or "another workspace" when hidden. */
+function placeText(t: TFunction, side: HistoryWorkspace): string {
+  return side.workspace
+    ? workspaceName(t, side.workspace)
+    : t("app.items.history.another_workspace");
+}
+
 const FIELDS = [
   "title",
   "typeId",
@@ -562,6 +571,14 @@ function History(props: {
                         ? "app.items.history.restored"
                         : "app.items.history.trashed",
                     ),
+                  ]
+                : []),
+              ...(entry.move
+                ? [
+                    t("app.items.history.moved", {
+                      from: placeText(t, entry.move.from),
+                      to: placeText(t, entry.move.to),
+                    }),
                   ]
                 : []),
               ...FIELDS.flatMap((field) => {

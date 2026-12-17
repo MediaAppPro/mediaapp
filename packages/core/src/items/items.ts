@@ -11,6 +11,7 @@ import {
   type ItemInput,
   type ItemLineage,
   type ItemPage,
+  type HistoryWorkspace,
   type Items,
   type ItemsFound,
   type ListedItem,
@@ -399,18 +400,39 @@ async function homeWorkspaceFor(
 }
 
 /**
- * History as a viewer may see it: a home workspace (`workspace`) by its
- * number where they can open it, otherwise null, never its id (#105,
- * decision 11).
+ * A history entry's changes as a viewer may see them. A move leaves
+ * `changes` and comes back in `move`: each side names its workspace only
+ * where the viewer can open it, otherwise it is hidden, without its name,
+ * number or id (#105, decision 11).
  */
-function shownChanges(changes: Changes, homes: Homes): Changes {
-  const moved = changes.workspace;
-  if (!moved) return changes;
-  const shown = (value: string | number | null) =>
-    typeof value === "string" ? (homes.get(value)?.number ?? null) : null;
+function shownChanges(
+  changes: Changes,
+  homes: Homes,
+): {
+  changes: Record<
+    string,
+    { old: string | number | null; new: string | number | null }
+  >;
+  move?: { from: HistoryWorkspace; to: HistoryWorkspace };
+} {
+  const { workspace: moved, ...rest } = changes;
+  const shown = rest as Record<
+    string,
+    { old: string | number | null; new: string | number | null }
+  >;
+  // Creating an item records its first home; that is not a move.
+  if (typeof moved?.old !== "string" || typeof moved.new !== "string") {
+    return { changes: shown };
+  }
+  const side = (value: string): HistoryWorkspace => {
+    const home = homes.get(value);
+    return home
+      ? { workspace: home, hidden: false }
+      : { workspace: null, hidden: true };
+  };
   return {
-    ...changes,
-    workspace: { old: shown(moved.old), new: shown(moved.new) },
+    changes: shown,
+    move: { from: side(moved.old), to: side(moved.new) },
   };
 }
 
@@ -1198,10 +1220,7 @@ export function itemsAdmin(ctx: ModuleContext) {
           id: entry.id,
           actorId: entry.actorId,
           at: entry.at.toISOString(),
-          changes: shownChanges(entry.changes as Changes, homes) as Record<
-            string,
-            { old: string | number | null; new: string | number | null }
-          >,
+          ...shownChanges(entry.changes as Changes, homes),
         })),
         nextCursor:
           rows.length > limit && last
