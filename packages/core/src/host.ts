@@ -157,6 +157,7 @@ export { itemCatalog } from "./items/catalog.ts";
 export { itemsAdmin } from "./items/items.ts";
 export { purgeExpiredTrash } from "./items/jobs.ts";
 export {
+  CORE_ID,
   CORE_PERMISSIONS,
   declaredPermissions,
 } from "./modules/core-permissions.ts";
@@ -244,10 +245,33 @@ export type {
 export {
   applyPermissionDefaults,
   archiveWorkspaceRole,
+  createWorkspaceRole,
+  listWorkspaceRoles,
+  readWorkspaceRole,
   setRolePermissions,
+  updateWorkspaceRole,
   writePermissionDefaults,
 } from "./workspaces/roles.ts";
-export type { RolePermissionChanges } from "./workspaces/roles.ts";
+export type {
+  RolePermissionChanges,
+  WorkspaceRoleChange,
+} from "./workspaces/roles.ts";
+export {
+  addWorkspace,
+  addWorkspaceMember,
+  changeWorkspaceMember,
+  listAccessHistory,
+  listWorkspaceMembers,
+  listWorkspaces,
+  removeWorkspaceMember,
+  updateWorkspace,
+  workspaceAccessHistory,
+} from "./workspaces/manage.ts";
+export type {
+  AccessHistoryQuery,
+  WorkspaceChange,
+  WorkspaceMembers,
+} from "./workspaces/manage.ts";
 export { openableWorkspace } from "./workspaces/access.ts";
 export type {
   Member,

@@ -214,6 +214,54 @@ describe("validateManifest", () => {
       ).toHaveLength(1);
     });
 
+    it("refuses a workspace default that leaves out manager, naming the permission", () => {
+      for (const defaultRoles of [
+        ["contributor"],
+        ["reviewer"],
+        ["contributor", "reviewer"],
+      ]) {
+        expect(
+          validateManifest(
+            withPermission({
+              key: "projects.task.edit",
+              scope: "workspace",
+              defaultRoles,
+            }),
+          ),
+        ).toEqual([
+          `module "projects" permission "projects.task.edit" gives ${defaultRoles.map((role) => `"${role}"`).join(", ")} by default, so defaultRoles must also name "manager"`,
+        ]);
+      }
+      expect(() =>
+        defineModule(
+          withPermission({
+            key: "projects.task.edit",
+            scope: "workspace",
+            defaultRoles: ["reviewer"],
+          }),
+        ),
+      ).toThrow(ModuleDefinitionError);
+    });
+
+    it("accepts a workspace default that names manager, or no default at all", () => {
+      for (const defaultRoles of [
+        [],
+        ["manager"],
+        ["manager", "contributor"],
+        ["manager", "reviewer"],
+      ]) {
+        expect(
+          validateManifest(
+            withPermission({
+              key: "projects.task.edit",
+              scope: "workspace",
+              defaultRoles,
+            }),
+          ),
+        ).toEqual([]);
+      }
+    });
+
     it("holds for core's own permissions", () => {
       for (const permission of CORE_PERMISSIONS) {
         const prefix = permission.key.split(".", 1)[0] ?? "";

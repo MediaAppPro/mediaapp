@@ -29,6 +29,7 @@ import { mountModuleRoutes } from "./module-routes.ts";
 import { registerNotifications } from "./notifications.ts";
 import { registerProfile } from "./profile.ts";
 import { installed } from "./modules.ts";
+import { registerWorkspaceAdmin } from "./workspace-admin.ts";
 
 declare module "fastify" {
   interface FastifyInstance {
@@ -150,6 +151,7 @@ export function buildApp(
     registerModuleAdmin(app, registry, services, access);
     registerItems(app, registry, services, access);
     registerNotifications(app, registry, services, access);
+    registerWorkspaceAdmin(app, registry, services, access);
     mountModuleRoutes(app, registry, services, access);
   }
 

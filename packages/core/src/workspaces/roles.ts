@@ -2,7 +2,7 @@
 // PR 3). Core writes the default grants of each declared workspace-scoped
 // permission into the starting roles once per organization; from then on
 // the stored grants decide, and only owners, admins and core change them.
-// Routes come later.
+import type { WorkspaceRole } from "@mediaapp/shared";
 import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import {
   type Database,
@@ -17,7 +17,9 @@ import {
   workspaceRoles,
 } from "../db/schema.ts";
 import { CoreError } from "../errors.ts";
+import { nameKey } from "../items/catalog.ts";
 import type { PermissionDeclaration } from "../modules/manifest.ts";
+import { asAccessAdministrator } from "./access.ts";
 import { asWholeOrganization } from "./workspaces.ts";
 
 /** The workspace-scoped declarations among `declarations`. */
@@ -143,36 +145,17 @@ export async function applyPermissionDefaults(
   return orgs.length;
 }
 
-/**
- * Runs `work` in a transaction of the organization as `actorId`, who must
- * be an owner or admin of it (#105, decision 4). The database enforces the
- * same: only a transaction that sees every workspace may write roles and
- * their permissions.
- */
-function asRoleAdministrator<T>(
-  db: Database,
-  orgId: string,
-  actorId: string,
-  work: (tx: Transaction) => Promise<T>,
-): Promise<T> {
-  return withOrgContext(db, orgId, async (tx) => {
-    await tx.execute(sql`select set_config('app.user_id', ${actorId}, true)`);
-    const { rows } = await tx.execute<{ allowed: boolean }>(
-      sql`select core.sees_all_workspaces() as allowed`,
-    );
-    if (!rows[0]?.allowed) throw new CoreError("error.permission.denied", 403);
-    return work(tx);
-  });
-}
-
 /** Locks the role, or refuses with `error.workspace_role.not_found`. */
 async function lockRole(
   tx: Transaction,
   orgId: string,
   roleId: string,
-): Promise<{ archivedAt: Date | null }> {
+): Promise<{ archivedAt: Date | null; name: string | null }> {
   const [role] = await tx
-    .select({ archivedAt: workspaceRoles.archivedAt })
+    .select({
+      archivedAt: workspaceRoles.archivedAt,
+      name: workspaceRoles.name,
+    })
     .from(workspaceRoles)
     .where(and(eq(workspaceRoles.orgId, orgId), eq(workspaceRoles.id, roleId)))
     // Not FOR UPDATE: that would block the foreign key checks of a new
@@ -201,7 +184,7 @@ export function setRolePermissions(
   roleId: string,
   { grant = [], revoke = [] }: RolePermissionChanges,
 ): Promise<{ granted: string[]; revoked: string[] }> {
-  return asRoleAdministrator(db, orgId, actorId, async (tx) => {
+  return asAccessAdministrator(db, orgId, actorId, async (tx) => {
     await lockRole(tx, orgId, roleId);
     const toGrant = [...new Set(grant)];
     const toRevoke = [...new Set(revoke)].filter(
@@ -247,50 +230,219 @@ export function setRolePermissions(
   });
 }
 
+/** Turns the database's refusals of a role change into codes. */
+function roleError(error: unknown): unknown {
+  const constraint = violatedConstraint(error);
+  if (constraint === "workspace_roles_in_use") {
+    return new CoreError("error.workspace_role.in_use", 409);
+  }
+  if (constraint === "workspace_roles_contributor_kept") {
+    return new CoreError("error.workspace_role.required", 409);
+  }
+  if (constraint === "workspace_roles_name_unique") {
+    return new CoreError("error.workspace_role.name_taken", 409);
+  }
+  return error;
+}
+
+/** The roles of the organization, or only `roleId`, with their permissions. */
+async function readRoles(
+  tx: Transaction,
+  orgId: string,
+  roleId?: string,
+): Promise<WorkspaceRole[]> {
+  const { rows } = await tx.execute<{
+    id: string;
+    key: string | null;
+    name: string | null;
+    position: number;
+    archived: boolean;
+    permissions: string[];
+  }>(
+    sql`select r.id, r.key, r.name, r.position, r.archived_at is not null as archived,
+               coalesce(array(
+                 select p.permission from core.workspace_role_permissions p
+                  where p.org_id = r.org_id and p.role_id = r.id
+                  order by p.permission
+               ), '{}') as permissions
+          from core.workspace_roles r
+         where r.org_id = ${orgId}
+           ${roleId === undefined ? sql`` : sql`and r.id = ${roleId}`}
+         order by r.position, r.created_at, r.id`,
+  );
+  return rows.map((row) => ({ ...row, position: Number(row.position) }));
+}
+
 /**
- * Archives a workspace role, as `actorId`, an owner or admin, and records it
- * in the access history. Refused with `error.workspace_role.in_use` while
- * anyone holds the role in a workspace, and with
- * `error.workspace_role.required` for the contributor role, which core gives
- * every new member of an organization with one workspace. The database
- * refuses both too. Archiving an archived role changes nothing.
+ * Every workspace role of the organization, archived ones too, with the
+ * permissions each holds, for `actorId`, an owner or admin.
  */
+export function listWorkspaceRoles(
+  db: Database,
+  orgId: string,
+  actorId: string,
+): Promise<WorkspaceRole[]> {
+  return asAccessAdministrator(db, orgId, actorId, (tx) =>
+    readRoles(tx, orgId),
+  );
+}
+
+/**
+ * One workspace role with its permissions, for `actorId`, an owner or admin;
+ * refused with `error.workspace_role.not_found` when the organization has
+ * no such role.
+ */
+export function readWorkspaceRole(
+  db: Database,
+  orgId: string,
+  actorId: string,
+  roleId: string,
+): Promise<WorkspaceRole> {
+  return asAccessAdministrator(db, orgId, actorId, async (tx) => {
+    const [role] = await readRoles(tx, orgId, roleId);
+    if (!role) throw new CoreError("error.workspace_role.not_found", 404);
+    return role;
+  });
+}
+
+/**
+ * Adds a workspace role named `name`, as `actorId`, an owner or admin. With
+ * `copyFrom` it starts with that role's permissions (#105: a new role
+ * starts as a copy of an existing one). Recorded in the access history.
+ */
+export async function createWorkspaceRole(
+  db: Database,
+  orgId: string,
+  actorId: string,
+  { name, copyFrom }: { name: string; copyFrom?: string | undefined },
+): Promise<WorkspaceRole> {
+  const trimmed = name.trim();
+  try {
+    return await asAccessAdministrator(db, orgId, actorId, async (tx) => {
+      if (copyFrom !== undefined) await lockRole(tx, orgId, copyFrom);
+      const [last] = await tx
+        .select({
+          position: sql<number | null>`max(${workspaceRoles.position})`,
+        })
+        .from(workspaceRoles)
+        .where(eq(workspaceRoles.orgId, orgId));
+      const [role] = await tx
+        .insert(workspaceRoles)
+        .values({
+          orgId,
+          name: trimmed,
+          nameKey: nameKey(trimmed),
+          position: Number(last?.position ?? -1) + 1,
+        })
+        .returning({ id: workspaceRoles.id });
+      if (!role) throw new Error("Workspace role not created.");
+      const copied =
+        copyFrom === undefined
+          ? []
+          : (
+              await tx.execute<{ permission: string }>(
+                sql`insert into core.workspace_role_permissions (org_id, role_id, permission)
+                    select p.org_id, ${role.id}, p.permission
+                      from core.workspace_role_permissions p
+                     where p.org_id = ${orgId} and p.role_id = ${copyFrom}
+                    returning permission`,
+              )
+            ).rows;
+      await tx.insert(accessHistory).values({
+        orgId,
+        actorId,
+        subjectType: "workspace_role",
+        subjectId: role.id,
+        change: {
+          action: "role.created",
+          name: trimmed,
+          copiedFrom: copyFrom ?? null,
+          permissions: copied.map(({ permission }) => permission).sort(),
+        },
+      });
+      const [view] = await readRoles(tx, orgId, role.id);
+      if (!view) throw new Error("Workspace role not created.");
+      return view;
+    });
+  } catch (error) {
+    throw roleError(error);
+  }
+}
+
+export interface WorkspaceRoleChange {
+  name?: string | undefined;
+  archived?: boolean | undefined;
+}
+
+/**
+ * Renames, archives or restores a workspace role, as `actorId`, an owner or
+ * admin, and records each change in the access history. A starting role
+ * that is renamed keeps its key and shows its new name. Archiving is
+ * refused with `error.workspace_role.in_use` while anyone holds the role in
+ * a workspace, and with `error.workspace_role.required` for the contributor
+ * role, which core gives every new member of an organization with one
+ * workspace; the database refuses both too. A change to what the role
+ * already is changes nothing.
+ */
+export async function updateWorkspaceRole(
+  db: Database,
+  orgId: string,
+  actorId: string,
+  roleId: string,
+  change: WorkspaceRoleChange,
+): Promise<WorkspaceRole> {
+  try {
+    return await asAccessAdministrator(db, orgId, actorId, async (tx) => {
+      const role = await lockRole(tx, orgId, roleId);
+      const ofRole = and(
+        eq(workspaceRoles.orgId, orgId),
+        eq(workspaceRoles.id, roleId),
+      );
+      const record = (detail: { action: string } & Record<string, unknown>) =>
+        tx.insert(accessHistory).values({
+          orgId,
+          actorId,
+          subjectType: "workspace_role",
+          subjectId: roleId,
+          change: detail,
+        });
+      const name = change.name?.trim();
+      if (name !== undefined && name !== role.name) {
+        await tx
+          .update(workspaceRoles)
+          .set({ name, nameKey: nameKey(name), updatedAt: sql`now()` })
+          .where(ofRole);
+        await record({ action: "role.renamed", from: role.name, to: name });
+      }
+      if (change.archived === true && !role.archivedAt) {
+        await tx
+          .update(workspaceRoles)
+          .set({ archivedAt: sql`now()`, updatedAt: sql`now()` })
+          .where(and(ofRole, isNull(workspaceRoles.archivedAt)));
+        await record({ action: "role.archived" });
+      }
+      if (change.archived === false && role.archivedAt) {
+        await tx
+          .update(workspaceRoles)
+          .set({ archivedAt: null, updatedAt: sql`now()` })
+          .where(ofRole);
+        await record({ action: "role.restored" });
+      }
+      const [view] = await readRoles(tx, orgId, roleId);
+      if (!view) throw new CoreError("error.workspace_role.not_found", 404);
+      return view;
+    });
+  } catch (error) {
+    throw roleError(error);
+  }
+}
+
+/** Archives a workspace role, as `updateWorkspaceRole` does. */
 export async function archiveWorkspaceRole(
   db: Database,
   orgId: string,
   actorId: string,
   roleId: string,
 ): Promise<void> {
-  try {
-    await asRoleAdministrator(db, orgId, actorId, async (tx) => {
-      const role = await lockRole(tx, orgId, roleId);
-      if (role.archivedAt) return;
-      await tx
-        .update(workspaceRoles)
-        .set({ archivedAt: sql`now()`, updatedAt: sql`now()` })
-        .where(
-          and(
-            eq(workspaceRoles.orgId, orgId),
-            eq(workspaceRoles.id, roleId),
-            isNull(workspaceRoles.archivedAt),
-          ),
-        );
-      await tx.insert(accessHistory).values({
-        orgId,
-        actorId,
-        subjectType: "workspace_role",
-        subjectId: roleId,
-        change: { action: "role.archived" },
-      });
-    });
-  } catch (error) {
-    const constraint = violatedConstraint(error);
-    if (constraint === "workspace_roles_in_use") {
-      throw new CoreError("error.workspace_role.in_use", 409);
-    }
-    if (constraint === "workspace_roles_contributor_kept") {
-      throw new CoreError("error.workspace_role.required", 409);
-    }
-    throw error;
-  }
+  await updateWorkspaceRole(db, orgId, actorId, roleId, { archived: true });
 }

@@ -125,7 +125,11 @@ const notes = defineModule({
 const tasks = defineModule({
   id: "tasks",
   permissions: [
-    { key: BOARD, scope: "workspace", defaultRoles: ["contributor"] },
+    {
+      key: BOARD,
+      scope: "workspace",
+      defaultRoles: ["manager", "contributor"],
+    },
   ],
 });
 

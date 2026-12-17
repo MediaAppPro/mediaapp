@@ -13,6 +13,7 @@ import {
   withOrgContext,
 } from "../db/client.ts";
 import { workspaces } from "../db/schema.ts";
+import { CoreError } from "../errors.ts";
 import type { ModuleWorkspace } from "../modules/manifest.ts";
 import { asWholeOrganization } from "./workspaces.ts";
 
@@ -43,6 +44,30 @@ export function asWorkspaceUser<T>(
   work: (tx: Transaction) => Promise<T>,
 ): Promise<T> {
   return withActorContext(db, orgId, { userId }, work);
+}
+
+/**
+ * Runs `work` in a transaction of the organization as `actorId`, who must be
+ * an owner or admin of it; otherwise refuses with `refusal`, by default
+ * `error.permission.denied`. The database enforces the same: only a
+ * transaction that sees every workspace may write workspaces, roles and
+ * their permissions (#105, decision 4).
+ */
+export function asAccessAdministrator<T>(
+  db: Database,
+  orgId: string,
+  actorId: string,
+  work: (tx: Transaction) => Promise<T>,
+  refusal: () => CoreError = () =>
+    new CoreError("error.permission.denied", 403),
+): Promise<T> {
+  return asWorkspaceUser(db, orgId, actorId, async (tx) => {
+    const { rows } = await tx.execute<{ allowed: boolean }>(
+      sql`select core.sees_all_workspaces() as allowed`,
+    );
+    if (!rows[0]?.allowed) throw refusal();
+    return work(tx);
+  });
 }
 
 /**

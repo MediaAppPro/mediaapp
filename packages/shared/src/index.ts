@@ -112,6 +112,25 @@ export type {
   StartingWorkspaceRole,
   VisibleWorkspace,
 } from "./schemas/workspaces.ts";
+export {
+  ACCESS_HISTORY_PAGE_MAX,
+  ACCESS_SUBJECTS,
+  ROLE_PERMISSION_CHANGE_MAX,
+  WORKSPACE_ROLE_NAME_MAX,
+  accessHistoryCursor,
+  accessHistoryEntry,
+  splitAccessHistoryCursor,
+  workspaceMember,
+  workspaceRole,
+  workspaceRoutes,
+} from "./schemas/workspace-routes.ts";
+export type {
+  AccessHistoryEntry,
+  AccessHistoryPage,
+  AccessSubject,
+  WorkspaceMember,
+  WorkspaceRole,
+} from "./schemas/workspace-routes.ts";
 export type { SessionUser } from "./schemas/session.ts";
 export { normalizeSearchText } from "./search-text.ts";
 export {

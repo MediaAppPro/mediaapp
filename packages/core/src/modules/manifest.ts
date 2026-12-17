@@ -530,6 +530,16 @@ export function permissionProblems(
       problems.push(
         `${where} has scope "${scope}", so defaultRoles may only name ${allowed.map((role) => `"${role}"`).join(", ")}`,
       );
+    } else if (
+      scope === "workspace" &&
+      defaultRoles.length > 0 &&
+      !defaultRoles.includes("manager")
+    ) {
+      // A manager gives only roles whose permissions they hold (#119), so
+      // the starting Manager must hold what the other starting roles do.
+      problems.push(
+        `${where} gives ${defaultRoles.map((role) => `"${role}"`).join(", ")} by default, so defaultRoles must also name "manager"`,
+      );
     }
   }
   return problems;
