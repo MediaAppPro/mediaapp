@@ -20,16 +20,50 @@ const REVIEWER = id("0e03");
 const LEGAL = id("0e04");
 
 export const workspaceRoles: WorkspaceRole[] = [
-  { id: MANAGER, key: "manager", name: null, permissions: [] },
-  { id: CONTRIBUTOR, key: "contributor", name: null, permissions: [] },
-  { id: REVIEWER, key: "reviewer", name: null, permissions: [] },
+  {
+    id: MANAGER,
+    key: "manager",
+    name: null,
+    permissions: [
+      "studio.review.approve",
+      "studio.task.assign",
+      "studio.task.read",
+      "workspace.members.manage",
+    ],
+    holders: 2,
+  },
+  {
+    id: CONTRIBUTOR,
+    key: "contributor",
+    name: null,
+    permissions: ["studio.task.read"],
+    holders: 4,
+  },
+  {
+    id: REVIEWER,
+    key: "reviewer",
+    name: null,
+    permissions: ["studio.review.approve", "studio.task.read"],
+    holders: 1,
+  },
   {
     id: LEGAL,
     key: null,
     name: "Legal and compliance reviewers for partner channels",
-    permissions: [],
+    permissions: ["studio.review.approve"],
+    holders: 0,
   },
 ].map((role, position) => ({ ...role, position, archived: false }));
+
+/** The workspace-scoped permissions, by module, core's first. */
+export const rolePermissions = [
+  { key: "workspace.members.manage", moduleId: "core" },
+  { key: "studio.task.read", moduleId: "studio" },
+  { key: "studio.task.assign", moduleId: "studio" },
+  { key: "studio.review.approve", moduleId: "studio" },
+  // Billing is turned off on the layout page: its row is not shown.
+  { key: "billing.invoice.approve", moduleId: "billing" },
+];
 
 /** The workspaces; with `one`, only workspace 0. */
 export function layoutWorkspaces(one: boolean): VisibleWorkspace[] {

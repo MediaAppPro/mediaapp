@@ -71,7 +71,11 @@ export const EXPLAINED_ERRORS: readonly string[] = [
   "error.workspace.own_role",
   "error.workspace.role_not_allowed",
   "error.workspace_role.archived",
+  "error.workspace_role.in_use",
+  "error.workspace_role.name_taken",
   "error.workspace_role.not_found",
+  "error.workspace_role.permission_unknown",
+  "error.workspace_role.required",
 ];
 
 export const GENERAL_ERROR = "app.error.general";

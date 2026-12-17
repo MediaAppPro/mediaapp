@@ -46,6 +46,10 @@ const en = {
   "studio.panel": "Steps",
   "studio.panel.row": "Edit · Hassan Abdelrahman Al-Mansouri · due Friday",
   "studio.name": "Studio",
+  "studio.permission.task.read": "See the workspace's tasks and their steps",
+  "studio.permission.task.assign":
+    "Assign tasks to members of the workspace, and move their deadlines",
+  "studio.permission.review.approve": "Approve or send back work under review",
   "studio.description":
     "Plans the day's production work and follows it as it happens.",
   "studio.notifications.task_assigned": "{{actor}} assigned you “{{task}}”",
@@ -78,6 +82,10 @@ const ar: typeof en = {
   "studio.panel": "الخطوات",
   "studio.panel.row": "المونتاج · حسن عبد الرحمن المنصوري · موعده الجمعة",
   "studio.name": "الاستوديو",
+  "studio.permission.task.read": "عرض مهام مساحة العمل وخطواتها",
+  "studio.permission.task.assign":
+    "إسناد المهام إلى أعضاء مساحة العمل وتغيير مواعيدها",
+  "studio.permission.review.approve": "اعتماد العمل قيد المراجعة أو إعادته",
   "studio.description": "يخطط أعمال الإنتاج اليومية ويتابعها أثناء تنفيذها.",
   "studio.notifications.task_assigned": "أسند إليك {{actor}} «{{task}}»",
   "studio.notifications.task_assigned.label": "إسناد مهمة إليّ",

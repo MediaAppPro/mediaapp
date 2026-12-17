@@ -245,7 +245,11 @@ function roleError(error: unknown): unknown {
   return error;
 }
 
-/** The roles of the organization, or only `roleId`, with their permissions. */
+/**
+ * The roles of the organization, or only `roleId`, with their permissions
+ * and how many people hold each, in one query. Read by an owner or admin,
+ * who sees every workspace's members, archived workspaces too.
+ */
 async function readRoles(
   tx: Transaction,
   orgId: string,
@@ -258,19 +262,26 @@ async function readRoles(
     position: number;
     archived: boolean;
     permissions: string[];
+    holders: number;
   }>(
     sql`select r.id, r.key, r.name, r.position, r.archived_at is not null as archived,
                coalesce(array(
                  select p.permission from core.workspace_role_permissions p
                   where p.org_id = r.org_id and p.role_id = r.id
                   order by p.permission
-               ), '{}') as permissions
+               ), '{}') as permissions,
+               (select count(distinct m.user_id) from core.workspace_members m
+                 where m.org_id = r.org_id and m.role_id = r.id)::int as holders
           from core.workspace_roles r
          where r.org_id = ${orgId}
            ${roleId === undefined ? sql`` : sql`and r.id = ${roleId}`}
          order by r.position, r.created_at, r.id`,
   );
-  return rows.map((row) => ({ ...row, position: Number(row.position) }));
+  return rows.map((row) => ({
+    ...row,
+    position: Number(row.position),
+    holders: Number(row.holders),
+  }));
 }
 
 /**

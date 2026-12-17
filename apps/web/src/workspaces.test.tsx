@@ -173,6 +173,7 @@ function fakeApi(server: Server) {
           position,
           archived: false,
           permissions: [],
+          holders: 0,
         })),
         permissions: [],
       };
