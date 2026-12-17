@@ -118,7 +118,11 @@ async function workspaceByNumber(
     .select(workspaceView)
     .from(workspaces)
     .where(and(eq(workspaces.orgId, orgId), eq(workspaces.number, number)));
-  const [row] = await (lock ? query.for("update") : query);
+  // Not FOR UPDATE: that would block the foreign key check of a member
+  // being added to the workspace, which takes a role's advisory lock first
+  // (migration 0021), while archiving here may wait on that lock to fill
+  // the only open workspace; the two would deadlock.
+  const [row] = await (lock ? query.for("no key update") : query);
   return row;
 }
 
