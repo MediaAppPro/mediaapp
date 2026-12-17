@@ -29,12 +29,14 @@ import {
   BellIcon,
   BlocksIcon,
   BugIcon,
+  CheckIcon,
   ChevronRightIcon,
   CircleUserIcon,
   EllipsisIcon,
   HouseIcon,
   InboxIcon,
   LayersIcon,
+  LayoutGridIcon,
   LogOutIcon,
   MessageSquareIcon,
   UsersIcon,
@@ -50,6 +52,11 @@ import type { Theme } from "../preferences.ts";
 import { Failure } from "../pages/entry.tsx";
 import type { ReportKind } from "./feedback.tsx";
 import { useThemeChoice } from "./theme-choice.ts";
+import {
+  useWorkspaceManagement,
+  useWorkspaceSwitch,
+} from "./workspace-switcher.tsx";
+import { workspaceName } from "../workspace-admin.ts";
 
 /** The colour schemes in the order the sheet offers them. */
 const APPEARANCES: readonly Theme[] = ["light", "dark", "system"];
@@ -93,6 +100,102 @@ function Block({ children }: { children: ReactNode }) {
   return (
     <div className="flex flex-col overflow-hidden rounded-group bg-well inset-shadow-rim">
       {children}
+    </div>
+  );
+}
+
+/** What a link row of the sheet shows: an icon, its label and a chevron. */
+function RowContent(props: { icon: ReactNode; label: string }) {
+  return (
+    <>
+      {props.icon}
+      <span className="min-inline-0 flex-1 truncate">{props.label}</span>
+      <ChevronRightIcon
+        aria-hidden="true"
+        className="text-muted-foreground rtl:rotate-180"
+      />
+    </>
+  );
+}
+
+/**
+ * The top of the sheet (#105, section 7): the workspaces to switch to, the
+ * current one checked, with names in full, and the pages that manage them.
+ * Nothing while the person can open one workspace only, but a manager's
+ * way to their workspace's members.
+ */
+function WorkspaceRows(props: { onDone: () => void }) {
+  const { t } = useTranslation();
+  const offer = useWorkspaceSwitch();
+  const manage = useWorkspaceManagement();
+  const label = t("app.workspaces.title");
+  const rows: ReactNode[] = [];
+  if (manage.members !== undefined) {
+    rows.push(
+      <Link
+        key="members"
+        to="/settings/workspaces/$number"
+        params={{ number: String(manage.members) }}
+        className={sheetRow}
+        onClick={props.onDone}
+      >
+        <RowContent
+          icon={<UsersIcon aria-hidden="true" />}
+          label={t("app.switcher.manage_members")}
+        />
+      </Link>,
+    );
+  }
+  if (offer && manage.workspaces) {
+    rows.push(
+      <Link
+        key="workspaces"
+        to="/settings/workspaces"
+        className={sheetRow}
+        onClick={props.onDone}
+      >
+        <RowContent
+          icon={<LayoutGridIcon aria-hidden="true" />}
+          label={t("app.switcher.manage_workspaces")}
+        />
+      </Link>,
+    );
+  }
+  if (!offer && rows.length === 0) return null;
+  return (
+    <div className="flex flex-col gap-2">
+      {offer ? (
+        <>
+          <span className="ps-1 type-secondary text-muted-foreground">
+            {label}
+          </span>
+          <Block>
+            {offer.workspaces.map((workspace) => {
+              const current = workspace.id === offer.current.id;
+              return (
+                <button
+                  key={workspace.id}
+                  type="button"
+                  className={sheetRow}
+                  {...(current ? { "aria-current": "true" } : {})}
+                  onClick={() => {
+                    props.onDone();
+                    offer.choose(workspace);
+                  }}
+                >
+                  <span className="min-inline-0 flex-1 py-3 break-words">
+                    <bdi dir="auto">{workspaceName(t, workspace)}</bdi>
+                  </span>
+                  {current ? (
+                    <CheckIcon aria-hidden="true" className="text-primary" />
+                  ) : null}
+                </button>
+              );
+            })}
+          </Block>
+        </>
+      ) : null}
+      {rows.length > 0 ? <Block>{rows}</Block> : null}
     </div>
   );
 }
@@ -177,6 +280,7 @@ function MoreSheet(props: {
     >
       <SheetTrigger
         className={barItem}
+        data-more-trigger=""
         {...(props.current || open ? { "data-current": "" } : {})}
       >
         <EllipsisIcon aria-hidden="true" />
@@ -200,6 +304,7 @@ function MoreSheet(props: {
         ) : (
           <>
             <SheetTitle className="sr-only">{label}</SheetTitle>
+            <WorkspaceRows onDone={() => setOpen(false)} />
             <div className="flex items-center gap-3">
               <span
                 aria-hidden="true"

@@ -13,6 +13,7 @@ import {
 import type { WebModule } from "@mediaapp/ui";
 import {
   type AnyRoute,
+  Outlet,
   type RouterHistory,
   createRootRouteWithContext,
   createRoute,
@@ -102,6 +103,13 @@ import {
   WorkspacesPage,
 } from "./pages/workspaces.tsx";
 import { RolesFailed, RolesLoading, RolesPage } from "./pages/roles.tsx";
+import { NoWorkspace } from "./pages/no-workspace.tsx";
+import { WorkspaceArea } from "./shell/workspace-switcher.tsx";
+import {
+  openWorkspaces,
+  pathInWorkspace,
+  workspacePath,
+} from "./workspace-choice.ts";
 import { listRoles } from "./role-admin.ts";
 import { ProfileSaver, createSaveProfile } from "./profile-saver.ts";
 import { Shell } from "./shell/shell.tsx";
@@ -169,6 +177,16 @@ interface AppContext {
   emailSettings: boolean;
   /** The workspaces the user can open, from the bootstrap response. */
   workspaces: readonly VisibleWorkspace[];
+  /**
+   * The workspace the app works in, which every request names. Absent for
+   * a member in no workspace.
+   */
+  workspace?: VisibleWorkspace;
+  /**
+   * Works in another workspace from now on: the session is read again for
+   * it and the app built anew. Absent where there is no session.
+   */
+  switchWorkspace?: (id: string) => void;
   /** Who is signed in. Absent where there is no session, as on the preview. */
   user?: SessionUser;
   /** Ends the session and leaves the app. Absent where there is no session. */
@@ -211,14 +229,91 @@ function Root() {
 }
 
 /**
+ * A workspace-level page (#105, section 7): the workspace's number is in
+ * its address, `/w/<number>/...`. Another workspace the person can open is
+ * switched to, and the page waits for the app built for it. A number that
+ * is not theirs (archived, removed, mistyped) gives way to the current
+ * workspace, without an error page. A member in no workspace is told so.
+ */
+export function enterWorkspace({
+  context,
+  params,
+  location,
+}: {
+  context: Pick<AppContext, "workspace" | "workspaces" | "switchWorkspace">;
+  params: { workspace: string };
+  location: { pathname: string; searchStr: string; hash: string };
+}): Promise<void> | undefined {
+  const number = workspaceNumber(params.workspace);
+  const current = context.workspace;
+  if (!current || number === current.number) return undefined;
+  const asked = openWorkspaces(context.workspaces).find(
+    (one) => one.number === number,
+  );
+  if (asked && context.switchWorkspace) {
+    context.switchWorkspace(asked.id);
+    // The app is built anew for that workspace, at this address.
+    return new Promise<void>(() => {});
+  }
+  const hash = location.hash ? `#${location.hash}` : "";
+  throw redirect({
+    href: `${pathInWorkspace(location.pathname, current.number)}${location.searchStr}${hash}`,
+    replace: true,
+  });
+}
+
+/** The frame of workspace-level pages; the notice when there is none. */
+function WorkspaceRoute() {
+  const { workspace } = useRouteContext({ from: "__root__" });
+  if (!workspace) return <NoWorkspace />;
+  return (
+    <WorkspaceArea>
+      <Outlet />
+    </WorkspaceArea>
+  );
+}
+
+/**
+ * A module's page at its address without a workspace, from a link or a
+ * notification: the same page in the current workspace, or the notice for
+ * a member in no workspace.
+ */
+export function intoWorkspace({
+  context,
+  location,
+}: {
+  context: Pick<AppContext, "workspace">;
+  location: { href: string };
+}): void {
+  if (context.workspace) {
+    throw redirect({
+      href: workspacePath(location.href, context.workspace),
+      replace: true,
+    });
+  }
+}
+
+/**
  * The route tree. Module routes are added at run time and left out of the
  * types: their paths are checked by `defineWebModule`, and the app's own
  * links stay checked against the app's own routes.
  */
-function createRouteTree(moduleRoutes: (root: AnyRoute) => AnyRoute[]) {
+function createRouteTree(moduleRoutes: {
+  /** The enabled modules' routes, built on the workspace-level route. */
+  routes: (parent: AnyRoute) => AnyRoute[];
+  /** Their addresses without a workspace, built on the root. */
+  outside: (root: AnyRoute) => AnyRoute[];
+}) {
   const root = createRootRouteWithContext<AppContext>()({
     component: Root,
     notFoundComponent: NotFound,
+  });
+  // Every module page is workspace-level and hangs under this one.
+  const workspaceLevel = createRoute({
+    getParentRoute: () => root,
+    path: "w/$workspace",
+    beforeLoad: enterWorkspace,
+    component: WorkspaceRoute,
   });
   const home = createRoute({
     getParentRoute: () => root,
@@ -537,39 +632,66 @@ function createRouteTree(moduleRoutes: (root: AnyRoute) => AnyRoute[]) {
     programme,
     trash,
     item,
-    ...(moduleRoutes(root) as []),
+    workspaceLevel.addChildren(moduleRoutes.routes(workspaceLevel) as []),
+    ...(moduleRoutes.outside(root) as []),
   ]);
 }
 
 /**
  * The router for one user and organization. Only enabled modules get routes:
  * a disabled module's paths are not found and its lazy code is never
- * requested. Each module's routes hang under `/<id>`.
+ * requested. Each module's routes hang under `/w/<number>/<id>`, in the
+ * workspace the app works in; `/<id>` leads there.
  */
 export function createAppRouter(options: {
   modules: readonly WebModule[];
   bootstrap: Pick<Bootstrap, "modules" | "permissions" | "role"> &
-    Partial<Pick<Bootstrap, "emailSettings" | "workspaces">>;
+    Partial<Pick<Bootstrap, "emailSettings" | "workspaces" | "workspace">>;
   user?: SessionUser;
   signOut?: () => Promise<void>;
   api?: Api;
   loadModuleNames?: () => Promise<void>;
+  /** Works in another workspace, by id (see `AppContext`). */
+  switchWorkspace?: (id: string) => void;
   history?: RouterHistory;
 }) {
   const { modules, bootstrap, user, signOut, history } = options;
-  const { api, loadModuleNames } = options;
+  const { api, loadModuleNames, switchWorkspace } = options;
   const enabled = new Set(bootstrap.modules);
-  const routeTree = createRouteTree((root) =>
-    modules
-      .filter((module) => enabled.has(module.id))
-      .flatMap((module) => {
+  const on = modules.filter((module) => enabled.has(module.id));
+  const routeTree = createRouteTree({
+    routes: (parent) =>
+      on.flatMap((module) => {
         if (!module.routes) return [];
         const layout = createRoute({
-          getParentRoute: () => root,
+          getParentRoute: () => parent,
           path: module.id,
         });
         return [layout.addChildren([...module.routes(layout)])];
       }),
+    // `/<id>` and everything under it.
+    outside: (root) =>
+      on
+        .filter((module) => module.routes)
+        .flatMap((module) => [
+          createRoute({
+            getParentRoute: () => root,
+            path: module.id,
+            beforeLoad: intoWorkspace,
+            component: NoWorkspace,
+          }),
+          createRoute({
+            getParentRoute: () => root,
+            path: `${module.id}/$`,
+            beforeLoad: intoWorkspace,
+            component: NoWorkspace,
+          }),
+        ]),
+  });
+  const workspaces = bootstrap.workspaces ?? [];
+  // The workspace the bootstrap was read for, as the list names it.
+  const workspace = workspaces.find(
+    (one) => one.id === bootstrap.workspace?.id,
   );
   return createRouter({
     routeTree,
@@ -578,7 +700,11 @@ export function createAppRouter(options: {
     defaultPendingComponent: Loading,
     defaultErrorComponent: Failed,
     context: {
-      navigation: navigationFor(modules, bootstrap),
+      // A module's pages are in the current workspace.
+      navigation: navigationFor(modules, bootstrap).map((entry) => ({
+        ...entry,
+        path: workspacePath(entry.path, workspace),
+      })),
       role: bootstrap.role,
       permissions: bootstrap.permissions,
       itemPanels: itemPanelsFor(modules, bootstrap),
@@ -593,7 +719,9 @@ export function createAppRouter(options: {
         : {}),
       modulesOn: enabled.size > 0,
       emailSettings: bootstrap.emailSettings ?? false,
-      workspaces: bootstrap.workspaces ?? [],
+      workspaces,
+      ...(workspace ? { workspace } : {}),
+      ...(switchWorkspace ? { switchWorkspace } : {}),
       ...(user ? { user } : {}),
       ...(signOut ? { signOut } : {}),
       ...(api ? { api } : {}),

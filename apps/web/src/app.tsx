@@ -32,8 +32,10 @@ import {
   setUp,
   signIn,
   signInToAccept,
+  settleWorkspace,
   signOut,
 } from "./session.ts";
+import type { WorkspaceChoice } from "./workspace-choice.ts";
 import { SessionRefresh } from "./refresh.ts";
 
 /**
@@ -106,6 +108,11 @@ export interface SessionOptions {
    */
   arrive?: () => void;
   history?: RouterHistory;
+  /**
+   * The workspace the app works in, which the API names in its requests.
+   * Without one, as in tests, the bootstrap's own workspace is used.
+   */
+  workspace?: WorkspaceChoice;
 }
 
 /** A step of the session, with the app's router once the session is ready. */
@@ -172,17 +179,26 @@ export async function open(
     await applyProfile(options.i18n, state.user);
   }
   if (state.status !== "ready") return { state, router: null };
-  const { i18n, modules, api, history } = options;
+  const { i18n, modules, api, history, workspace } = options;
+  const ready = workspace
+    ? await settleWorkspace(
+        api,
+        state,
+        workspace,
+        (history ?? window).location.pathname,
+      )
+    : state;
+  const { user, bootstrap } = ready;
   const leave = options.leave ?? leaveToStart;
   const installed = new Set(modules.map((module) => module.id));
   await loadModuleMessages(
     i18n,
-    state.bootstrap.modules.filter((id) => installed.has(id)),
+    bootstrap.modules.filter((id) => installed.has(id)),
   );
   const router = createAppRouter({
     modules,
-    bootstrap: state.bootstrap,
-    user: state.user,
+    bootstrap,
+    user,
     // Nothing of the session stays in memory: the app is loaded again.
     signOut: async () => {
       await signOut(api);
@@ -194,10 +210,13 @@ export async function open(
         i18n,
         modules.map((module) => module.id),
       ),
+    ...(workspace
+      ? { switchWorkspace: (id: string) => workspace.choose(user.id, id) }
+      : {}),
     ...(history ? { history } : {}),
   });
   await router.load();
-  return { state, router };
+  return { state: ready, router };
 }
 
 /**
@@ -223,6 +242,17 @@ export function Session(props: SessionOptions & { initial: Opened }) {
       ),
     );
   };
+  // A workspace chosen in the app: the session is read again for it, and
+  // the app is built anew from what it says (#105, section 3).
+  const { workspace } = props;
+  useEffect(
+    () =>
+      workspace?.subscribe(() => {
+        void settle(rereadSession(api));
+      }),
+    // `settle` only reads the props it was built with.
+    [workspace, api],
+  );
   const leave = async () => {
     await signOut(api);
     (props.leave ?? leaveToStart)();
