@@ -82,6 +82,8 @@ function itemOf(id: string, fields: Partial<Item> = {}): Item {
     updatedAt: "2026-12-11T09:00:00.000Z",
     trashedAt: null,
     version: 1,
+    homeWorkspace: { number: 0, key: "default", name: null },
+    homeWorkspaceHidden: false,
     ...fields,
   };
 }

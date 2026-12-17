@@ -35,9 +35,15 @@ export function registerItems(
     preValidation: (request: FastifyRequest) => access.checkOrigin(request),
   };
 
-  /** Core's `ctx` for the member making the request. */
+  /**
+   * Core's `ctx` for the member making the request, in the workspace its
+   * header names, if any (module contract, section 20). A new item's home
+   * workspace is that one.
+   */
   const contextOf = async (request: FastifyRequest) => {
-    const { session, orgId, role } = await access.requireOrganization(request);
+    const organization = await access.requireOrganization(request);
+    const { session, orgId, role } = organization;
+    const workspace = await access.requestWorkspace(request, organization);
     const userId = session.user.id;
     return createModuleContext({
       services,
@@ -45,7 +51,12 @@ export function registerItems(
       moduleId: "core",
       orgId,
       user: { id: userId, role },
-      log: request.log.child({ orgId, userId }),
+      ...(workspace ? { workspace } : {}),
+      log: request.log.child({
+        orgId,
+        userId,
+        ...(workspace ? { workspaceId: workspace.id } : {}),
+      }),
       ...(services.slowTransactionMs === undefined
         ? {}
         : { slowTransactionMs: services.slowTransactionMs }),
@@ -155,6 +166,16 @@ export function registerItems(
     ...trustedOrigin,
     handler: async (request) =>
       (await adminOf(request)).restore(request.params.itemId),
+  });
+
+  routes.route({
+    ...s.moveItem,
+    ...trustedOrigin,
+    handler: async (request) =>
+      (await adminOf(request)).move(
+        request.params.itemId,
+        request.body.workspaceId,
+      ),
   });
 
   routes.route({

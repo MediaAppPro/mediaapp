@@ -641,6 +641,29 @@ const accessRulePolicies = (name: string, orgId: AnyPgColumn) => {
 };
 
 /**
+ * The policy of `core.items` and `core.item_history` (#105, section 4): rows
+ * of the organization in `app.org_id` that `core.item_visible()` lets the
+ * transaction see. What the function needs to know about the transaction
+ * comes from `core.item_scope()` through a scalar subquery, which
+ * PostgreSQL runs once per statement (an InitPlan), never once per row.
+ * While every member sees every item, `core.item_visible()` is `true` and
+ * PostgreSQL inlines it, so the condition and the subquery disappear from
+ * the plan. Restricted mode (#107) changes the two functions, not this
+ * policy. Writing checks the organization only.
+ */
+const itemPolicy = (
+  name: string,
+  orgId: AnyPgColumn,
+  itemId: AnyPgColumn,
+  workspaceId: AnyPgColumn | null,
+) =>
+  pgPolicy(name, {
+    for: "all",
+    using: sql`${orgId} = ${currentOrg} and core.item_visible(${itemId}, ${workspaceId ?? sql`null::uuid`}, (select core.item_scope()))`,
+    withCheck: sql`${orgId} = ${currentOrg}`,
+  });
+
+/**
  * The shape of the lists of item types and of kinds of "made from" (#91,
  * section 2). A default entry has a `key`, which the web app translates; an
  * entry an owner or admin adds or renames has a `name`, shown as written.
@@ -794,9 +817,21 @@ export const items = coreSchema
         .defaultNow(),
       trashedAt: timestamp("trashed_at", { withTimezone: true }),
       version: integer("version").notNull().default(1),
+      /**
+       * The home workspace (#105, section 4): the one the item was created
+       * in, or moved to by an owner or admin. Items stay organization-level;
+       * the home workspace decides who sees an item only in restricted mode
+       * (#107), through `core.item_visible()`.
+       */
+      workspaceId: uuid("workspace_id").notNull(),
     },
     (table) => [
       primaryKey({ columns: [table.orgId, table.id] }),
+      foreignKey({
+        name: "items_workspace_fk",
+        columns: [table.orgId, table.workspaceId],
+        foreignColumns: [workspaces.orgId, workspaces.id],
+      }),
       foreignKey({
         name: "items_type_fk",
         columns: [table.orgId, table.typeId],
@@ -818,6 +853,11 @@ export const items = coreSchema
           sql`${table.episode} is not null and ${table.trashedAt} is null`,
         ),
       index("items_updated_idx").on(table.orgId, table.updatedAt, table.id),
+      index("items_workspace_idx").on(
+        table.orgId,
+        table.workspaceId,
+        table.updatedAt,
+      ),
       index("items_made_from_idx").on(table.orgId, table.madeFromId),
       index("items_programme_idx").on(
         table.orgId,
@@ -856,7 +896,7 @@ export const items = coreSchema
         sql`${table.madeFromId} is null or ${table.madeFromId} <> ${table.id}`,
       ),
       check("items_version", sql`${table.version} >= 1`),
-      orgPolicy("items_current", table.orgId),
+      itemPolicy("items_current", table.orgId, table.id, table.workspaceId),
       // The daily job finds the organizations with expired trash; it sees
       // only items in the trash, and changes nothing through this policy.
       pgPolicy("items_trash_sweep", {
@@ -897,7 +937,9 @@ export const itemHistory = coreSchema
         foreignColumns: [items.orgId, items.id],
       }).onDelete("cascade"),
       index("item_history_item_idx").on(table.orgId, table.itemId, table.at),
-      orgPolicy("item_history_current", table.orgId),
+      // The history row does not hold the home workspace; the function
+      // gets null for it (see `itemPolicy`).
+      itemPolicy("item_history_current", table.orgId, table.itemId, null),
     ],
   )
   .enableRLS();

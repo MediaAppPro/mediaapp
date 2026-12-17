@@ -47,7 +47,11 @@ export const itemHistoryEntry = z.object({
   /** Null for a change made by core itself, or by a deleted user. */
   actorId: id.nullable(),
   at: timestamp,
-  /** Each changed field with its value before and after. */
+  /**
+   * Each changed field with its value before and after. A home workspace
+   * (`workspace`) is given by its number, or null where the viewer cannot
+   * open it.
+   */
   changes: z.record(
     z.string(),
     z.object({ old: historyValue, new: historyValue }),
@@ -159,6 +163,21 @@ export const itemRoutes = defineRoutes({
     url: "/api/items/:itemId/restore",
     schema: {
       params: itemParams,
+      response: { 200: item },
+    },
+  },
+
+  /**
+   * Moves an item to another home workspace, named by its id: owners and
+   * admins only (#105, decision 10). Not an archived workspace, and not an
+   * item in the trash.
+   */
+  moveItem: {
+    method: "POST",
+    url: "/api/items/:itemId/move",
+    schema: {
+      params: itemParams,
+      body: z.strictObject({ workspaceId: id }),
       response: { 200: item },
     },
   },

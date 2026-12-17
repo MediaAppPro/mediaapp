@@ -4,6 +4,7 @@
 // plain value, and read core's fields through this capability.
 import * as z from "zod";
 import { id, timestamp } from "../schemas/common.ts";
+import { workspaceLabel } from "../schemas/workspaces.ts";
 import { noNul } from "./search.ts";
 
 /** The capability's name, as given to `ctx.capability`. */
@@ -95,6 +96,17 @@ export const item = z.object({
   trashedAt: timestamp.nullable(),
   /** Grows with each change; every event carries it. */
   version: z.number().int().positive(),
+  /**
+   * The workspace the item was created in, or moved to by an owner or admin
+   * (#105, section 4), when the viewer can open it; otherwise null.
+   */
+  homeWorkspace: workspaceLabel.nullable(),
+  /**
+   * True when the viewer cannot open the item's home workspace; then
+   * `homeWorkspace` is null and nothing else names it. Always false for
+   * owners, admins, event handlers and jobs.
+   */
+  homeWorkspaceHidden: z.boolean(),
 });
 export type Item = z.infer<typeof item>;
 
@@ -131,7 +143,10 @@ export const itemPatch = z.strictObject({
 });
 export type ItemPatch = z.input<typeof itemPatch>;
 
-/** The core fields history and `items.item.updated` name. */
+/**
+ * The core fields history and `items.item.updated` name. `workspace` is the
+ * home workspace, which only owners and admins change, by moving the item.
+ */
 export const ITEM_FIELDS = [
   "title",
   "typeId",
@@ -141,6 +156,7 @@ export const ITEM_FIELDS = [
   "madeFromId",
   "madeFromKindId",
   "trashedAt",
+  "workspace",
 ] as const;
 export type ItemField = (typeof ITEM_FIELDS)[number];
 
@@ -225,6 +241,8 @@ export const itemEventPayload = z.object({
   programmeId: id.nullable(),
   season: z.number().int().nullable(),
   version: z.number().int().positive(),
+  /** The item's home workspace, by id. Absent from events of an older core. */
+  workspaceId: id.optional(),
   fields: z.array(z.enum(ITEM_FIELDS)).optional(),
 });
 export type ItemEventPayload = z.infer<typeof itemEventPayload>;

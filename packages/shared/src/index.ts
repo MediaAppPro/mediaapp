@@ -106,11 +106,13 @@ export {
   WORKSPACE_PERMISSIONS,
   currentWorkspace,
   visibleWorkspace,
+  workspaceLabel,
 } from "./schemas/workspaces.ts";
 export type {
   PermissionScope,
   StartingWorkspaceRole,
   VisibleWorkspace,
+  WorkspaceLabel,
 } from "./schemas/workspaces.ts";
 export {
   ACCESS_HISTORY_PAGE_MAX,

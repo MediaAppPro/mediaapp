@@ -8,11 +8,12 @@ import {
   type Item,
   type ItemField,
   type SchemaIssue,
+  type WorkspaceLabel,
   toValidationIssues,
 } from "@mediaapp/shared";
-import { sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import type { Transaction } from "../db/client.ts";
-import { itemHistory, items } from "../db/schema.ts";
+import { itemHistory, items, workspaces } from "../db/schema.ts";
 import { CoreError } from "../errors.ts";
 import type { ModuleContext, ModuleUser } from "../modules/manifest.ts";
 import {
@@ -93,7 +94,64 @@ function checkNoTransaction(ctx: ModuleContext): void {
   }
 }
 
-export function toItem(row: ItemRow): Item {
+/** The home workspaces a viewer can open, by id. */
+export type Homes = ReadonlyMap<string, WorkspaceLabel>;
+
+/**
+ * The workspaces among `workspaceIds` that the transaction can open, by id,
+ * to name items' home workspaces (#105, decision 11). The Row-Level
+ * Security of `core.workspaces` decides, as everywhere: every workspace for
+ * owners, admins, event handlers and jobs; for a member, the open
+ * workspaces they belong to. One query for any number of items.
+ */
+export async function homesOf(
+  tx: Transaction,
+  orgId: string,
+  workspaceIds: Iterable<string>,
+): Promise<Homes> {
+  const ids = [...new Set(workspaceIds)];
+  if (ids.length === 0) return new Map();
+  const rows = await tx
+    .select({
+      id: workspaces.id,
+      number: workspaces.number,
+      key: workspaces.key,
+      name: workspaces.name,
+    })
+    .from(workspaces)
+    .where(and(eq(workspaces.orgId, orgId), inArray(workspaces.id, ids)));
+  return new Map(rows.map(({ id, ...label }) => [id, label]));
+}
+
+/** `homesOf` for the home workspaces of `rows`. */
+export function homesOfRows(
+  tx: Transaction,
+  orgId: string,
+  rows: readonly Pick<ItemRow, "workspaceId">[],
+): Promise<Homes> {
+  return homesOf(
+    tx,
+    orgId,
+    rows.map((row) => row.workspaceId),
+  );
+}
+
+/** One item as the capability returns it, read in `tx`. */
+export async function itemIn(
+  tx: Transaction,
+  orgId: string,
+  row: ItemRow,
+): Promise<Item> {
+  return toItem(row, await homesOfRows(tx, orgId, [row]));
+}
+
+/**
+ * An item as the capability returns it. Its home workspace is named only
+ * when the viewer can open it (it is in `homes`); otherwise the item says
+ * that it is hidden, and nothing names it.
+ */
+export function toItem(row: ItemRow, homes: Homes): Item {
+  const home = homes.get(row.workspaceId);
   return {
     id: row.id,
     title: row.title,
@@ -108,6 +166,8 @@ export function toItem(row: ItemRow): Item {
     updatedAt: row.updatedAt.toISOString(),
     trashedAt: row.trashedAt?.toISOString() ?? null,
     version: row.version,
+    homeWorkspace: home ?? null,
+    homeWorkspaceHidden: home === undefined,
   };
 }
 
@@ -126,6 +186,7 @@ export function fieldValues(
     madeFromId: row.madeFromId,
     madeFromKindId: row.madeFromKindId,
     trashedAt: row.trashedAt?.toISOString() ?? null,
+    workspace: row.workspaceId,
   };
 }
 
@@ -138,6 +199,7 @@ export const NO_FIELDS: FieldValues = {
   madeFromId: null,
   madeFromKindId: null,
   trashedAt: null,
+  workspace: null,
 };
 
 export type Changes = Partial<
@@ -163,7 +225,10 @@ export function changesBetween(
 
 /** One change to record: the item after it, or as it was for a deletion. */
 export interface RecordedChange {
-  item: Pick<ItemRow, "id" | "programmeId" | "season" | "version">;
+  item: Pick<
+    ItemRow,
+    "id" | "programmeId" | "season" | "version" | "workspaceId"
+  >;
   event: string;
   /** For `items.item.updated`: the changed fields. */
   fields?: readonly ItemField[];
@@ -203,6 +268,7 @@ export async function recordChanges(
         programmeId: item.programmeId,
         season: item.season,
         version: item.version,
+        workspaceId: item.workspaceId,
         ...(fields ? { fields } : {}),
       },
     })),

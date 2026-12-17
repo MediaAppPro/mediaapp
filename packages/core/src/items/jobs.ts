@@ -69,6 +69,7 @@ async function readForIndex(ctx: ModuleContext, ids: string[]) {
         madeFromKindId: items.madeFromKindId,
         trashedAt: items.trashedAt,
         version: items.version,
+        workspaceId: items.workspaceId,
       })
       .from(items)
       .where(and(eq(items.orgId, ctx.org.id), inArray(items.id, ids))),
@@ -100,6 +101,9 @@ async function writeIndex(
           programme: row.programmeId,
           season: row.season,
           madeFromKind: row.madeFromKindId,
+          // The home workspace, by id, so restricted mode (#107) can filter
+          // on it without reindexing.
+          workspace: row.workspaceId,
         },
       })),
     );
@@ -156,6 +160,7 @@ export async function purgeExpiredTrash(
             programmeId: items.programmeId,
             season: items.season,
             version: items.version,
+            workspaceId: items.workspaceId,
           });
         await recordChanges(
           tx,

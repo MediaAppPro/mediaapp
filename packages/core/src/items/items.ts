@@ -43,10 +43,14 @@ import {
   itemProgrammes,
   itemTypes,
   items,
+  workspaces,
 } from "../db/schema.ts";
 import { CoreError } from "../errors.ts";
 import type { ModuleContext, ModuleUser } from "../modules/manifest.ts";
+import { asWholeOrganization } from "../workspaces/workspaces.ts";
 import {
+  type Changes,
+  type Homes,
   type ItemRow,
   NO_FIELDS,
   changesBetween,
@@ -55,6 +59,9 @@ import {
   denied,
   encodeCursor,
   fieldValues,
+  homesOf,
+  homesOfRows,
+  itemIn,
   lockLinks,
   parseInput,
   recordChanges,
@@ -360,6 +367,53 @@ async function descendants(
   return new Map(rows.map((row) => [row.id, Number(row.depth)]));
 }
 
+/**
+ * The home workspace of a new item (#105, section 4): the workspace the
+ * request, event or job works in, otherwise workspace 0. Workspace 0 is
+ * read acting for the whole organization, because a member who belongs to
+ * no workspace cannot open it.
+ */
+async function homeWorkspaceFor(
+  ctx: ModuleContext,
+  tx: Transaction,
+): Promise<string> {
+  if (ctx.workspace) return ctx.workspace.id;
+  const [main] = await asWholeOrganization(tx, () =>
+    tx
+      .select({ id: workspaces.id })
+      .from(workspaces)
+      .where(and(eq(workspaces.orgId, ctx.org.id), eq(workspaces.number, 0))),
+  );
+  if (!main) throw new Error("The organization has no workspace 0.");
+  return main.id;
+}
+
+/**
+ * History as a viewer may see it: a home workspace (`workspace`) by its
+ * number where they can open it, otherwise null, never its id (#105,
+ * decision 11).
+ */
+function shownChanges(changes: Changes, homes: Homes): Changes {
+  const moved = changes.workspace;
+  if (!moved) return changes;
+  const shown = (value: string | number | null) =>
+    typeof value === "string" ? (homes.get(value)?.number ?? null) : null;
+  return {
+    ...changes,
+    workspace: { old: shown(moved.old), new: shown(moved.new) },
+  };
+}
+
+/** The workspace ids history names, for `homesOf`. */
+function workspacesIn(changes: Changes): string[] {
+  const moved = changes.workspace;
+  return moved
+    ? [moved.old, moved.new].filter(
+        (value): value is string => typeof value === "string",
+      )
+    : [];
+}
+
 /** Locks an item for a change, or refuses with `error.item.not_found`. */
 async function lockItem(
   tx: Transaction,
@@ -381,17 +435,18 @@ async function getItems(
 ): Promise<ItemsFound> {
   await checkRead(ctx);
   const ids = [...new Set(parseInput(itemIds, input))];
-  const rows = await ctx.db.tx((tx) =>
-    tx
+  const { rows, homes } = await ctx.db.tx(async (tx) => {
+    const rows = await tx
       .select()
       .from(items)
-      .where(and(eq(items.orgId, ctx.org.id), inArray(items.id, ids))),
-  );
+      .where(and(eq(items.orgId, ctx.org.id), inArray(items.id, ids)));
+    return { rows, homes: await homesOfRows(tx, ctx.org.id, rows) };
+  });
   const found = new Map(rows.map((row) => [row.id, row]));
   return {
     items: ids.flatMap((id) => {
       const row = found.get(id);
-      return row ? [toItem(row)] : [];
+      return row ? [toItem(row, homes)] : [];
     }),
     missing: ids.filter((id) => !found.has(id)),
   };
@@ -446,25 +501,25 @@ async function listItems(
       ...(cursor === undefined ? {} : { cursor }),
     });
     const ids = result.hits.map((hit) => hit.id);
-    const { rows, depths } = await ctx.db.tx(async (tx) => {
+    const { rows, depths, homes } = await ctx.db.tx(async (tx) => {
       const depths = filter.madeFromId
         ? await descendants(tx, orgId, filter.madeFromId)
         : undefined;
-      if (ids.length === 0) return { rows: [], depths };
+      if (ids.length === 0) return { rows: [], depths, homes: new Map() };
       const rows = await tx
         .select()
         .from(items)
         .where(and(...conditions, inArray(items.id, ids)));
-      return { rows, depths };
+      return { rows, depths, homes: await homesOfRows(tx, orgId, rows) };
     });
     const byId = new Map(rows.map((row) => [row.id, row]));
     return {
       items: ids.flatMap((id): ListedItem[] => {
         const row = byId.get(id);
         if (!row) return [];
-        if (!depths) return [toItem(row)];
+        if (!depths) return [toItem(row, homes)];
         const depth = depths.get(id);
-        return depth === undefined ? [] : [{ ...toItem(row), depth }];
+        return depth === undefined ? [] : [{ ...toItem(row, homes), depth }];
       }),
       nextCursor: result.nextCursor,
     };
@@ -477,11 +532,11 @@ async function listItems(
     );
   }
 
-  const { rows, depths } = await ctx.db.tx(async (tx) => {
+  const { rows, depths, homes } = await ctx.db.tx(async (tx) => {
     const depths = filter.madeFromId
       ? await descendants(tx, orgId, filter.madeFromId)
       : undefined;
-    if (depths?.size === 0) return { rows: [], depths };
+    if (depths?.size === 0) return { rows: [], depths, homes: new Map() };
     const rows = await tx
       .select({
         ...getTableColumns(items),
@@ -496,15 +551,16 @@ async function listItems(
       )
       .orderBy(desc(items.updatedAt), desc(items.id))
       .limit(limit + 1);
-    return { rows, depths };
+    return { rows, depths, homes: await homesOfRows(tx, orgId, rows) };
   });
 
   const page = rows.slice(0, limit);
   const last = page.at(-1);
   return {
     items: page.map((row) => {
+      const item = toItem(row, homes);
       const depth = depths?.get(row.id);
-      return depth === undefined ? toItem(row) : { ...toItem(row), depth };
+      return depth === undefined ? item : { ...item, depth };
     }),
     nextCursor:
       rows.length > limit && last
@@ -538,6 +594,7 @@ async function createItems(
       // Before any row lock: a source is locked for share below.
       if (wanted.sources.size > 0) await lockLinks(tx, orgId);
       const refs = await loadReferences(tx, orgId, wanted);
+      const workspaceId = await homeWorkspaceFor(ctx, tx);
       const rows: (typeof items.$inferInsert & { id: string })[] = [];
       /** The input that claims each episode number. */
       const claimed = new Map<string, { index: number; key: EpisodeKey }>();
@@ -599,6 +656,7 @@ async function createItems(
           madeFromId,
           madeFromKindId,
           createdBy: user.id,
+          workspaceId,
         });
       });
 
@@ -637,7 +695,8 @@ async function createItems(
           history: changesBetween(NO_FIELDS, fieldValues(row)),
         })),
       );
-      return created.map(toItem);
+      const homes = await homesOfRows(tx, orgId, created);
+      return created.map((row) => toItem(row, homes));
     }),
   );
 }
@@ -757,7 +816,7 @@ async function updateItem(
         fieldValues({ ...row, ...next }),
       );
       const fields = Object.keys(changes) as (keyof typeof changes)[];
-      if (fields.length === 0) return toItem(row);
+      if (fields.length === 0) return itemIn(tx, orgId, row);
       const [updated] = await tx
         .update(items)
         .set({
@@ -772,7 +831,7 @@ async function updateItem(
       await recordChanges(tx, orgId, user.id, [
         { item: after, event: ITEM_EVENTS.updated, fields, history: changes },
       ]);
-      return toItem(after);
+      return itemIn(tx, orgId, after);
     }),
   );
 }
@@ -817,22 +876,23 @@ async function itemLineage(
             .from(items)
             .where(and(eq(items.orgId, orgId), inArray(items.id, ids)));
     const byId = new Map(related.map((r) => [r.id, r]));
+    const homes = await homesOfRows(tx, orgId, [row, ...related]);
 
     return {
-      item: toItem(row),
+      item: toItem(row, homes),
       sources: chain.map((link) => {
         const source = byId.get(link.id);
         return {
           id: link.id,
           depth: Number(link.depth),
           kindId: link.kind_id,
-          item: source ? toItem(source) : null,
+          item: source ? toItem(source, homes) : null,
         };
       }),
       derived: [...depths]
         .flatMap(([id, depth]) => {
           const derived = byId.get(id);
-          return derived ? [{ ...toItem(derived), depth }] : [];
+          return derived ? [{ ...toItem(derived, homes), depth }] : [];
         })
         .sort(
           (a, b) =>
@@ -883,7 +943,7 @@ export function itemsAdmin(ctx: ModuleContext) {
       return ctx.db.tx(async (tx) => {
         const row = await lockItem(tx, orgId, itemId);
         if (!mayTrash(user, row)) throw denied();
-        if (row.trashedAt) return toItem(row);
+        if (row.trashedAt) return itemIn(tx, orgId, row);
         const [updated] = await tx
           .update(items)
           .set({
@@ -901,7 +961,7 @@ export function itemsAdmin(ctx: ModuleContext) {
             history: changesBetween(fieldValues(row), fieldValues(after)),
           },
         ]);
-        return toItem(after);
+        return itemIn(tx, orgId, after);
       });
     },
 
@@ -916,7 +976,7 @@ export function itemsAdmin(ctx: ModuleContext) {
         ctx.db.tx(async (tx) => {
           const row = await lockItem(tx, orgId, itemId);
           if (!mayTrash(user, row)) throw denied();
-          if (!row.trashedAt) return toItem(row);
+          if (!row.trashedAt) return itemIn(tx, orgId, row);
           let scope: number | null = null;
           if (row.programmeId && row.episode !== null) {
             const wanted = nothingWanted();
@@ -960,9 +1020,61 @@ export function itemsAdmin(ctx: ModuleContext) {
               history: changesBetween(fieldValues(row), fieldValues(after)),
             },
           ]);
-          return toItem(after);
+          return itemIn(tx, orgId, after);
         }),
       );
+    },
+
+    /**
+     * Moves an item to another home workspace (#105, decision 10): owners
+     * and admins only, not into an archived workspace, and not an item in
+     * the trash. Recorded in its history and emitted as
+     * `items.item.updated` naming `workspace`.
+     */
+    async move(idInput: string, workspaceInput: string): Promise<Item> {
+      const user = await requireUser(ctx, ITEM_PERMISSIONS.update);
+      if (user.role !== "owner" && user.role !== "admin") throw denied();
+      const itemId = parseInput(idSchema, idInput);
+      const workspaceId = parseInput(idSchema, workspaceInput);
+      return ctx.db.tx(async (tx) => {
+        const row = await lockItem(tx, orgId, itemId);
+        if (row.trashedAt) {
+          throw new CoreError("error.item.trashed", 409, { itemId });
+        }
+        // Held until the move commits, so the workspace is not archived
+        // in between.
+        const [target] = await tx
+          .select({ id: workspaces.id, archivedAt: workspaces.archivedAt })
+          .from(workspaces)
+          .where(
+            and(eq(workspaces.orgId, orgId), eq(workspaces.id, workspaceId)),
+          )
+          .for("share");
+        if (!target) throw new CoreError("error.workspace.not_found", 404);
+        if (target.archivedAt) {
+          throw new CoreError("error.workspace.archived", 409);
+        }
+        if (target.id === row.workspaceId) return itemIn(tx, orgId, row);
+        const [updated] = await tx
+          .update(items)
+          .set({
+            workspaceId: target.id,
+            version: row.version + 1,
+            updatedAt: sql`now()`,
+          })
+          .where(and(eq(items.orgId, orgId), eq(items.id, itemId)))
+          .returning();
+        const after = updated as ItemRow;
+        await recordChanges(tx, orgId, user.id, [
+          {
+            item: after,
+            event: ITEM_EVENTS.updated,
+            fields: ["workspace"],
+            history: changesBetween(fieldValues(row), fieldValues(after)),
+          },
+        ]);
+        return itemIn(tx, orgId, after);
+      });
     },
 
     /** Removes an item in the trash for good, with its history. */
@@ -991,8 +1103,8 @@ export function itemsAdmin(ctx: ModuleContext) {
       await checkRead(ctx);
       const after =
         cursorInput === undefined ? undefined : decodeCursor(cursorInput);
-      const rows = await ctx.db.tx((tx) =>
-        tx
+      const { rows, homes } = await ctx.db.tx(async (tx) => {
+        const rows = await tx
           .select({
             ...getTableColumns(items),
             cursorAt: sql<string>`${items.trashedAt}::text`,
@@ -1008,12 +1120,13 @@ export function itemsAdmin(ctx: ModuleContext) {
             ),
           )
           .orderBy(desc(items.trashedAt), desc(items.id))
-          .limit(limit + 1),
-      );
+          .limit(limit + 1);
+        return { rows, homes: await homesOfRows(tx, orgId, rows) };
+      });
       const page = rows.slice(0, limit);
       const last = page.at(-1);
       return {
-        items: page.map((row) => toItem(row)),
+        items: page.map((row) => toItem(row, homes)),
         nextCursor:
           rows.length > limit && last
             ? encodeCursor([last.cursorAt, last.id])
@@ -1027,14 +1140,14 @@ export function itemsAdmin(ctx: ModuleContext) {
       const itemId = parseInput(idSchema, idInput);
       const after =
         cursorInput === undefined ? undefined : decodeCursor(cursorInput);
-      const rows = await ctx.db.tx(async (tx) => {
+      const { rows, homes } = await ctx.db.tx(async (tx) => {
         const [exists] = await tx
           .select({ id: items.id })
           .from(items)
           .where(and(eq(items.orgId, orgId), eq(items.id, itemId)));
         if (!exists)
           throw new CoreError("error.item.not_found", 404, { itemId });
-        return tx
+        const rows = await tx
           .select({
             id: itemHistory.id,
             actorId: itemHistory.actorId,
@@ -1054,6 +1167,12 @@ export function itemsAdmin(ctx: ModuleContext) {
           )
           .orderBy(desc(itemHistory.at), desc(itemHistory.id))
           .limit(limit + 1);
+        const homes = await homesOf(
+          tx,
+          orgId,
+          rows.flatMap((entry) => workspacesIn(entry.changes as Changes)),
+        );
+        return { rows, homes };
       });
       const page = rows.slice(0, limit);
       const last = page.at(-1);
@@ -1062,7 +1181,7 @@ export function itemsAdmin(ctx: ModuleContext) {
           id: entry.id,
           actorId: entry.actorId,
           at: entry.at.toISOString(),
-          changes: entry.changes as Record<
+          changes: shownChanges(entry.changes as Changes, homes) as Record<
             string,
             { old: string | number | null; new: string | number | null }
           >,

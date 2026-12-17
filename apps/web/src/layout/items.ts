@@ -76,6 +76,8 @@ const base = {
   updatedAt: "2026-12-12T10:15:00.000Z",
   trashedAt: null,
   version: 3,
+  homeWorkspace: { number: 0, key: "default", name: null },
+  homeWorkspaceHidden: false,
 } satisfies Omit<Item, "id" | "title">;
 
 const MAGAZINE = programmes[0]?.id ?? null;
