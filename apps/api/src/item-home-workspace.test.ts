@@ -253,6 +253,17 @@ describe("item home workspace", () => {
       code: "error.workspace.not_member",
       params: {},
     });
+
+    // An admin may open an archived workspace, but no new item lives there.
+    const archived = await call(
+      "POST",
+      "/api/items",
+      admin,
+      { title: "Too late" },
+      workspaces["Old"],
+    );
+    expect(archived.statusCode).toBe(409);
+    expect(archived.json().code).toBe("error.workspace.archived");
   });
 
   it("names the home workspace only to those who can open it", async () => {

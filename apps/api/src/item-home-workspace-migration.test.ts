@@ -66,11 +66,16 @@ describe("item home workspace migration", () => {
         await tx.execute(
           sql`insert into core.organization (org_id, slug, name) values (${orgId}, ${`org-${index}`}, ${`Org ${index}`})`,
         );
-        // The last organization has no items.
+        // The last organization has no items. Each item has one history
+        // row.
         if (index < 2) {
           await tx.execute(
             sql`insert into core.items (org_id, title)
                 select ${orgId}::uuid, 'Item ' || n from generate_series(1, 3) n`,
+          );
+          await tx.execute(
+            sql`insert into core.item_history (org_id, item_id, changes)
+                select org_id, id, '{}'::jsonb from core.items`,
           );
         }
       });
@@ -86,19 +91,24 @@ describe("item home workspace migration", () => {
             sql`select w.number
                   from core.items i
                   left join core.workspaces w
-                    on w.org_id = i.org_id and w.id = i.workspace_id`,
+                    on w.org_id = i.org_id and w.id = i.workspace_id
+                union all
+                select w.number
+                  from core.item_history h
+                  left join core.workspaces w
+                    on w.org_id = h.org_id and w.id = h.workspace_id`,
           )
         ).rows;
       });
-      expect(rows).toEqual(index < 2 ? Array(3).fill({ number: 0 }) : []);
+      expect(rows).toEqual(index < 2 ? Array(6).fill({ number: 0 }) : []);
     }
 
-    const { rows: column } = await pool.query<{ is_nullable: string }>(
+    const { rows: columns } = await pool.query<{ is_nullable: string }>(
       `select is_nullable from information_schema.columns
-        where table_schema = 'core' and table_name = 'items'
+        where table_schema = 'core' and table_name in ('items', 'item_history')
           and column_name = 'workspace_id'`,
     );
-    expect(column).toEqual([{ is_nullable: "NO" }]);
+    expect(columns).toEqual([{ is_nullable: "NO" }, { is_nullable: "NO" }]);
 
     // Both item policies decide visibility through core.item_visible(),
     // with what it needs computed once per statement.

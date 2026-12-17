@@ -17,6 +17,8 @@ import { type TestDatabase, createTestDatabase } from "./testing.ts";
 const ITEMS = 100_000;
 /** Items in a workspace the member does not belong to. */
 const ELSEWHERE = 1_000;
+/** History rows of items in each workspace of Alpha. */
+const HISTORY = 10;
 /** Runs of each query whose median is compared. */
 const RUNS = 15;
 
@@ -127,6 +129,9 @@ describe("item visibility in the item policies", () => {
     database = await createTestDatabase();
     await syncMultiTenant(database.client.db, true);
     client = await database.client.pool.connect();
+    // Writing 100,000 items can take longer than the pool's transaction
+    // guard on a busy machine; this connection is the test's own.
+    await client.query("set transaction_timeout = 0");
     // Two organizations, written as core writes them, acting for the whole
     // organization. Alpha has workspace 0, where the member belongs and
     // 100,000 items live, and Studio, with items the member cannot see in
@@ -182,6 +187,15 @@ describe("item visibility in the item policies", () => {
           `insert into core.workspace_members (org_id, workspace_id, user_id, role_id) values ($1, $2, $3, $4)`,
           [orgId, main, member, rows[0]?.id],
         );
+        // A history row for some items of each workspace.
+        await client.query(
+          `insert into core.item_history (org_id, item_id, workspace_id, changes)
+           select org_id, id, workspace_id, '{}'::jsonb
+             from (select *, row_number() over (partition by workspace_id) as n
+                     from core.items where org_id = $1) numbered
+            where n <= $2`,
+          [orgId, HISTORY],
+        );
       }
       await client.query("commit");
     }
@@ -189,6 +203,7 @@ describe("item visibility in the item policies", () => {
   }, 120_000);
 
   afterAll(async () => {
+    await client?.query("reset transaction_timeout");
     client?.release();
     await database?.drop();
   });
@@ -237,18 +252,29 @@ describe("item visibility in the item policies", () => {
     expect(filters.join(" ")).toMatch(/workspace_id = ANY \((\(InitPlan|\$)/);
     expect(filters.join(" ")).not.toMatch(/item_visible|item_scope/);
 
-    // The history policy has the same shape and leaves nothing either.
-    const history = await asMember(
-      async () =>
-        (
-          await explain(
-            "select * from core.item_history where org_id = $1 and item_id = $2",
-            false,
-            [orgA, randomUUID()],
-          )
-        ).Plan,
+    // The history policy has the same shape: today nothing of it is left,
+    // and with the restricted bodies a history row is decided as its item,
+    // with the one InitPlan, without reading the item per row.
+    const HISTORY_COUNT =
+      "select count(*) from core.item_history where org_id = $1";
+    const today = await asMember(async () => {
+      const { rows } = await client.query(HISTORY_COUNT, [orgA]);
+      expect(Number(rows[0]?.count)).toBe(2 * HISTORY);
+      return (await explain(HISTORY_COUNT, false)).Plan;
+    });
+    expect(JSON.stringify(today)).not.toMatch(/item_visible|item_scope/);
+    expect(nodes(today).filter((node) => node["Subplan Name"])).toEqual([]);
+    const restricted = await asMember(async () => {
+      for (const body of RESTRICTED_BODIES) await client.query(body);
+      const { rows } = await client.query(HISTORY_COUNT, [orgA]);
+      expect(Number(rows[0]?.count)).toBe(HISTORY);
+      return (await explain(HISTORY_COUNT, true)).Plan;
+    });
+    const historySubplans = nodes(restricted).filter(
+      (node) => node["Subplan Name"],
     );
-    expect(JSON.stringify(history)).not.toMatch(/item_visible|item_scope/);
-    expect(nodes(history).filter((node) => node["Subplan Name"])).toEqual([]);
+    expect(historySubplans).toHaveLength(1);
+    expect(historySubplans[0]?.["Subplan Name"]).toMatch(/^InitPlan/);
+    expect(historySubplans[0]?.["Actual Loops"]).toBe(1);
   }, 60_000);
 });

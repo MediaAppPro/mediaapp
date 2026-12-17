@@ -655,11 +655,11 @@ const itemPolicy = (
   name: string,
   orgId: AnyPgColumn,
   itemId: AnyPgColumn,
-  workspaceId: AnyPgColumn | null,
+  workspaceId: AnyPgColumn,
 ) =>
   pgPolicy(name, {
     for: "all",
-    using: sql`${orgId} = ${currentOrg} and core.item_visible(${itemId}, ${workspaceId ?? sql`null::uuid`}, (select core.item_scope()))`,
+    using: sql`${orgId} = ${currentOrg} and core.item_visible(${itemId}, ${workspaceId}, (select core.item_scope()))`,
     withCheck: sql`${orgId} = ${currentOrg}`,
   });
 
@@ -928,6 +928,12 @@ export const itemHistory = coreSchema
       changes: jsonb("changes")
         .$type<Record<string, { old: unknown; new: unknown }>>()
         .notNull(),
+      /**
+       * The item's home workspace, kept equal to the item's (a move
+       * changes every row of the item), so the policy decides a history
+       * row as it decides the item, without reading the item per row.
+       */
+      workspaceId: uuid("workspace_id").notNull(),
     },
     (table) => [
       primaryKey({ columns: [table.orgId, table.id] }),
@@ -936,10 +942,18 @@ export const itemHistory = coreSchema
         columns: [table.orgId, table.itemId],
         foreignColumns: [items.orgId, items.id],
       }).onDelete("cascade"),
+      foreignKey({
+        name: "item_history_workspace_fk",
+        columns: [table.orgId, table.workspaceId],
+        foreignColumns: [workspaces.orgId, workspaces.id],
+      }),
       index("item_history_item_idx").on(table.orgId, table.itemId, table.at),
-      // The history row does not hold the home workspace; the function
-      // gets null for it (see `itemPolicy`).
-      itemPolicy("item_history_current", table.orgId, table.itemId, null),
+      itemPolicy(
+        "item_history_current",
+        table.orgId,
+        table.itemId,
+        table.workspaceId,
+      ),
     ],
   )
   .enableRLS();

@@ -954,6 +954,10 @@ describe("items", () => {
         ],
       ]);
       expect(events[0]?.actor).toEqual({ type: "user", id: owner.id });
+      // Handlers run in the item's home workspace.
+      expect(events.map((event) => event.workspaceId)).toEqual(
+        Array(6).fill(workspaceId),
+      );
     });
 
     it("emits nothing and writes no history for a refused change", async () => {

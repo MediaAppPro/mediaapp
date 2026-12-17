@@ -369,23 +369,33 @@ async function descendants(
 
 /**
  * The home workspace of a new item (#105, section 4): the workspace the
- * request, event or job works in, otherwise workspace 0. Workspace 0 is
- * read acting for the whole organization, because a member who belongs to
- * no workspace cannot open it.
+ * request, event or job works in, otherwise workspace 0. Not an archived
+ * one, which an owner, an admin or a job may still work in. The workspace
+ * is held until the transaction ends, so it is not archived in between,
+ * and read acting for the whole organization, because a member who
+ * belongs to no workspace cannot open workspace 0.
  */
 async function homeWorkspaceFor(
   ctx: ModuleContext,
   tx: Transaction,
 ): Promise<string> {
-  if (ctx.workspace) return ctx.workspace.id;
-  const [main] = await asWholeOrganization(tx, () =>
+  const [home] = await asWholeOrganization(tx, () =>
     tx
-      .select({ id: workspaces.id })
+      .select({ id: workspaces.id, archivedAt: workspaces.archivedAt })
       .from(workspaces)
-      .where(and(eq(workspaces.orgId, ctx.org.id), eq(workspaces.number, 0))),
+      .where(
+        and(
+          eq(workspaces.orgId, ctx.org.id),
+          ctx.workspace
+            ? eq(workspaces.id, ctx.workspace.id)
+            : eq(workspaces.number, 0),
+        ),
+      )
+      .for("share"),
   );
-  if (!main) throw new Error("The organization has no workspace 0.");
-  return main.id;
+  if (!home) throw new Error("The item's home workspace is missing.");
+  if (home.archivedAt) throw new CoreError("error.workspace.archived", 409);
+  return home.id;
 }
 
 /**
@@ -1055,6 +1065,13 @@ export function itemsAdmin(ctx: ModuleContext) {
           throw new CoreError("error.workspace.archived", 409);
         }
         if (target.id === row.workspaceId) return itemIn(tx, orgId, row);
+        // Its history follows it, so the policy keeps deciding both alike.
+        await tx
+          .update(itemHistory)
+          .set({ workspaceId: target.id })
+          .where(
+            and(eq(itemHistory.orgId, orgId), eq(itemHistory.itemId, itemId)),
+          );
         const [updated] = await tx
           .update(items)
           .set({

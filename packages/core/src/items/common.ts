@@ -249,7 +249,17 @@ export async function recordChanges(
 ): Promise<void> {
   if (changes.length === 0) return;
   const history = changes.flatMap(({ item, history }) =>
-    history ? [{ orgId, itemId: item.id, actorId, changes: history }] : [],
+    history
+      ? [
+          {
+            orgId,
+            itemId: item.id,
+            actorId,
+            changes: history,
+            workspaceId: item.workspaceId,
+          },
+        ]
+      : [],
   );
   if (history.length > 0) await tx.insert(itemHistory).values(history);
 
@@ -263,6 +273,9 @@ export async function recordChanges(
       orgId,
       occurredAt,
       actor: actorId ? { type: "user", id: actorId } : { type: "system" },
+      // Handlers run in the item's home workspace, so what they create
+      // for it has the same home (module contract, section 20).
+      workspaceId: item.workspaceId,
       payload: {
         id: item.id,
         programmeId: item.programmeId,

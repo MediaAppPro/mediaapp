@@ -119,9 +119,10 @@ export function hasWorkspaceForm(
  *   runs there when it is queued again. It is core's bookkeeping, read and
  *   written only by core's job runner, never data of the workspace; the
  *   organization's policy is the right one.
- * - `items`: an item's home workspace (#105, section 4). Items belong to
- *   the organization, not to a workspace; who sees one is decided by
- *   `core.item_visible()` in its policy, once per statement through
+ * - `items` and `item_history`: an item's home workspace (#105, section
+ *   4), which its history rows carry too. Items belong to the
+ *   organization, not to a workspace; who sees one is decided by
+ *   `core.item_visible()` in their policies, once per statement through
  *   `core.item_scope()`, and today every member sees every item.
  *
  * `core.workspaces` holds the workspaces themselves (its `id` is the
@@ -132,6 +133,7 @@ export function hasWorkspaceForm(
 export const CORE_WORKSPACE_POLICY_EXEMPT: readonly string[] = [
   "parked_job",
   "items",
+  "item_history",
 ];
 
 /** What core allows its own tables and never a module's. */

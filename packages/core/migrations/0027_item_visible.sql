@@ -21,9 +21,10 @@ CREATE FUNCTION "core"."item_scope"() RETURNS uuid[]
 LANGUAGE sql STABLE PARALLEL SAFE
 AS $$ SELECT NULL::uuid[] $$;--> statement-breakpoint
 
--- `core.item_visible(item_id, workspace_id, scope)` decides one row: the
--- item's id, so shares can be checked later; its home workspace, or null
--- where the row does not hold it (`core.item_history`); and the scope above.
+-- `core.item_visible(item_id, workspace_id, scope)` decides one row of an
+-- item or of its history: the item's id, so shares can be checked later;
+-- its home workspace, which every history row carries too; and the scope
+-- above.
 -- While every member sees every item it is `true`. It is one `LANGUAGE sql`
 -- expression marked `STABLE`, without `SECURITY DEFINER` or a `SET`
 -- clause, and not `STRICT`, so PostgreSQL inlines it into the policy, folds

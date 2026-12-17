@@ -1,5 +1,5 @@
 {
-  "id": "4e50d539-ad1b-4d8e-8093-7b0983fd7ac3",
+  "id": "1a2a819f-2d86-499e-8446-7d1db1809b4f",
   "prevId": "a138ca94-61fc-4dd8-9d47-cd9c890841a4",
   "version": "7",
   "dialect": "postgresql",
@@ -609,6 +609,12 @@
           "type": "jsonb",
           "primaryKey": false,
           "notNull": true
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
         }
       },
       "indexes": {
@@ -684,6 +690,22 @@
           ],
           "onDelete": "cascade",
           "onUpdate": "no action"
+        },
+        "item_history_workspace_fk": {
+          "name": "item_history_workspace_fk",
+          "tableFrom": "item_history",
+          "tableTo": "workspaces",
+          "schemaTo": "core",
+          "columnsFrom": [
+            "org_id",
+            "workspace_id"
+          ],
+          "columnsTo": [
+            "org_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -704,7 +726,7 @@
           "to": [
             "public"
           ],
-          "using": "\"core\".\"item_history\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid and core.item_visible(\"core\".\"item_history\".\"item_id\", null::uuid, (select core.item_scope()))",
+          "using": "\"core\".\"item_history\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid and core.item_visible(\"core\".\"item_history\".\"item_id\", \"core\".\"item_history\".\"workspace_id\", (select core.item_scope()))",
           "withCheck": "\"core\".\"item_history\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
         }
       },
