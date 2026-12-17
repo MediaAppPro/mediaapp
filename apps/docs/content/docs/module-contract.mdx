@@ -639,6 +639,12 @@ export default defineWebModule({
   `<id>.description`, one line on what it is for. The app shows them where
   it lists the installed modules, also while the module is disabled. A
   module without a name is shown by its id.
+- A module labels each permission it declares, `<id>.<rest>`, with one line
+  on what it allows: the message `<id>.permission.<rest>` in its own
+  messages. Settings → Roles shows it next to the permission's switches.
+  Core's permissions are labelled by `app.permission.<key>` in the app's
+  messages, in both languages. A permission without a label is shown by its
+  key.
 - Each notification type the server manifest declares is listed under
   `notifications` with `to`, which builds the app path a notification opens
   from its target's parameters. Its line in the inbox is the message
