@@ -108,6 +108,7 @@ import {
   accessHistory,
   listWorkspaceMembers,
   listWorkspaces,
+  noOneLeaves,
   onlyOneOpen,
   workspaceHistory,
 } from "./workspace-admin.ts";
@@ -318,9 +319,12 @@ function createRouteTree(moduleRoutes: (root: AnyRoute) => AnyRoute[]) {
           names.members.map(({ userId, name }) => [userId, name] as const),
         ),
         history,
-        // Only owners and admins see every workspace, so only they know.
-        // An archived workspace is never the only open one.
-        only: admin && !workspace.archived && onlyOneOpen(listed),
+        // The members' flags say so to everyone; owners and admins also
+        // see every workspace. An archived workspace is never the only one.
+        only:
+          !workspace.archived &&
+          (noOneLeaves(members.members, context.user?.id) ||
+            (admin && onlyOneOpen(listed))),
       };
     },
     component: WorkspacePage,
