@@ -38,7 +38,7 @@ const notes = defineModule({
     {
       key: "notes.task.edit",
       scope: "workspace",
-      defaultRoles: ["contributor"],
+      defaultRoles: ["manager", "contributor"],
     },
     {
       key: "notes.task.approve",
@@ -762,7 +762,7 @@ describe("workspace, member and role routes", () => {
         permissions: string[];
       };
       expect(role).toMatchObject({ key: null, name: "Lead", archived: false });
-      expect(role.permissions).toEqual([APPROVE, MANAGE_MEMBERS]);
+      expect(role.permissions).toEqual([APPROVE, EDIT, MANAGE_MEMBERS]);
       const renamed = await call(
         "PATCH",
         `/workspace-roles/${role.id}`,
@@ -784,7 +784,7 @@ describe("workspace, member and role routes", () => {
             action: "role.created",
             name: "Lead",
             copiedFrom: roles["manager"],
-            permissions: [APPROVE, MANAGE_MEMBERS],
+            permissions: [APPROVE, EDIT, MANAGE_MEMBERS],
           },
         ],
       ]);

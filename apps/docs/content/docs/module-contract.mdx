@@ -796,6 +796,11 @@ grant, as before. For `workspace`, they name the roles every organization
 starts with; core writes these grants once per organization and permission,
 when the organization is created or when the permission first appears (a
 module installed later included), and from then on the stored grants decide.
+A workspace-scoped permission whose `defaultRoles` names `contributor` or
+`reviewer` must also name `manager`, and core refuses at startup a manifest
+that does not, naming the permission; an empty list is allowed. The reason:
+a manager gives only roles whose permissions they hold, so the starting
+Manager must be able to give the other starting roles.
 
 **The context.** `ctx.workspace` is the workspace the request, event or job
 works in, or `undefined`. `ctx.can(permission, { workspace })` checks a
