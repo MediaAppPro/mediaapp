@@ -233,6 +233,12 @@ export {
   removeMember,
 } from "./organizations/organizations.ts";
 export {
+  readOrganizationSettings,
+  renderLanguage,
+  timeZoneName,
+  updateOrganizationSettings,
+} from "./organizations/settings.ts";
+export {
   MAIN_WORKSPACE_KEY,
   STARTING_WORKSPACE_ROLES,
   asWholeOrganization,

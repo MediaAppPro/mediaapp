@@ -1,7 +1,6 @@
 import {
   INVITATION_DAYS,
   type InvitationDelivery,
-  LOCALES,
   type Locale,
 } from "@mediaapp/shared";
 import { and, desc, eq, gt, isNull, sql } from "drizzle-orm";
@@ -29,6 +28,7 @@ import {
 import { EmailCancelled, type EmailKind, queueEmail } from "../email/send.ts";
 import { CoreError } from "../errors.ts";
 import { joinOnlyWorkspace } from "../workspaces/workspaces.ts";
+import { languageFor } from "./settings.ts";
 
 /** How long an invitation can be accepted: declared once, in shared. */
 export { INVITATION_DAYS };
@@ -72,12 +72,12 @@ const invalid = () => new CoreError("error.invitation.invalid", 400);
 
 /**
  * The language of an invitation email: the recipient's profile language when
- * they already have an account and chose one. Anyone else gets English; the
- * organization's default language, a setting #105 adds, is the one meant for
- * them.
+ * they already have an account and chose one, otherwise the organization's
+ * default language.
  */
 async function recipientLocale(
   tx: Transaction,
+  orgId: string,
   address: string,
 ): Promise<Locale> {
   const [row] = await tx
@@ -85,7 +85,7 @@ async function recipientLocale(
     .from(user)
     .where(sql`lower(${user.email}) = ${address}`)
     .limit(1);
-  return LOCALES.find((locale) => locale === row?.locale) ?? "en";
+  return languageFor(tx, orgId, row?.locale);
 }
 
 /**
@@ -139,7 +139,7 @@ async function inviteIn(
       orgId,
       type: INVITATION_EMAIL,
       to: address,
-      locale: await recipientLocale(tx, address),
+      locale: await recipientLocale(tx, orgId, address),
       ref: created.id,
       secret,
     });
