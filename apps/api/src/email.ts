@@ -1,6 +1,11 @@
 import type { ZodTypeProvider } from "@fastify/type-provider-zod";
-import { CoreError, createCooldown, sendTestEmail } from "@mediaapp/core/host";
-import { LOCALES, type Role, emailRoutes } from "@mediaapp/shared";
+import {
+  CoreError,
+  createCooldown,
+  renderLanguage,
+  sendTestEmail,
+} from "@mediaapp/core/host";
+import { type Role, emailRoutes } from "@mediaapp/shared";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { Access, AuthServices } from "./auth.ts";
 
@@ -75,8 +80,7 @@ export function registerEmail(
         reply.header("retry-after", String(retryAfter));
         throw new CoreError("error.email.rate_limited", 429, { retryAfter });
       }
-      const locale =
-        LOCALES.find((option) => option === user["locale"]) ?? "en";
+      const locale = await renderLanguage(services.db, orgId, user["locale"]);
       await sendTestEmail(
         email.transport,
         { address: user.email, locale },

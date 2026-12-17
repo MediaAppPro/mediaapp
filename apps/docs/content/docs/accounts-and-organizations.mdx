@@ -156,6 +156,20 @@ While Valkey is unreachable, changing a role and removing a member are
 refused with `error.service.unavailable`, and nothing is changed. This makes
 sure an old role cannot stay in the cache. Try again once Valkey is back.
 
+### Organization settings
+
+Each organization has two settings. Every member can read them; owners and
+admins change them.
+
+- **Time zone**: an IANA name such as `Asia/Riyadh`, `UTC` until it is
+  changed. Times are stored in UTC. A name the server does not know, or an
+  offset such as `+03:00`, is refused with
+  `error.organization.time_zone_invalid`.
+- **Default language**: `en` or `ar`, `en` until it is changed. It is used
+  for anyone who has not chosen a language on their profile: the emails the
+  server writes, such as invitations and the test email, are in this
+  language for them.
+
 ## Invitations
 
 Owners and admins invite people by email address and role, with **Invite** on
@@ -175,7 +189,8 @@ once, with the button that copies it.
 - The email is sent in the background, so the invitation never waits for the
   mail server, and a server that is down is tried again for about four hours.
 - It is written in the language the person chose on their profile when they
-  already have an account, and in English otherwise. The Arabic email reads
+  already have an account, and in the organization's
+  [default language](#organization-settings) otherwise. The Arabic email reads
   right to left. Numbers use Latin digits in both languages.
 - The subject is "Invitation to join _organization_ on MediaApp", with the
   organization's name on one line.
@@ -303,6 +318,8 @@ one workspace or one role if you like.
 | `GET /api/organizations/current/member-names`                      | The members' ids and names, for every member                             |
 | `PATCH /api/organizations/current/members/:id`                     | Change a member's role with `{ "role": "admin" }`                        |
 | `DELETE /api/organizations/current/members/:id`                    | Remove a member, or leave                                                |
+| `GET /api/organizations/current/settings`                          | The time zone and default language, for every member                     |
+| `PATCH /api/organizations/current/settings`                        | Change `timeZone` or `defaultLanguage`, for owners and admins            |
 | `POST /api/invitations/preview`                                    | What an invitation offers, for `{ "org": …, "token": … }`                |
 | `POST /api/invitations/accept`                                     | Accept an invitation                                                     |
 | `GET /api/organizations/current/workspaces`                        | Every workspace, for owners and admins                                   |

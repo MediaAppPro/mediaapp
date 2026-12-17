@@ -13,6 +13,7 @@ import {
   readEmailConfig,
   sendQueuedEmail,
   syncMultiTenant,
+  updateOrganizationSettings,
   withOrgContext,
 } from "@mediaapp/core/host";
 import { sql } from "drizzle-orm";
@@ -311,31 +312,46 @@ describe("the invitation email", () => {
     expect(records[0]?.row).not.toContain("Invitation to join");
   });
 
-  it("writes in the recipient's profile language, otherwise in English", async () => {
+  it("writes in the recipient's profile language, otherwise in the organization's default language", async () => {
     await addUser("arabic@example.com", "ar");
+    await addUser("english@example.com", "en");
     await addUser("unset@example.com", null);
+    const setDefault = (language: "en" | "ar") =>
+      updateOrganizationSettings(db(), orgId, { defaultLanguage: language });
     const cases = [
-      ["arabic@example.com", "ar"],
-      ["unset@example.com", "en"],
-      ["stranger@example.com", "en"],
+      ["en", "arabic@example.com", "ar"],
+      ["en", "unset@example.com", "en"],
+      ["en", "stranger@example.com", "en"],
+      ["ar", "english@example.com", "en"],
+      ["ar", "unset@example.com", "ar"],
+      ["ar", "stranger@example.com", "ar"],
     ] as const;
-    for (const [recipient, locale] of cases) {
-      const { id } = await invite(recipient);
-      const { body, job } = await onlyJobOf(id);
-      expect(body.data["locale"]).toBe(locale);
-      const transport = fakeTransport();
-      expect(await run(job, transport)).toBe("sent");
-      const message = transport.send.mock.calls[0]?.[0];
-      expect(message?.html).toContain(
-        locale === "ar"
-          ? '<html lang="ar" dir="rtl">'
-          : '<html lang="en" dir="ltr">',
-      );
-      expect(message?.subject).toBe(
-        locale === "ar"
-          ? "دعوة للانضمام إلى Alpha & <Co> على MediaApp"
-          : "Invitation to join Alpha & <Co> on MediaApp",
-      );
+    try {
+      for (const [language, recipient, locale] of cases) {
+        await setDefault(language);
+        const { id } = await invite(recipient);
+        const { body, job } = await onlyJobOf(id);
+        expect({ language, recipient, locale: body.data["locale"] }).toEqual({
+          language,
+          recipient,
+          locale,
+        });
+        const transport = fakeTransport();
+        expect(await run(job, transport)).toBe("sent");
+        const message = transport.send.mock.calls[0]?.[0];
+        expect(message?.html).toContain(
+          locale === "ar"
+            ? '<html lang="ar" dir="rtl">'
+            : '<html lang="en" dir="ltr">',
+        );
+        expect(message?.subject).toBe(
+          locale === "ar"
+            ? "دعوة للانضمام إلى Alpha & <Co> على MediaApp"
+            : "Invitation to join Alpha & <Co> on MediaApp",
+        );
+      }
+    } finally {
+      await setDefault("en");
     }
   });
 });

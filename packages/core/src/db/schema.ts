@@ -19,7 +19,7 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
-import type { AccessSubject, Role } from "@mediaapp/shared";
+import type { AccessSubject, Locale, Role } from "@mediaapp/shared";
 import { user } from "./auth-schema.ts";
 
 export * from "./auth-schema.ts";
@@ -63,11 +63,34 @@ export const organization = coreSchema
       nextWorkspaceNumber: integer("next_workspace_number")
         .notNull()
         .default(1),
+      /**
+       * The organization's time zone, an IANA name (#105, "Organization
+       * settings"; #75). Times are stored in UTC; core checks the name
+       * against the runtime's list when it is changed.
+       */
+      timeZone: text("time_zone").notNull().default("UTC"),
+      /**
+       * The language for anyone who has not chosen one (`auth.user.locale`
+       * is null): emails rendered on the server, invitation emails, and
+       * the web app's first load.
+       */
+      defaultLanguage: text("default_language")
+        .$type<Locale>()
+        .notNull()
+        .default("en"),
     },
     (table) => [
       check(
         "organization_next_workspace_number",
         sql`${table.nextWorkspaceNumber} >= 1`,
+      ),
+      check(
+        "organization_time_zone",
+        sql`char_length(${table.timeZone}) between 1 and 64`,
+      ),
+      check(
+        "organization_default_language",
+        sql`${table.defaultLanguage} in ('en', 'ar')`,
       ),
       pgPolicy("organization_current", {
         for: "all",
