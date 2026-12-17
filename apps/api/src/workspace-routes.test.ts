@@ -914,6 +914,21 @@ describe("workspace, member and role routes", () => {
   describe("with one open workspace", () => {
     let beta: string;
     let solo: string;
+    /** Solo, who manages workspace 0 of Beta without being an owner or admin. */
+    let soloCookie: string;
+
+    /** `canRemove` of each member of Beta's workspace 0, as `cookie` sees it. */
+    const removable = async (cookie: string) => {
+      const response = await call("GET", "/workspaces/0/members", cookie);
+      expect(response.statusCode).toBe(200);
+      const members = response.json().members as {
+        userId: string;
+        canRemove: boolean;
+      }[];
+      return Object.fromEntries(
+        members.map(({ userId, canRemove }) => [userId, canRemove]),
+      );
+    };
 
     beforeAll(async () => {
       const response = await app.inject({
@@ -922,8 +937,36 @@ describe("workspace, member and role routes", () => {
         headers: { cookie: outsider },
       });
       beta = response.json().orgId;
-      await invite(outsider, "solo@example.com", "Solo");
+      soloCookie = await invite(outsider, "solo@example.com", "Solo");
       solo = ids["Solo"] ?? "";
+      const [managerRole] = await asCore<{ id: string }>(
+        beta,
+        sql`select id from core.workspace_roles where org_id = ${beta} and key = 'manager'`,
+      );
+      const promoted = await call(
+        "PATCH",
+        `/workspaces/0/members/${solo}`,
+        outsider,
+        { roleId: managerRole?.id },
+      );
+      expect(promoted.statusCode).toBe(200);
+    });
+
+    it("tells every caller that no one can be removed, themselves included", async () => {
+      // Beta's owners and Solo, each seeing their own row too.
+      const everyone = {
+        [ids["Owner"] ?? ""]: false,
+        [ids["Outsider"] ?? ""]: false,
+        [solo]: false,
+      };
+      expect(await removable(outsider)).toEqual(everyone);
+      expect(await removable(soloCookie)).toEqual(everyone);
+      const left = await call(
+        "DELETE",
+        `/workspaces/0/members/${solo}`,
+        soloCookie,
+      );
+      expect(left.json().code).toBe("error.workspace.only_workspace");
     });
 
     it("keeps every member in it: removing one is refused", async () => {
@@ -962,6 +1005,15 @@ describe("workspace, member and role routes", () => {
         )[0]?.id,
       });
       expect(added.statusCode).toBe(201);
+      // With two open, the usual rules apply again: the owners hold the
+      // contributor role there, which is within Solo's as manager.
+      const open = {
+        [ids["Owner"] ?? ""]: true,
+        [ids["Outsider"] ?? ""]: true,
+        [solo]: true,
+      };
+      expect(await removable(outsider)).toEqual(open);
+      expect(await removable(soloCookie)).toEqual(open);
       // With two open, removing from workspace 0 works.
       const left = await call(
         "DELETE",
@@ -986,6 +1038,10 @@ describe("workspace, member and role routes", () => {
       expect(new Set(rows.map(({ key }) => key))).toEqual(
         new Set(["contributor"]),
       );
+      // An archived second workspace does not count: no one is removable.
+      const stay = await removable(outsider);
+      expect(Object.keys(stay)).toHaveLength(4);
+      expect(Object.values(stay).every((canRemove) => !canRemove)).toBe(true);
       const entries = await history(outsider, "?workspace=0&limit=3");
       expect(
         entries

@@ -117,7 +117,11 @@ export const workspaceMember = z.object({
    * unless the caller is an owner or admin.
    */
   canChange: z.boolean(),
-  /** Whether the caller may remove them: themselves, or as `canChange`. */
+  /**
+   * Whether the caller may remove them: themselves, or as `canChange`.
+   * Never in the organization's only open workspace, which everyone
+   * belongs to: then false for every member, the caller included.
+   */
   canRemove: z.boolean(),
 });
 export type WorkspaceMember = z.infer<typeof workspaceMember>;

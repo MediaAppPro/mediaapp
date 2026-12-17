@@ -172,6 +172,21 @@ export function onlyOneOpen(workspaces: readonly Workspace[]): boolean {
 }
 
 /**
+ * Whether the server says no one leaves the workspace: the caller may
+ * always remove themselves, except from the organization's only open
+ * workspace, where `canRemove` is false for everyone. This is how a member
+ * manager, who sees only their own workspaces, knows it.
+ */
+export function noOneLeaves(
+  members: readonly Pick<WorkspaceMember, "userId" | "canRemove">[],
+  viewerId: string | undefined,
+): boolean {
+  return members.some(
+    (member) => member.userId === viewerId && !member.canRemove,
+  );
+}
+
+/**
  * Why something is offered but cannot be used, which the page says next to
  * it: one's own role, a member whose role holds permissions the caller does
  * not, or the only workspace, which no one leaves.

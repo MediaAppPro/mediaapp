@@ -24,6 +24,7 @@ import {
   defaultRole,
   describeChange,
   memberOffer,
+  noOneLeaves,
   onlyOneOpen,
   roleOffers,
   shownRole,
@@ -393,6 +394,56 @@ describe("what a workspace's members page offers", () => {
     ).not.toContain(disabled);
     expect(onlyOneOpen([workspace(0), workspace(1)])).toBe(false);
     expect(onlyOneOpen([workspace(0)])).toBe(true);
+  });
+
+  it("turns Remove and Leave off in the only workspace, as the server's flags say", async () => {
+    const line =
+      "Everyone belongs to the only workspace and cannot be removed from it.";
+    // A member who manages workspace 0 sees no other workspace, so only
+    // the flags tell that it is the organization's only open one.
+    const stays = {
+      ...asReviewer,
+      members: asReviewer.members.map((one) => ({ ...one, canRemove: false })),
+    };
+    const only = await renderAt("/settings/workspaces/0", "member", {
+      workspaces: [workspace(0)],
+      members: stays,
+    });
+    expect(only.html).toContain(line);
+    const note = only.html.match(
+      new RegExp(`<p id="([^"]+)"[^>]*>${line}`),
+    )?.[1];
+    expect(note).toBeDefined();
+    const leave = tagWith(rowOf(only.html, "Sara"), 'aria-label="Leave"');
+    expect(leave).toContain(disabled);
+    expect(leave).toContain(`aria-describedby="${note}"`);
+    const ana = tagWith(rowOf(only.html, "Ana"), 'aria-label="Remove Ana"');
+    expect(ana).toContain(disabled);
+    expect(ana).toContain(`aria-describedby="${note}"`);
+    expect(noOneLeaves(stays.members, ME)).toBe(true);
+    const arabic = await renderAt(
+      "/settings/workspaces/0",
+      "member",
+      { workspaces: [workspace(0)], members: stays },
+      "ar",
+    );
+    expect(arabic.html).toContain(
+      "الجميع في مساحة العمل الوحيدة، ولا يمكن إزالة أحد منها.",
+    );
+    // The same member in their only visible workspace, while the
+    // organization has another open one: leaving and removing stay on.
+    const other = await renderAt("/settings/workspaces/0", "member", {
+      workspaces: [workspace(0)],
+      members: asReviewer,
+    });
+    expect(other.html).not.toContain(line);
+    expect(
+      tagWith(rowOf(other.html, "Sara"), 'aria-label="Leave"'),
+    ).not.toContain(disabled);
+    expect(
+      tagWith(rowOf(other.html, "Ana"), 'aria-label="Remove Ana"'),
+    ).not.toContain(disabled);
+    expect(noOneLeaves(asReviewer.members, ME)).toBe(false);
   });
 
   it("asks the server by the workspace's number, and shows its history", async () => {
