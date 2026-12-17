@@ -18,6 +18,7 @@ import {
   notificationRoutes,
   profileRoutes,
   programmeRoutes,
+  workspaceRoutes,
 } from "@mediaapp/shared";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { StrictMode } from "react";
@@ -47,6 +48,12 @@ import {
 } from "./items.ts";
 import { mutes, notificationTypes, notifications } from "./notifications.ts";
 import { studio } from "./studio.tsx";
+import {
+  accessEntries,
+  layoutWorkspaces,
+  workspaceMembers,
+  workspaceRoles,
+} from "./workspaces.ts";
 import { LAYOUT_PAGES, type LayoutPage } from "./pages.ts";
 
 const params = new URLSearchParams(location.search);
@@ -142,6 +149,21 @@ function fakeApi(mode: "answer" | "wait" | "fail"): Api {
     }
     if (route === accountRoutes.listMemberNames) {
       return { members: members.map(({ userId, name }) => ({ userId, name })) };
+    }
+    if (route === workspaceRoutes.listWorkspaces) {
+      return { workspaces: layoutWorkspaces(page === "workspaces-one") };
+    }
+    if (route === workspaceRoutes.listWorkspaceMembers) {
+      return workspaceMembers(page === "workspace-manager", user.id);
+    }
+    if (
+      route === workspaceRoutes.workspaceHistory ||
+      route === workspaceRoutes.listAccessHistory
+    ) {
+      return { entries: accessEntries(user.id), nextCursor: "more" };
+    }
+    if (route === workspaceRoutes.listWorkspaceRoles) {
+      return { roles: workspaceRoles, permissions: [] };
     }
     if (route === emailRoutes.getEmailStatus) {
       return { status: page === "email-invalid" ? "invalid" : "configured" };
@@ -257,6 +279,14 @@ const owner = (modules: string[]): Bootstrap => ({
 
 const ALL = ["studio", "notes"];
 
+/** A member who manages the members of workspace 2, and nothing else. */
+const manager: Bootstrap = {
+  ...owner(ALL),
+  role: "member",
+  emailSettings: false,
+  workspaces: layoutWorkspaces(false).filter((one) => one.number === 2),
+};
+
 const inside: Partial<Record<LayoutPage, Inside>> = {
   home: { path: "/", bootstrap: owner(ALL), api: "answer" },
   "home-empty": { path: "/", bootstrap: owner([]), api: "answer" },
@@ -275,6 +305,31 @@ const inside: Partial<Record<LayoutPage, Inside>> = {
   email: { path: "/settings/email", bootstrap: owner(ALL), api: "answer" },
   "email-invalid": {
     path: "/settings/email",
+    bootstrap: owner(ALL),
+    api: "answer",
+  },
+  workspaces: {
+    path: "/settings/workspaces",
+    bootstrap: owner(ALL),
+    api: "answer",
+  },
+  "workspaces-one": {
+    path: "/settings/workspaces",
+    bootstrap: owner(ALL),
+    api: "answer",
+  },
+  workspace: {
+    path: "/settings/workspaces/2",
+    bootstrap: owner(ALL),
+    api: "answer",
+  },
+  "workspace-manager": {
+    path: "/settings/workspaces/2",
+    bootstrap: manager,
+    api: "answer",
+  },
+  "access-history": {
+    path: "/settings/access-history",
     bootstrap: owner(ALL),
     api: "answer",
   },
