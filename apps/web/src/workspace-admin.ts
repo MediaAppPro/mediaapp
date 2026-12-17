@@ -1,0 +1,368 @@
+// An organization's workspaces (#105): the list for its owners and admins,
+// a workspace's members for those who may manage them, and the access
+// history. A workspace is named by its number in addresses and requests;
+// its id is never shown.
+import {
+  type AccessHistoryEntry,
+  type AccessHistoryPage,
+  type VisibleWorkspace,
+  type WorkspaceMember,
+  workspaceRoutes,
+} from "@mediaapp/shared";
+import type { TFunction } from "i18next";
+import type { Api } from "./api.ts";
+
+export type Workspace = VisibleWorkspace;
+export type { WorkspaceMember };
+
+/** A workspace role as the members page names it. */
+export interface RoleSummary {
+  id: string;
+  key: string | null;
+  name: string | null;
+}
+
+/** A workspace's members, its open roles, and those the caller may give. */
+export interface WorkspaceMembers {
+  members: WorkspaceMember[];
+  roles: RoleSummary[];
+  assignableRoleIds: string[];
+}
+
+/** Every workspace, archived ones too, in their order. */
+export async function listWorkspaces(api: Api): Promise<Workspace[]> {
+  const { workspaces } = await api(workspaceRoutes.listWorkspaces);
+  return workspaces;
+}
+
+export function createWorkspace(api: Api, name: string): Promise<Workspace> {
+  return api(workspaceRoutes.createWorkspace, { body: { name } });
+}
+
+/** Renames, archives or restores the workspace numbered `number`. */
+export function updateWorkspace(
+  api: Api,
+  number: number,
+  change: { name?: string; archived?: boolean },
+): Promise<Workspace> {
+  return api(workspaceRoutes.updateWorkspace, {
+    params: { number: String(number) },
+    body: change,
+  });
+}
+
+export function listWorkspaceMembers(
+  api: Api,
+  number: number,
+): Promise<WorkspaceMembers> {
+  return api(workspaceRoutes.listWorkspaceMembers, {
+    params: { number: String(number) },
+  });
+}
+
+export async function addWorkspaceMember(
+  api: Api,
+  number: number,
+  userId: string,
+  roleId: string,
+): Promise<void> {
+  await api(workspaceRoutes.addWorkspaceMember, {
+    params: { number: String(number) },
+    body: { userId, roleId },
+  });
+}
+
+export async function changeWorkspaceMember(
+  api: Api,
+  number: number,
+  userId: string,
+  roleId: string,
+): Promise<void> {
+  await api(workspaceRoutes.changeWorkspaceMember, {
+    params: { number: String(number), userId },
+    body: { roleId },
+  });
+}
+
+/** Removes a member. With one's own id, it is how one leaves. */
+export async function removeWorkspaceMember(
+  api: Api,
+  number: number,
+  userId: string,
+): Promise<void> {
+  await api(workspaceRoutes.removeWorkspaceMember, {
+    params: { number: String(number), userId },
+  });
+}
+
+/** A page of the workspace's access history, newest first. */
+export function workspaceHistory(
+  api: Api,
+  number: number,
+  cursor?: string,
+): Promise<AccessHistoryPage> {
+  return api(workspaceRoutes.workspaceHistory, {
+    params: { number: String(number) },
+    query: cursor === undefined ? {} : { cursor },
+  });
+}
+
+/** What the full access history is narrowed to. */
+export interface AccessFilter {
+  /** A workspace's number. */
+  workspace?: number;
+  /** A workspace role's id. */
+  role?: string;
+}
+
+/** A page of the organization's access history, newest first. */
+export function accessHistory(
+  api: Api,
+  filter: AccessFilter,
+  cursor?: string,
+): Promise<AccessHistoryPage> {
+  return api(workspaceRoutes.listAccessHistory, {
+    query: {
+      ...(filter.workspace === undefined
+        ? {}
+        : { workspace: String(filter.workspace) }),
+      ...(filter.role === undefined ? {} : { role: filter.role }),
+      ...(cursor === undefined ? {} : { cursor }),
+    },
+  });
+}
+
+/** A workspace's or a role's name: as written, or its starting name. */
+function listName(
+  t: TFunction,
+  kind: "workspace" | "role",
+  entry: { key: string | null; name: string | null },
+): string {
+  if (entry.name !== null) return entry.name;
+  if (entry.key === null) return "";
+  const key = `app.workspaces.${kind}.${entry.key}`;
+  const translated = t(key);
+  return translated === key ? entry.key : translated;
+}
+
+/** A workspace's name. Workspace 0 keeps its starting name until renamed. */
+export function workspaceName(
+  t: TFunction,
+  workspace: Pick<Workspace, "key" | "name">,
+): string {
+  return listName(t, "workspace", workspace);
+}
+
+/** A workspace role's name: Manager, Contributor, Reviewer, or as written. */
+export function roleName(t: TFunction, role: RoleSummary | undefined): string {
+  return role ? listName(t, "role", role) : t("app.workspaces.role.archived");
+}
+
+/** Workspace 0 is never archived: it has no archive action. */
+export function archivable(workspace: Pick<Workspace, "number">): boolean {
+  return workspace.number !== 0;
+}
+
+/**
+ * Whether one workspace is open: then every member belongs to it and no one
+ * can be removed from it.
+ */
+export function onlyOneOpen(workspaces: readonly Workspace[]): boolean {
+  return workspaces.filter((workspace) => !workspace.archived).length < 2;
+}
+
+/**
+ * Why something is offered but cannot be used, which the page says next to
+ * it: one's own role, a member whose role holds permissions the caller does
+ * not, or the only workspace, which no one leaves.
+ */
+export type Unavailable = "own_role" | "stronger" | "only_workspace";
+
+/** What the caller can do about a member; `null` where they can. */
+export interface MemberOffer {
+  change: Unavailable | null;
+  remove: Unavailable | null;
+}
+
+/**
+ * What the page offers for `member`, from the flags the server sent with
+ * the list. Nothing is hidden: what cannot be used is shown turned off with
+ * its reason.
+ */
+export function memberOffer(
+  member: Pick<WorkspaceMember, "userId" | "canChange" | "canRemove">,
+  viewerId: string,
+  onlyWorkspace: boolean,
+): MemberOffer {
+  const self = member.userId === viewerId;
+  return {
+    change: member.canChange ? null : self ? "own_role" : "stronger",
+    remove: onlyWorkspace
+      ? "only_workspace"
+      : member.canRemove
+        ? null
+        : "stronger",
+  };
+}
+
+/** A role on offer, and whether the caller may give it. */
+export interface RoleOffer {
+  role: RoleSummary;
+  allowed: boolean;
+}
+
+/** Every open role, each marked as the caller may give it or not. */
+export function roleOffers(
+  roles: readonly RoleSummary[],
+  assignableRoleIds: readonly string[],
+): RoleOffer[] {
+  const allowed = new Set(assignableRoleIds);
+  return roles.map((role) => ({ role, allowed: allowed.has(role.id) }));
+}
+
+/**
+ * The role a new member gets unless another is chosen: Contributor where
+ * the caller may give it, otherwise the first role they may give.
+ */
+export function defaultRole(offers: readonly RoleOffer[]): string | undefined {
+  const allowed = offers.filter((offer) => offer.allowed);
+  return (
+    allowed.find((offer) => offer.role.key === "contributor") ?? allowed[0]
+  )?.role.id;
+}
+
+/**
+ * What stands for a member's role there: owners and admins hold every
+ * workspace permission through their organization role, so it is shown
+ * instead of their workspace role.
+ */
+export function shownRole(
+  member: Pick<WorkspaceMember, "organizationRole">,
+): "owner" | "admin" | null {
+  const { organizationRole } = member;
+  return organizationRole === "member" ? null : organizationRole;
+}
+
+/** What the history needs to name people, roles and workspaces. */
+export interface HistoryNames {
+  people: ReadonlyMap<string, string>;
+  roles: readonly RoleSummary[];
+  workspaces: readonly Workspace[];
+  viewerId?: string;
+}
+
+/**
+ * A name inside a sentence, kept apart from the words around it, which may
+ * run the other way.
+ */
+const isolate = (name: string): string => `\u2068${name}\u2069`;
+
+const text = (value: unknown): string | null =>
+  typeof value === "string" ? value : null;
+
+/** Who made a change. */
+export function actorName(
+  t: TFunction,
+  actorId: string | null,
+  names: HistoryNames,
+): string {
+  if (actorId === null) return t("app.access.nobody");
+  if (actorId === names.viewerId) return t("app.access.you");
+  return names.people.get(actorId) ?? t("app.access.member");
+}
+
+/**
+ * One access change in words. `withSubject` names the workspace or role it
+ * was made to, as the full list does; a workspace's own history does not.
+ */
+export function describeChange(
+  t: TFunction,
+  entry: AccessHistoryEntry,
+  names: HistoryNames,
+  withSubject: boolean,
+): string {
+  const { change } = entry;
+  const person = (id: unknown) =>
+    isolate(names.people.get(text(id) ?? "") ?? t("app.access.former"));
+  const role = (id: unknown) =>
+    isolate(
+      roleName(
+        t,
+        names.roles.find((one) => one.id === text(id)),
+      ),
+    );
+  const workspace = names.workspaces.find(
+    (one) => one.number === entry.workspaceNumber,
+  );
+  const subject = isolate(
+    entry.subjectType === "workspace"
+      ? workspace
+        ? workspaceName(t, workspace)
+        : entry.workspaceNumber === null
+          ? t("app.access.workspace.unknown")
+          : t("app.workspaces.number", { number: entry.workspaceNumber })
+      : entry.subjectType === "workspace_role"
+        ? role(entry.subjectId)
+        : t("app.access.team"),
+  );
+  // A workspace renamed from its starting name had none of its own.
+  const renamed = (value: unknown) =>
+    isolate(text(value) ?? t("app.workspaces.workspace.default"));
+  const written = (value: unknown) => {
+    const name = text(value);
+    return name === null ? subject : isolate(name);
+  };
+  const action = text(change["action"]) ?? "";
+  const sentence = (() => {
+    switch (action) {
+      case "workspace.created":
+        return t("app.access.workspace.created", {
+          name: written(change["name"]),
+        });
+      case "workspace.renamed":
+        return t("app.access.workspace.renamed", {
+          from: renamed(change["from"]),
+          to: renamed(change["to"]),
+        });
+      case "workspace.archived":
+        return t("app.access.workspace.archived");
+      case "workspace.restored":
+        return t("app.access.workspace.restored");
+      case "member.added":
+        return t("app.access.member.added", {
+          person: person(change["userId"]),
+          role: role(change["roleId"]),
+        });
+      case "member.role_changed":
+        return t("app.access.member.role_changed", {
+          person: person(change["userId"]),
+          from: role(change["from"]),
+          to: role(change["to"]),
+        });
+      case "member.removed":
+        return t("app.access.member.removed", {
+          person: person(change["userId"]),
+        });
+      case "role.created":
+        return t("app.access.role.created", {
+          name: written(change["name"]),
+        });
+      case "role.renamed":
+        return t("app.access.role.renamed", {
+          from: written(change["from"]),
+          to: written(change["to"]),
+        });
+      case "role.archived":
+        return t("app.access.role.archived");
+      case "role.restored":
+        return t("app.access.role.restored");
+      case "permissions.changed":
+        return t("app.access.role.permissions");
+      default:
+        return t("app.access.changed");
+    }
+  })();
+  return withSubject
+    ? t("app.access.subject", { subject, change: sentence })
+    : sentence;
+}

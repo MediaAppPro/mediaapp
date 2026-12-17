@@ -3,9 +3,11 @@ import {
   ITEM_PERMISSIONS,
   type Role,
   type SessionUser,
+  type VisibleWorkspace,
   itemRoutes,
   notificationRoutes,
   profileRoutes,
+  workspaceRoutes,
 } from "@mediaapp/shared";
 import type { WebModule } from "@mediaapp/ui";
 import {
@@ -19,9 +21,10 @@ import {
   useRouteContext,
 } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
-import type { Api } from "./api.ts";
+import { type Api, ApiError } from "./api.ts";
 import {
   loadItemDetails,
+  loadPeople,
   loadItemList,
   loadLists,
   loadProgrammePage,
@@ -81,9 +84,69 @@ import {
   ProfileLoading,
   ProfilePage,
 } from "./pages/profile.tsx";
+import {
+  AccessHistoryFailed,
+  AccessHistoryLoading,
+  AccessHistorySettings,
+} from "./pages/access-history.tsx";
 import { Failed, Loading } from "./pages/states.tsx";
+import {
+  WorkspaceFailed,
+  WorkspaceLoading,
+  WorkspacePage,
+} from "./pages/workspace.tsx";
+import {
+  WorkspacesFailed,
+  WorkspacesLoading,
+  WorkspacesPage,
+} from "./pages/workspaces.tsx";
 import { ProfileSaver, createSaveProfile } from "./profile-saver.ts";
 import { Shell } from "./shell/shell.tsx";
+import {
+  type AccessFilter,
+  accessHistory,
+  listWorkspaceMembers,
+  listWorkspaces,
+  onlyOneOpen,
+  workspaceHistory,
+} from "./workspace-admin.ts";
+
+/** A workspace's number in an address: digits only. */
+function workspaceNumber(value: string): number {
+  if (!/^\d{1,10}$/.test(value)) throw notFound();
+  return Number(value);
+}
+
+/** The filters of the access history, from the address. */
+function parseAccessSearch(search: Record<string, unknown>): AccessFilter {
+  const { workspace, role } = search;
+  const number =
+    typeof workspace === "number"
+      ? workspace
+      : typeof workspace === "string" && /^\d{1,10}$/.test(workspace)
+        ? Number(workspace)
+        : undefined;
+  return {
+    ...(number !== undefined && Number.isInteger(number) && number >= 0
+      ? { workspace: number }
+      : {}),
+    ...(typeof role === "string" && role.length <= 36 ? { role } : {}),
+  };
+}
+
+/**
+ * A workspace the caller may not act on is not found, whatever the reason:
+ * the server gives one answer for all of them.
+ */
+function absentWhenRefused(error: unknown): never {
+  if (
+    error instanceof ApiError &&
+    (error.status === 400 || error.status === 403 || error.status === 404)
+  ) {
+    throw notFound();
+  }
+  throw error;
+}
 
 interface AppContext {
   navigation: NavigationItem[];
@@ -100,6 +163,8 @@ interface AppContext {
   modulesOn: boolean;
   /** Whether the user sees the install's email status. */
   emailSettings: boolean;
+  /** The workspaces the user can open, from the bootstrap response. */
+  workspaces: readonly VisibleWorkspace[];
   /** Who is signed in. Absent where there is no session, as on the preview. */
   user?: SessionUser;
   /** Ends the session and leaves the app. Absent where there is no session. */
@@ -204,6 +269,90 @@ function createRouteTree(moduleRoutes: (root: AnyRoute) => AnyRoute[]) {
     component: ModulesPage,
     pendingComponent: ModulesLoading,
     errorComponent: ModulesFailed,
+  });
+  // The organization's workspaces (#105), for owners and admins.
+  const workspaces = createRoute({
+    getParentRoute: () => root,
+    path: "settings/workspaces",
+    beforeLoad: ({ context }) => {
+      if (!isAdmin(context.role)) throw notFound();
+    },
+    loader: ({ context }) => {
+      if (!context.api) throw notFound();
+      return listWorkspaces(context.api);
+    },
+    component: WorkspacesPage,
+    pendingComponent: WorkspacesLoading,
+    errorComponent: WorkspacesFailed,
+  });
+  // A workspace's members and history: for owners and admins, and for
+  // those who hold `workspace.members.manage` there, which only the server
+  // knows. For anyone else the address is not found.
+  const workspace = createRoute({
+    getParentRoute: () => root,
+    path: "settings/workspaces/$number",
+    loader: async ({ context, params }) => {
+      const { api } = context;
+      if (!api) throw notFound();
+      const number = workspaceNumber(params.number);
+      const admin = isAdmin(context.role);
+      const [members, people, history, listed] = await Promise.all([
+        listWorkspaceMembers(api, number),
+        loadPeople(api),
+        workspaceHistory(api, number),
+        admin ? listWorkspaces(api) : context.workspaces,
+      ]).catch(absentWhenRefused);
+      return {
+        workspace: listed.find((one) => one.number === number) ?? {
+          id: "",
+          number,
+          key: null,
+          name: null,
+          archived: false,
+        },
+        members,
+        people,
+        history,
+        // Only owners and admins see every workspace, so only they know.
+        only: admin && onlyOneOpen(listed),
+      };
+    },
+    component: WorkspacePage,
+    pendingComponent: WorkspaceLoading,
+    errorComponent: WorkspaceFailed,
+  });
+  // Every access change (#105, decision 15), for owners and admins.
+  const accessHistoryPage = createRoute({
+    getParentRoute: () => root,
+    path: "settings/access-history",
+    validateSearch: parseAccessSearch,
+    beforeLoad: ({ context }) => {
+      if (!isAdmin(context.role)) throw notFound();
+    },
+    loaderDeps: ({ search }) => ({ filter: search }),
+    loader: async ({ context, deps }) => {
+      const { api } = context;
+      if (!api) throw notFound();
+      const [page, people, listed, roles] = await Promise.all([
+        accessHistory(api, deps.filter),
+        loadPeople(api),
+        listWorkspaces(api),
+        api(workspaceRoutes.listWorkspaceRoles),
+      ]);
+      return {
+        page,
+        filter: deps.filter,
+        names: {
+          people,
+          workspaces: listed,
+          roles: roles.roles.map(({ id, key, name }) => ({ id, key, name })),
+          ...(context.user ? { viewerId: context.user.id } : {}),
+        },
+      };
+    },
+    component: AccessHistorySettings,
+    pendingComponent: AccessHistoryLoading,
+    errorComponent: AccessHistoryFailed,
   });
   // The install's email (#104), where the server says the user sees it.
   // For anyone else the address is not found.
@@ -339,6 +488,9 @@ function createRouteTree(moduleRoutes: (root: AnyRoute) => AnyRoute[]) {
     settings,
     members,
     modules,
+    workspaces,
+    workspace,
+    accessHistoryPage,
     email,
     items,
     programmes,
@@ -357,7 +509,7 @@ function createRouteTree(moduleRoutes: (root: AnyRoute) => AnyRoute[]) {
 export function createAppRouter(options: {
   modules: readonly WebModule[];
   bootstrap: Pick<Bootstrap, "modules" | "permissions" | "role"> &
-    Partial<Pick<Bootstrap, "emailSettings">>;
+    Partial<Pick<Bootstrap, "emailSettings" | "workspaces">>;
   user?: SessionUser;
   signOut?: () => Promise<void>;
   api?: Api;
@@ -401,6 +553,7 @@ export function createAppRouter(options: {
         : {}),
       modulesOn: enabled.size > 0,
       emailSettings: bootstrap.emailSettings ?? false,
+      workspaces: bootstrap.workspaces ?? [],
       ...(user ? { user } : {}),
       ...(signOut ? { signOut } : {}),
       ...(api ? { api } : {}),

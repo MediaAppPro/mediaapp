@@ -214,29 +214,78 @@ Valkey غير متاح؛ وعندها تعدّ كل نسخة من الواجهة
 - يُجاب عنها بالرمز `error.invitation.invalid` إذا كانت غير معروفة أو منتهية
   أو مستخدمة أو مستبدلة، دون تحديد أيٍّ منها.
 
+## مساحات العمل
+
+مساحة العمل قسم من المؤسسة، مثلًا مساحة لكل عميل أو قناة أو مكتب. تبدأ كل
+مؤسسة بمساحة واحدة، هي مساحة العمل 0، والجميع فيها. المواد والبرامج والأرشيف
+للمؤسسة كلها؛ أما كل مساحة عمل فلها أعضاؤها، ولكل منهم دور واحد فيها: **مدير**
+أو **مساهم** أو **مدقق** في البداية.
+
+صفحة **مساحات العمل** تحت **الإعدادات** للمالكين والمشرفين. تعرض كل مساحات
+العمل بأرقامها، والمؤرشفة أيضًا.
+
+- **إنشاء مساحة عمل** يضيف مساحة بالرقم التالي. لا يُعاد استخدام الأرقام، فلا
+  يؤدي رابط مساحة عمل إلى غيرها أبدًا.
+- **إعادة التسمية** تُبقي الرقم. تظهر مساحة العمل 0 باسم «مساحة العمل» حتى
+  تُعاد تسميتها.
+- **أرشفة** تسأل أولًا. يفقد أعضاؤها صفحاتها، ويُحفظ كل ما فيها ورقمها أيضًا،
+  و**استعادة** تفتحها من جديد. ليس لمساحة العمل 0 إجراء أرشفة: لا يمكن أرشفتها
+  أبدًا.
+- مع مساحة عمل واحدة تعرضها الصفحة مع جملة عن الغرض من مساحات العمل وزر
+  **إنشاء مساحة عمل**. الجميع في مساحة العمل الوحيدة، ولا يمكن إزالة أحد منها.
+
+يفتح صف مساحة العمل أعضاءها وسجلها. يستطيع فتحه المالكون والمشرفون والأعضاء
+الذين يحمل دورهم فيها الصلاحية `workspace.members.manage`.
+
+- **إضافة عضو** تضيف شخصًا من المؤسسة بدور.
+- يُغيَّر دور العضو من القائمة التي على الدور، ويسري فورًا. و**إزالة** تسأل
+  أولًا؛ وفي صفّك أنت يكون الزر **مغادرة**.
+- يظهر للمالكين والمشرفين **مالك** أو **مشرف** بدل دورهم في مساحة العمل: فدورهم
+  في المؤسسة يمنحهم كل الحقوق في كل مساحة عمل.
+- العضو الذي يدير مساحة العمل دون أن يكون مالكًا أو مشرفًا لا يستطيع تغيير دوره،
+  ولا يمنح إلا دورًا يملك كل صلاحياته هناك، ولا يغيّر أو يزيل إلا من كان دوره ضمن
+  صلاحياته. وما لا يستطيعه يظهر معطّلًا وبجانبه السبب؛ لا يُخفى شيء. ويتحقق
+  الخادم من القواعد نفسها (`error.workspace.own_role`،
+  `error.workspace.role_not_allowed`).
+- **السجل** يعرض من أضاف من أو أزاله أو غيّر دوره في مساحة العمل هذه، ومتى،
+  الأحدث أولًا.
+
+صفحة **سجل الوصول** تحت **الإعدادات** للمالكين والمشرفين: كل تغيير في مساحات
+العمل وأعضائها وأدوارها، الأحدث أولًا، ويمكن حصره في مساحة عمل واحدة أو دور
+واحد.
+
 ## مسارات الواجهة البرمجية
 
-| المسار                                                  | الغرض                                                                    |
-| ------------------------------------------------------- | ------------------------------------------------------------------------ |
-| `GET /api/setup`                                        | هل الإعداد الأول متاح                                                    |
-| `POST /api/setup`                                       | إنشاء المالك والمؤسسة باستخدام رمز الإعداد                               |
-| `GET /api/auth/get-session`                             | من سجّل الدخول، أو `null`                                                 |
-| `GET /api/profile`                                      | اسمك وبريدك ولغتك ومظهرك                                                 |
-| `PATCH /api/profile`                                    | تغيير `name` أو `locale` أو `colorScheme`                                |
-| `POST /api/auth/sign-in/email`                          | تسجيل الدخول                                                             |
-| `POST /api/auth/sign-out`                               | تسجيل الخروج                                                             |
-| `GET /api/organizations`                                | مؤسساتك ودورك في كل منها                                                 |
-| `POST /api/session/organization`                        | اختيار المؤسسة التي تعمل فيها                                            |
-| `GET /api/organizations/current`                        | المؤسسة المختارة ودورك فيها                                              |
-| `POST /api/organizations/current/invitations`           | دعوة شخص                                                                 |
-| `GET /api/organizations/current/invitations`            | الدعوات قيد الانتظار، للمالكين والمشرفين                                 |
-| `POST /api/organizations/current/invitations/:id/renew` | إعادة الإرسال بـ `{ "by": "email" }`، أو رابط جديد بـ `{ "by": "link" }` |
-| `GET /api/organizations/current/members`                | الأعضاء، للمالكين والمشرفين                                              |
-| `GET /api/organizations/current/member-names`           | معرّفات الأعضاء وأسماؤهم، لكل عضو                                         |
-| `PATCH /api/organizations/current/members/:id`          | تغيير دور عضو بـ `{ "role": "admin" }`                                   |
-| `DELETE /api/organizations/current/members/:id`         | إزالة عضو، أو المغادرة                                                   |
-| `POST /api/invitations/preview`                         | ما تعرضه الدعوة، لـ `{ "org": …, "token": … }`                           |
-| `POST /api/invitations/accept`                          | قبول دعوة                                                                |
+| المسار                                                             | الغرض                                                                          |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------------------ |
+| `GET /api/setup`                                                   | هل الإعداد الأول متاح                                                          |
+| `POST /api/setup`                                                  | إنشاء المالك والمؤسسة باستخدام رمز الإعداد                                     |
+| `GET /api/auth/get-session`                                        | من سجّل الدخول، أو `null`                                                       |
+| `GET /api/profile`                                                 | اسمك وبريدك ولغتك ومظهرك                                                       |
+| `PATCH /api/profile`                                               | تغيير `name` أو `locale` أو `colorScheme`                                      |
+| `POST /api/auth/sign-in/email`                                     | تسجيل الدخول                                                                   |
+| `POST /api/auth/sign-out`                                          | تسجيل الخروج                                                                   |
+| `GET /api/organizations`                                           | مؤسساتك ودورك في كل منها                                                       |
+| `POST /api/session/organization`                                   | اختيار المؤسسة التي تعمل فيها                                                  |
+| `GET /api/organizations/current`                                   | المؤسسة المختارة ودورك فيها                                                    |
+| `POST /api/organizations/current/invitations`                      | دعوة شخص                                                                       |
+| `GET /api/organizations/current/invitations`                       | الدعوات قيد الانتظار، للمالكين والمشرفين                                       |
+| `POST /api/organizations/current/invitations/:id/renew`            | إعادة الإرسال بـ `{ "by": "email" }`، أو رابط جديد بـ `{ "by": "link" }`       |
+| `GET /api/organizations/current/members`                           | الأعضاء، للمالكين والمشرفين                                                    |
+| `GET /api/organizations/current/member-names`                      | معرّفات الأعضاء وأسماؤهم، لكل عضو                                               |
+| `PATCH /api/organizations/current/members/:id`                     | تغيير دور عضو بـ `{ "role": "admin" }`                                         |
+| `DELETE /api/organizations/current/members/:id`                    | إزالة عضو، أو المغادرة                                                         |
+| `POST /api/invitations/preview`                                    | ما تعرضه الدعوة، لـ `{ "org": …, "token": … }`                                 |
+| `POST /api/invitations/accept`                                     | قبول دعوة                                                                      |
+| `GET /api/organizations/current/workspaces`                        | كل مساحات العمل، للمالكين والمشرفين                                            |
+| `POST /api/organizations/current/workspaces`                       | إنشاء مساحة عمل بـ `{ "name": … }`                                             |
+| `PATCH /api/organizations/current/workspaces/:number`              | إعادة التسمية بـ `{ "name": … }`، والأرشفة أو الاستعادة بـ `{ "archived": … }` |
+| `GET /api/organizations/current/workspaces/:number/members`        | أعضاء مساحة العمل وأدوارها والأدوار التي يحق لك منحها                          |
+| `POST /api/organizations/current/workspaces/:number/members`       | إضافة عضو بـ `{ "userId": …, "roleId": … }`                                    |
+| `PATCH /api/organizations/current/workspaces/:number/members/:id`  | تغيير دور عضو بـ `{ "roleId": … }`                                             |
+| `DELETE /api/organizations/current/workspaces/:number/members/:id` | إزالة عضو، أو المغادرة                                                         |
+| `GET /api/organizations/current/workspaces/:number/history`        | سجل الوصول لمساحة عمل                                                          |
+| `GET /api/organizations/current/access-history`                    | كل تغييرات الوصول، للمالكين والمشرفين                                          |
 
 لا يتغيّر الاسم إلا عبر `PATCH /api/profile` الذي يتحقق منه: يُجيب
 `POST /api/auth/update-user` بالرمز `error.route.not_found`. في الملف الشخصي،
