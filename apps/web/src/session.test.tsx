@@ -120,6 +120,7 @@ const bootstrap: Bootstrap = {
   emailSettings: false,
   workspaces: [],
   workspace: null,
+  manageMembersIn: [],
 };
 
 const link: InvitationLink = { org: north.orgId, token: "one-time-secret" };

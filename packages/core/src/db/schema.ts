@@ -169,6 +169,12 @@ export const invitation = coreSchema
       expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
       acceptedAt: timestamp("accepted_at", { withTimezone: true }),
       revokedAt: timestamp("revoked_at", { withTimezone: true }),
+      /**
+       * The workspace the person joins on acceptance, with
+       * `workspace_role_id`; both or neither (#105).
+       */
+      workspaceId: uuid("workspace_id"),
+      workspaceRoleId: uuid("workspace_role_id"),
       /** The email that carries it, while the install sends email (#104). */
       emailDeliveryId: uuid("email_delivery_id").references(
         () => emailDelivery.id,
@@ -186,6 +192,20 @@ export const invitation = coreSchema
         "invitation_role",
         sql`${table.role} in ('owner', 'admin', 'member')`,
       ),
+      check(
+        "invitation_workspace_role",
+        sql`(${table.workspaceId} is null) = (${table.workspaceRoleId} is null)`,
+      ),
+      foreignKey({
+        name: "invitation_workspace_fk",
+        columns: [table.orgId, table.workspaceId],
+        foreignColumns: [workspaces.orgId, workspaces.id],
+      }),
+      foreignKey({
+        name: "invitation_workspace_role_fk",
+        columns: [table.orgId, table.workspaceRoleId],
+        foreignColumns: [workspaceRoles.orgId, workspaceRoles.id],
+      }),
       pgPolicy("invitation_current", {
         for: "all",
         using: sql`${table.orgId} = ${currentOrg}`,
@@ -408,6 +428,12 @@ export const notifications = coreSchema
         params: Record<string, unknown>;
       }>(),
       groupKey: text("group_key"),
+      /**
+       * The workspace a workspace-scoped type is about; null for an
+       * organization-level one (#105). Shown only to a viewer who can open
+       * it.
+       */
+      workspaceId: uuid("workspace_id"),
       /** What caused it; with `user_id`, makes a repeated delivery add nothing. */
       sourceId: uuid("source_id").notNull(),
       createdAt: timestamp("created_at", { withTimezone: true })
@@ -427,6 +453,11 @@ export const notifications = coreSchema
         .on(table.orgId, table.userId, table.moduleId)
         .where(sql`${table.readAt} is null`),
       index("notifications_created_idx").on(table.createdAt),
+      foreignKey({
+        name: "notifications_workspace_fk",
+        columns: [table.orgId, table.workspaceId],
+        foreignColumns: [workspaces.orgId, workspaces.id],
+      }),
       check("notifications_type", sql`length(${table.type}) <= 128`),
       check(
         "notifications_params",

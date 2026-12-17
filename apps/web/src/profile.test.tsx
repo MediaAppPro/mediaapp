@@ -39,6 +39,7 @@ const member: Bootstrap = {
   emailSettings: false,
   workspaces: [],
   workspace: null,
+  manageMembersIn: [],
 };
 
 function memoryStore(initial: Record<string, string> = {}) {

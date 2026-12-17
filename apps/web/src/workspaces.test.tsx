@@ -195,6 +195,7 @@ const bootstrap = (
   emailSettings: false,
   workspaces,
   workspace: workspaces[0] ? { id: workspaces[0].id, number: 1 } : null,
+  manageMembersIn: [],
 });
 
 async function renderAt(

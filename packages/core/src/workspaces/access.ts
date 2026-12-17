@@ -1,11 +1,11 @@
 // What a user can open and hold in workspaces (module contract, section 20;
 // #105, PR 4). Membership is resolved only by `core.visible_workspaces()`,
 // through the Row-Level Security of `core.workspaces`, and workspace-scoped
-// permissions only by `workspaceGrants` below; the header guard, `ctx.can`
+// permissions only by `workspaceGrantsIn` below; the header guard, `ctx.can`
 // and the bootstrap response all read these. The teams step (#103) extends
 // exactly these two places.
-import type { VisibleWorkspace } from "@mediaapp/shared";
-import { and, asc, eq, sql } from "drizzle-orm";
+import type { VisibleWorkspace, WorkspaceLabel } from "@mediaapp/shared";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import {
   type Database,
   type Transaction,
@@ -120,23 +120,29 @@ export async function listVisibleWorkspaces(
 }
 
 /**
- * What the user of `tx` holds in `workspaceId`, or undefined when they
- * cannot open it. The one place workspace-scoped permissions are resolved:
- * every workspace for owners and admins; otherwise the permissions of the
- * role they hold there directly (at most one). The teams step adds the roles
- * of their teams there.
+ * What the user of `tx` holds in each of `workspaceIds` they can open, by
+ * id; a workspace they cannot open is left out. The one place
+ * workspace-scoped permissions are resolved: every workspace for owners and
+ * admins; otherwise the permissions of the role they hold there directly
+ * (at most one). The teams step adds the roles of their teams there. One
+ * query for any number of workspaces.
  */
-export async function workspaceGrants(
+export async function workspaceGrantsIn(
   tx: Transaction,
   orgId: string,
-  workspaceId: string,
-): Promise<WorkspaceGrants | undefined> {
-  if (!isWorkspaceId(workspaceId)) return undefined;
+  workspaceIds: Iterable<string>,
+): Promise<Map<string, WorkspaceGrants>> {
+  const ids = [...new Set(workspaceIds)]
+    .filter(isWorkspaceId)
+    .map((id) => id.toLowerCase());
+  if (ids.length === 0) return new Map();
   const { rows } = await tx.execute<{
+    id: string;
     all: boolean;
     permissions: string[];
   }>(
-    sql`select (select core.sees_all_workspaces()) as "all",
+    sql`select w.id,
+               (select core.sees_all_workspaces()) as "all",
                coalesce(array(
                  select p.permission
                    from core.workspace_members m
@@ -146,10 +152,83 @@ export async function workspaceGrants(
                     and m.user_id = nullif(current_setting('app.user_id', true), '')::uuid
                ), '{}') as permissions
           from core.workspaces w
-         where w.org_id = ${orgId} and w.id = ${workspaceId.toLowerCase()}`,
+         where w.org_id = ${orgId}
+           and w.id in (${sql.join(
+             ids.map((id) => sql`${id}::uuid`),
+             sql`, `,
+           )})`,
   );
-  const [row] = rows;
-  return row ? { all: row.all, permissions: row.permissions } : undefined;
+  return new Map(
+    rows.map(({ id, all, permissions }) => [id, { all, permissions }]),
+  );
+}
+
+/**
+ * What the user of `tx` holds in `workspaceId`, or undefined when they
+ * cannot open it; `workspaceGrantsIn` for one workspace.
+ */
+export async function workspaceGrants(
+  tx: Transaction,
+  orgId: string,
+  workspaceId: string,
+): Promise<WorkspaceGrants | undefined> {
+  if (!isWorkspaceId(workspaceId)) return undefined;
+  return (await workspaceGrantsIn(tx, orgId, [workspaceId])).get(
+    workspaceId.toLowerCase(),
+  );
+}
+
+/** The workspaces a viewer can open, by id, as responses name them. */
+export type WorkspaceLabels = ReadonlyMap<string, WorkspaceLabel>;
+
+/**
+ * The workspaces among `workspaceIds` that the transaction can open, by id,
+ * to name them in a response (#105, decision 11). The Row-Level Security
+ * of `core.workspaces` decides, as everywhere: every workspace for owners,
+ * admins, event handlers and jobs; for a member, the open workspaces they
+ * belong to. One query for any number of ids.
+ */
+export async function workspaceLabels(
+  tx: Transaction,
+  orgId: string,
+  workspaceIds: Iterable<string>,
+): Promise<WorkspaceLabels> {
+  const ids = [...new Set(workspaceIds)];
+  if (ids.length === 0) return new Map();
+  const rows = await tx
+    .select({
+      id: workspaces.id,
+      number: workspaces.number,
+      key: workspaces.key,
+      name: workspaces.name,
+    })
+    .from(workspaces)
+    .where(and(eq(workspaces.orgId, orgId), inArray(workspaces.id, ids)));
+  return new Map(rows.map(({ id, ...label }) => [id, label]));
+}
+
+/**
+ * Those of `userIds` who can open `workspaceId` now, in their order, each
+ * decided as the header guard decides it for them (`findWorkspace` as that
+ * user), in one transaction of the organization.
+ */
+export function usersWhoCanOpen(
+  db: Database,
+  orgId: string,
+  userIds: readonly string[],
+  workspaceId: string,
+): Promise<string[]> {
+  if (!isWorkspaceId(workspaceId) || userIds.length === 0) {
+    return Promise.resolve([]);
+  }
+  return withOrgContext(db, orgId, async (tx) => {
+    const able: string[] = [];
+    for (const userId of userIds) {
+      await tx.execute(sql`select set_config('app.user_id', ${userId}, true)`);
+      if (await findWorkspace(tx, orgId, workspaceId)) able.push(userId);
+    }
+    return able;
+  });
 }
 
 /**

@@ -41,8 +41,8 @@ const PASSWORD = "correct horse battery";
 const projects = defineModule({
   id: "projects",
   notifications: {
-    task_assigned: { default: "on" },
-    task_changed: { default: "off" },
+    task_assigned: { default: "on", scope: "organization" },
+    task_changed: { default: "off", scope: "organization" },
   },
 });
 

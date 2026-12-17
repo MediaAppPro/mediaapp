@@ -138,9 +138,13 @@ describe("bootstrap response", () => {
         },
       ],
       workspace: null,
+      manageMembersIn: [0],
       emailSettings: true,
     });
-    expect((await get(member)).json().permissions).toEqual(CORE_MEMBER);
+    expect((await get(member)).json()).toMatchObject({
+      permissions: CORE_MEMBER,
+      manageMembersIn: [],
+    });
   });
 
   it("lists enabled modules in installation order, and their permissions for the role", async () => {

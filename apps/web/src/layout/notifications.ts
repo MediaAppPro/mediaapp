@@ -47,6 +47,8 @@ export const notifications: Notification[] = rows.map(
     params: { task: TASKS[task] ?? "" },
     target: { route: "task", params: { taskId: `task-${task}` } },
     groupKey: `task-${task}`,
+    workspace: null,
+    workspaceHidden: false,
     createdAt: hoursAgo(hours),
     readAt: read ? hoursAgo(hours - 0.1) : null,
   }),

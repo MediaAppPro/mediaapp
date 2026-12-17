@@ -58,6 +58,7 @@ const member: Bootstrap = {
   emailSettings: false,
   workspaces: [],
   workspace: null,
+  manageMembersIn: [],
 };
 
 const id = (n: number) =>
@@ -76,6 +77,8 @@ function notificationOf(
     params: { title: `Note ${n}` },
     target: { route: "note", params: { noteId: `n${n}` } },
     groupKey: `note-${n}`,
+    workspace: null,
+    workspaceHidden: false,
     createdAt: "2026-12-12T09:00:00.000Z",
     readAt: null,
     ...fields,

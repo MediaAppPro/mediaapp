@@ -113,7 +113,24 @@ export const accountRoutes = defineRoutes({
     method: "POST",
     url: "/api/organizations/current/invitations",
     schema: {
-      body: z.strictObject({ email, role }),
+      // Optionally a workspace and a role there, both or neither (#105):
+      // the person joins it with that role on acceptance.
+      body: z
+        .strictObject({
+          email,
+          role,
+          workspaceId: id.optional(),
+          workspaceRoleId: id.optional(),
+        })
+        .refine(
+          (body) =>
+            (body.workspaceId === undefined) ===
+            (body.workspaceRoleId === undefined),
+          {
+            message: "give workspaceId and workspaceRoleId together",
+            path: ["workspaceRoleId"],
+          },
+        ),
       response: { 201: madeInvitation },
     },
   },

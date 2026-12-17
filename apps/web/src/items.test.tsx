@@ -251,6 +251,7 @@ async function renderAt(
     emailSettings: false,
     workspaces: [],
     workspace: null,
+    manageMembersIn: [],
     ...bootstrap,
   };
   const i18n = await createI18n(locale, installed);

@@ -276,6 +276,7 @@ const owner = (modules: string[]): Bootstrap => ({
   emailSettings: true,
   workspaces: [],
   workspace: null,
+  manageMembersIn: [],
 });
 
 const ALL = ["studio", "notes"];
@@ -286,6 +287,7 @@ const manager: Bootstrap = {
   role: "member",
   emailSettings: false,
   workspaces: layoutWorkspaces(false).filter((one) => one.number === 2),
+  manageMembersIn: [2],
 };
 
 const inside: Partial<Record<LayoutPage, Inside>> = {

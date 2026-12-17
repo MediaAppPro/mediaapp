@@ -124,6 +124,13 @@ export function hasWorkspaceForm(
  *   organization, not to a workspace; who sees one is decided by
  *   `core.item_visible()` in their policies, once per statement through
  *   `core.item_scope()`, and today every member sees every item.
+ * - `notifications`: the workspace an inbox row is about (#105, step 9).
+ *   The row belongs to its recipient, who keeps it after losing access to
+ *   that workspace; the inbox then names no workspace (`workspaceHidden`).
+ *   Delivery already left out everyone who could not open it.
+ * - `invitation`: the workspace a person joins on acceptance. An
+ *   invitation is the organization's, read and written only by those who
+ *   manage its members, before the person belongs to any workspace.
  *
  * `core.workspaces` holds the workspaces themselves (its `id` is the
  * workspace) and so has no `workspace_id` column; its policies call the same
@@ -134,6 +141,8 @@ export const CORE_WORKSPACE_POLICY_EXEMPT: readonly string[] = [
   "parked_job",
   "items",
   "item_history",
+  "notifications",
+  "invitation",
 ];
 
 /** What core allows its own tables and never a module's. */

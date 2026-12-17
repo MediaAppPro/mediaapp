@@ -221,6 +221,13 @@ export type JobDefinition =
 export interface NotificationTypeDeclaration {
   /** Whether a user receives it until they choose otherwise. */
   default: "on" | "off";
+  /**
+   * `organization`: about the organization, delivered to any member.
+   * `workspace`: about one workspace, sent with that workspace's id and
+   * delivered only to recipients who can open it (module contract,
+   * section 5).
+   */
+  scope: PermissionScope;
 }
 
 export interface PermissionDeclaration {
@@ -545,7 +552,7 @@ export function permissionProblems(
   return problems;
 }
 
-const NOTIFICATION_FIELDS: readonly string[] = ["default"];
+const NOTIFICATION_FIELDS: readonly string[] = ["default", "scope"];
 
 /** What is wrong with a manifest's `notifications`. */
 function notificationProblems(at: string, notifications: unknown): string[] {
@@ -567,12 +574,23 @@ function notificationProblems(at: string, notifications: unknown): string[] {
       continue;
     }
     if (typeof declaration !== "object" || declaration === null) {
-      problems.push(`${where} must be an object such as { default: "on" }`);
+      problems.push(
+        `${where} must be an object such as { default: "on", scope: "workspace" }`,
+      );
       continue;
     }
     const value: unknown = (declaration as { default?: unknown }).default;
     if (value !== "on" && value !== "off") {
       problems.push(`${where} must declare default as "on" or "off"`);
+    }
+    const scope: unknown = (declaration as { scope?: unknown }).scope;
+    if (
+      typeof scope !== "string" ||
+      !(PERMISSION_SCOPES as readonly string[]).includes(scope)
+    ) {
+      problems.push(
+        `${where} must declare scope as "organization" or "workspace"`,
+      );
     }
     for (const field of Object.keys(declaration)) {
       if (!NOTIFICATION_FIELDS.includes(field)) {

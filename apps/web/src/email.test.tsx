@@ -29,6 +29,7 @@ const bootstrap = (
   emailSettings,
   workspaces: [],
   workspace: null,
+  manageMembersIn: [],
 });
 
 function fakeApi(status: EmailStatus) {

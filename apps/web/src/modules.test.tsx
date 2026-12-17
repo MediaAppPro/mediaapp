@@ -24,6 +24,7 @@ const bootstrap: Bootstrap = {
   emailSettings: false,
   workspaces: [],
   workspace: null,
+  manageMembersIn: [],
 };
 
 async function renderAt(path: string, locale: Locale = "en") {
