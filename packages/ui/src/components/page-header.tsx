@@ -6,6 +6,12 @@ import { useSmallScreen } from "../lib/screen.ts";
 import { Logo } from "./logo.tsx";
 
 /**
+ * A small line the app shows above every page's title below 1024px, such
+ * as the name of the workspace a page belongs to. A page does not set it.
+ */
+const PageHeaderLabel = React.createContext<React.ReactNode>(null);
+
+/**
  * The top of a page on the sheet: its title, an optional line under it, and
  * the page's actions as children. Every page starts with one, so the app's
  * pages and a module's look the same.
@@ -27,6 +33,7 @@ function PageHeader({
   description?: React.ReactNode;
 }) {
   const small = useSmallScreen();
+  const label = React.useContext(PageHeaderLabel);
   if (small) {
     return (
       <>
@@ -39,6 +46,7 @@ function PageHeader({
             <Logo />
           </span>
           <div className="flex min-inline-0 flex-1 flex-col">
+            {isEmpty(label) ? null : label}
             <h1 className="truncate type-title">{title}</h1>
             {isEmpty(description) ? null : (
               <p className="truncate type-secondary text-muted-foreground">
@@ -82,4 +90,4 @@ function PageHeader({
   );
 }
 
-export { PageHeader };
+export { PageHeader, PageHeaderLabel };

@@ -9,6 +9,7 @@ import {
   type RouteParams,
   type RouteQuery,
   type RouteResponse,
+  WORKSPACE_HEADER,
   validationIssues,
 } from "@mediaapp/shared";
 
@@ -45,6 +46,11 @@ export interface RouteInput<R extends RouteDefinition> {
   body?: RouteBody<R>;
   query?: RouteQuery<R>;
   params?: RouteParams<R>;
+  /**
+   * The workspace this one request names, in place of the app's current
+   * one; null names none.
+   */
+  workspace?: string | null;
 }
 
 /** Sends one declared route and resolves to its checked answer. */
@@ -101,9 +107,13 @@ function refusal(status: number, body: unknown): ApiError {
 
 /**
  * The app's way to the API. Requests go to the page's own origin with the
- * session cookie; `fetcher` is replaced in tests.
+ * session cookie, and name the workspace the app works in, if any, in the
+ * workspace header (#105, section 3). `fetcher` is replaced in tests.
  */
-export function createApi(fetcher: typeof fetch = fetch): Api {
+export function createApi(
+  fetcher: typeof fetch = fetch,
+  workspace: () => string | undefined = () => undefined,
+): Api {
   return async (route, input = {}) => {
     // The body goes out as its schema leaves it (an email trimmed and in
     // lower case), and one the server would refuse is not sent at all.
@@ -116,6 +126,7 @@ export function createApi(fetcher: typeof fetch = fetch): Api {
     }
     const hasBody = sent !== undefined;
     const address = addressOf(route, input as RouteInput<never>);
+    const named = input.workspace === undefined ? workspace() : input.workspace;
     let response: Response;
     let text: string;
     try {
@@ -125,6 +136,7 @@ export function createApi(fetcher: typeof fetch = fetch): Api {
         headers: {
           accept: "application/json",
           ...(hasBody ? { "content-type": "application/json" } : {}),
+          ...(named ? { [WORKSPACE_HEADER]: named } : {}),
         },
         ...(hasBody ? { body: JSON.stringify(sent.data) } : {}),
       });

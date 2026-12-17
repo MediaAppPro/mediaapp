@@ -7,6 +7,8 @@ import "../app.css";
 import {
   type Bootstrap,
   ITEM_PERMISSIONS,
+  type VisibleWorkspace,
+  WORKSPACE_PERMISSIONS,
   LOCALES,
   type SessionUser,
   accountRoutes,
@@ -268,15 +270,38 @@ interface Inside {
   api: "answer" | "wait" | "fail";
 }
 
+/** The bootstrap's workspaces: `list`, working in `current`. */
+const inWorkspace = (
+  list: VisibleWorkspace[],
+  current: VisibleWorkspace | undefined = list[0],
+): Pick<Bootstrap, "workspaces" | "workspace"> => ({
+  workspaces: list,
+  workspace: current ? { id: current.id, number: current.number } : null,
+});
+
+/** An owner in an organization with one workspace. */
 const owner = (modules: string[]): Bootstrap => ({
   orgId: "0198f2c4-7b8e-7a51-9b3c-2f4d6e8a0c12",
   role: "owner",
   modules,
   permissions: Object.values(ITEM_PERMISSIONS),
   emailSettings: true,
-  workspaces: [],
-  workspace: null,
+  ...inWorkspace(layoutWorkspaces(true)),
 });
+
+/** An owner working in workspace 1 of several, with a long name. */
+const several: Bootstrap = {
+  ...owner(["studio", "notes"]),
+  ...inWorkspace(layoutWorkspaces(false), layoutWorkspaces(false)[1]),
+};
+
+/** A member in no workspace (#105, section 7). */
+const nowhere: Bootstrap = {
+  ...owner(["studio", "notes"]),
+  role: "member",
+  emailSettings: false,
+  ...inWorkspace([]),
+};
 
 const ALL = ["studio", "notes"];
 
@@ -285,7 +310,17 @@ const manager: Bootstrap = {
   ...owner(ALL),
   role: "member",
   emailSettings: false,
-  workspaces: layoutWorkspaces(false).filter((one) => one.number === 2),
+  permissions: [...owner(ALL).permissions, WORKSPACE_PERMISSIONS.manageMembers],
+  ...inWorkspace(layoutWorkspaces(false).filter((one) => one.number === 2)),
+};
+
+/** The same manager, also in workspace 0, working in workspace 2. */
+const managerOfSeveral: Bootstrap = {
+  ...manager,
+  ...inWorkspace(
+    layoutWorkspaces(false).filter((one) => one.number !== 1),
+    layoutWorkspaces(false)[2],
+  ),
 };
 
 const inside: Partial<Record<LayoutPage, Inside>> = {
@@ -342,7 +377,31 @@ const inside: Partial<Record<LayoutPage, Inside>> = {
   loading: { path: "/settings/members", bootstrap: owner(ALL), api: "wait" },
   failed: { path: "/settings/members", bootstrap: owner(ALL), api: "fail" },
   "not-found": { path: "/nowhere", bootstrap: owner(ALL), api: "answer" },
-  module: { path: "/studio/today", bootstrap: owner(ALL), api: "answer" },
+  module: { path: "/w/0/studio/today", bootstrap: owner(ALL), api: "answer" },
+  "module-workspaces": {
+    path: "/w/1/studio/today",
+    bootstrap: several,
+    api: "answer",
+  },
+  // The switcher's menu: from the rail, or below the page's title.
+  "workspace-menu": {
+    path: "/w/1/studio/today",
+    bootstrap: several,
+    api: "answer",
+  },
+  "workspace-menu-manager": {
+    path: "/w/2/studio/today",
+    bootstrap: managerOfSeveral,
+    api: "answer",
+  },
+  // The "More" sheet, which starts with the workspaces (below 1024px).
+  "more-workspaces": { path: "/items", bootstrap: several, api: "answer" },
+  "no-workspace": {
+    path: "/studio/today",
+    bootstrap: nowhere,
+    api: "answer",
+  },
+  "items-no-workspace": { path: "/items", bootstrap: nowhere, api: "answer" },
   items: { path: "/items", bootstrap: owner(ALL), api: "answer" },
   "items-empty": { path: "/items", bootstrap: owner(ALL), api: "answer" },
   item: { path: `/items/${item.id}`, bootstrap: owner(ALL), api: "answer" },
@@ -427,7 +486,11 @@ if (root && app) {
       <App i18n={i18n} router={router} />
     </StrictMode>,
   );
-  if (page === "inbox-panel") openInboxPanel();
+  if (page === "inbox-panel") press("[data-inbox-trigger]");
+  if (page === "workspace-menu" || page === "workspace-menu-manager") {
+    press("[data-workspace-switcher]");
+  }
+  if (page === "more-workspaces") press("[data-more-trigger]");
 } else if (root) {
   const state = before[page] ?? "failed";
   createRoot(root).render(
@@ -449,14 +512,16 @@ if (root && app) {
 }
 
 /**
- * Opens the inbox panel as a press on the rail's Inbox button would, once
- * the button is there. Below 1024px there is no rail: the page is Home.
+ * Opens a panel, a menu or a sheet as a press on its button would, once the
+ * button is there: the inbox panel from the rail (below 1024px there is no
+ * rail, and the page is Home), the workspace switcher, or "More" (from
+ * 1024px there is no bottom bar, and the page is as it is).
  */
-function openInboxPanel() {
-  const press = () => {
-    const button = document.querySelector<HTMLElement>("[data-inbox-trigger]");
+function press(selector: string) {
+  const attempt = (tries: number) => {
+    const button = document.querySelector<HTMLElement>(selector);
     if (button) button.click();
-    else requestAnimationFrame(press);
+    else if (tries > 0) requestAnimationFrame(() => attempt(tries - 1));
   };
-  requestAnimationFrame(press);
+  requestAnimationFrame(() => attempt(120));
 }

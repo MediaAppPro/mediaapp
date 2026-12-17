@@ -547,7 +547,7 @@ export function ItemList(props: {
 /** The page at `/items`, with its changes sent to the server. */
 export function ItemsPage() {
   const data = route.useLoaderData();
-  const { api, permissions } = route.useRouteContext();
+  const { api, permissions, workspace } = route.useRouteContext();
   const navigate = route.useNavigate();
   const router = useRouter();
   if (!api) return null;
@@ -555,7 +555,9 @@ export function ItemsPage() {
     <ItemList
       data={data}
       api={api}
-      canCreate={itemAbilities(permissions).create}
+      // A new item's home is the current workspace: a member in none
+      // reads items and adds none (#105, section 7).
+      canCreate={itemAbilities(permissions).create && workspace !== undefined}
       onSearch={(search) => void navigate({ search, replace: true })}
       onCreate={async (title) => {
         await api(itemRoutes.createItem, { body: { title } });

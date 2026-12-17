@@ -9,6 +9,7 @@ import { directionOf, resolveLocale } from "./locale.ts";
 import { installed } from "./modules.ts";
 import { deviceStore, readLocale } from "./preferences.ts";
 import { invitationLinkOf, loadInvitation, loadSession } from "./session.ts";
+import { createWorkspaceChoice, tabStore } from "./workspace-choice.ts";
 
 // The language chosen on this device comes before the browser's own. The
 // colour scheme is applied by index.html, before the first paint.
@@ -38,10 +39,13 @@ const i18n = await createI18n(locale, installed).catch((error: unknown) => {
 const root = document.getElementById("root");
 
 if (i18n && root) {
+  // The workspace this tab works in, named in every request.
+  const workspace = createWorkspaceChoice(tabStore(), deviceStore());
   const options = {
     i18n,
     modules: installed,
-    api: createApi(),
+    api: createApi(fetch, workspace.current),
+    workspace,
     // One history for the page: the app builds a new router when the
     // session changes (a module turned on or off), and each would otherwise
     // wrap the browser's history again and never let go of it.

@@ -40,6 +40,7 @@ import {
   MessageSquareIcon,
   SunMoonIcon,
   UserIcon,
+  UsersIcon,
 } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -48,6 +49,10 @@ import { useChooseLocale } from "../language.ts";
 import { THEMES, type Theme } from "../preferences.ts";
 import type { ReportKind } from "./feedback.tsx";
 import { useThemeChoice } from "./theme-choice.ts";
+import {
+  useWorkspaceManagement,
+  useWorkspaceSwitch,
+} from "./workspace-switcher.tsx";
 
 /**
  * The account button at the end of the rail and its menu: who is signed in
@@ -81,6 +86,11 @@ export function AccountMenu(props: {
   }
   const { user, onSignOut } = props;
   const [theme, chooseTheme] = useThemeChoice(setUnsaved);
+  // A workspace's members, for one who manages them there. The switcher
+  // offers them when it is shown; with one workspace, this menu does.
+  const switcher = useWorkspaceSwitch();
+  const { members } = useWorkspaceManagement();
+  const manageMembers = switcher ? undefined : members;
 
   return (
     <>
@@ -132,6 +142,19 @@ export function AccountMenu(props: {
             <BellIcon />
             {t("app.notifications.settings.title")}
           </DropdownMenuItem>
+          {manageMembers === undefined ? null : (
+            <DropdownMenuItem
+              render={
+                <Link
+                  to="/settings/workspaces/$number"
+                  params={{ number: String(manageMembers) }}
+                />
+              }
+            >
+              <UsersIcon />
+              {t("app.switcher.manage_members")}
+            </DropdownMenuItem>
+          )}
           <DropdownMenuSub>
             <DropdownMenuSubTrigger>
               <LanguagesIcon />

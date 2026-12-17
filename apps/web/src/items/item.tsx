@@ -870,10 +870,12 @@ export function ItemView(props: {
 /** The page at `/items/$itemId`, with its changes sent to the server. */
 export function ItemPage() {
   const data = route.useLoaderData();
-  const { api, permissions, role, user, itemPanels } = route.useRouteContext();
+  const { api, permissions, role, user, itemPanels, workspace } =
+    route.useRouteContext();
   const router = useRouter();
   if (!api) return null;
   const itemId = data.lineage.item.id;
+  const abilities = itemAbilities(permissions);
   return (
     <ItemView
       // A fresh page per item: nothing typed, refused or failed on one item
@@ -881,7 +883,12 @@ export function ItemPage() {
       key={itemId}
       data={data}
       api={api}
-      abilities={itemAbilities(permissions)}
+      // A new item's home is the current workspace: a member in none makes
+      // none from this one (#105, section 7).
+      abilities={{
+        ...abilities,
+        create: abilities.create && workspace !== undefined,
+      }}
       viewer={{ role, ...(user ? { userId: user.id } : {}) }}
       panels={itemPanels}
       onUpdate={async (patch) => {
