@@ -50,3 +50,16 @@ export const visibleWorkspace = currentWorkspace.extend({
   archived: z.boolean(),
 });
 export type VisibleWorkspace = z.infer<typeof visibleWorkspace>;
+
+/**
+ * A workspace as a response names it to someone who can open it (#105,
+ * section 2): its number, and its `key` or `name` as in `visibleWorkspace`.
+ * The id stays internal. To someone who cannot open it, a response carries
+ * null and a flag instead, never its name, number or id.
+ */
+export const workspaceLabel = z.object({
+  number: z.number().int().min(0),
+  key: z.string().max(100).nullable(),
+  name: z.string().max(WORKSPACE_NAME_MAX).nullable(),
+});
+export type WorkspaceLabel = z.infer<typeof workspaceLabel>;

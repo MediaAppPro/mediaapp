@@ -106,11 +106,13 @@ export {
   WORKSPACE_PERMISSIONS,
   currentWorkspace,
   visibleWorkspace,
+  workspaceLabel,
 } from "./schemas/workspaces.ts";
 export type {
   PermissionScope,
   StartingWorkspaceRole,
   VisibleWorkspace,
+  WorkspaceLabel,
 } from "./schemas/workspaces.ts";
 export {
   ACCESS_HISTORY_PAGE_MAX,
@@ -212,6 +214,7 @@ export type {
   ListedItem,
 } from "./contracts/items.ts";
 export {
+  historyWorkspace,
   itemHistoryEntry,
   itemListEntry,
   itemRoutes,
@@ -222,6 +225,7 @@ export {
   programmeSeason,
 } from "./schemas/items.ts";
 export type {
+  HistoryWorkspace,
   ItemHistoryEntry,
   ItemListEntry,
   Programme,

@@ -22,6 +22,7 @@ import {
 } from "../contracts/items.ts";
 import { noNul } from "../contracts/search.ts";
 import { id, timestamp } from "./common.ts";
+import { workspaceLabel } from "./workspaces.ts";
 import { defineRoutes } from "./routes.ts";
 
 const itemParams = z.strictObject({ itemId: id });
@@ -42,16 +43,31 @@ const pageQuery = {
 /** A change to one field, as history records it. */
 const historyValue = z.union([z.string(), z.number(), z.null()]);
 
+/**
+ * One side of a move: the workspace when the viewer can open it, otherwise
+ * null with `hidden` true, and nothing else names it (#105, decision 11).
+ */
+export const historyWorkspace = z.object({
+  workspace: workspaceLabel.nullable(),
+  hidden: z.boolean(),
+});
+export type HistoryWorkspace = z.infer<typeof historyWorkspace>;
+
 export const itemHistoryEntry = z.object({
   id,
   /** Null for a change made by core itself, or by a deleted user. */
   actorId: id.nullable(),
   at: timestamp,
-  /** Each changed field with its value before and after. */
+  /**
+   * Each changed core field with its value before and after. The home
+   * workspace is never among them; a move is in `move`.
+   */
   changes: z.record(
     z.string(),
     z.object({ old: historyValue, new: historyValue }),
   ),
+  /** Set when an owner or admin moved the item to another workspace. */
+  move: z.object({ from: historyWorkspace, to: historyWorkspace }).optional(),
 });
 export type ItemHistoryEntry = z.infer<typeof itemHistoryEntry>;
 
@@ -159,6 +175,21 @@ export const itemRoutes = defineRoutes({
     url: "/api/items/:itemId/restore",
     schema: {
       params: itemParams,
+      response: { 200: item },
+    },
+  },
+
+  /**
+   * Moves an item to another home workspace, named by its id: owners and
+   * admins only (#105, decision 10). Not an archived workspace, and not an
+   * item in the trash.
+   */
+  moveItem: {
+    method: "POST",
+    url: "/api/items/:itemId/move",
+    schema: {
+      params: itemParams,
+      body: z.strictObject({ workspaceId: id }),
       response: { 200: item },
     },
   },

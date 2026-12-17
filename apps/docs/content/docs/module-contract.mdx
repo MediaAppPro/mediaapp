@@ -439,9 +439,20 @@ change:
 | `items.item.restored` | An item comes back from the trash                  |
 | `items.item.deleted`  | An item is removed for good                        |
 
-Every payload carries the item's id, its programme and season, and its
-`version`, a number that grows with each change, so a handler can ignore an
-event older than what it has (section 10).
+Every payload carries the item's id, its programme and season, its home
+workspace's id (`workspaceId`), and its `version`, a number that grows with
+each change, so a handler can ignore an event older than what it has
+(section 10).
+
+**Home workspace.** Every item has a home workspace: the one the request,
+event or job that created it works in (`ctx.workspace`), or workspace 0 when
+it works in none. Only owners and admins move an item to another workspace;
+the move is a change of the field `workspace`, in its history and in
+`items.item.updated`. Items still belong to the organization, and every
+member sees every item. An item from the capability names its home
+workspace as `homeWorkspace: { number, key, name }` only to someone who can
+open that workspace; to anyone else `homeWorkspace` is null and
+`homeWorkspaceHidden` is true, and nothing names it (section 20).
 
 **Attaching data to an item.** A module keeps its own data about an item in
 its own schema, in a table with an `item_id` column that holds the item's id
@@ -837,7 +848,10 @@ and user tables, section 10) and a policy with
 `workspace_id = any ((select core.visible_workspaces())::uuid[])` next to its
 `org_id` test. The scalar subquery runs once per statement (an InitPlan),
 not once per row. Core checks every table with a `workspace_id` column and
-refuses to start if its policy lacks it. The function lists every workspace
+refuses to start if its policy lacks it; core's items table is the
+exception, because items belong to the organization and their policy
+decides visibility through `core.item_visible()`, also once per statement.
+The function lists every workspace
 of the organization for owners, admins, event handlers and jobs (which act
 for the whole organization), and the open workspaces a member belongs to; a
 transaction that is none of these gets an empty list and sees no

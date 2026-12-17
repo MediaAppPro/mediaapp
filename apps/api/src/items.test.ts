@@ -140,6 +140,16 @@ describe("items", () => {
 
   const create = async (input: ItemInput) => (await asOwner()).create(input);
 
+  /** The id of workspace 0 of organization A, read as core does. */
+  const mainWorkspaceId = () =>
+    withOrgContext(database.client.db, orgA, async (tx) => {
+      await tx.execute(sql`select set_config('app.whole_org', 'on', true)`);
+      const { rows } = await tx.execute<{ id: string }>(
+        sql`select id from core.workspaces where number = 0`,
+      );
+      return rows[0]?.id as string;
+    });
+
   const createProgramme = async (
     name: string,
     episodeNumbering?: "per_season" | "across_seasons",
@@ -897,6 +907,8 @@ describe("items", () => {
         season: 2,
         episode: 1,
       });
+      // Every event names the item's home workspace.
+      const workspaceId = await mainWorkspaceId();
       await items.update(item.id, { title: "Renamed" });
       await call(owner.cookie, "POST", `/api/items/${item.id}/trash`);
       await call(owner.cookie, "POST", `/api/items/${item.id}/restore`);
@@ -911,7 +923,7 @@ describe("items", () => {
       expect(events.map((e) => [e.name, e.payload])).toEqual([
         [
           "items.item.created",
-          { id: item.id, programmeId, season: 2, version: 1 },
+          { id: item.id, programmeId, season: 2, workspaceId, version: 1 },
         ],
         [
           "items.item.updated",
@@ -919,28 +931,33 @@ describe("items", () => {
             id: item.id,
             programmeId,
             season: 2,
+            workspaceId,
             version: 2,
             fields: ["title"],
           },
         ],
         [
           "items.item.trashed",
-          { id: item.id, programmeId, season: 2, version: 3 },
+          { id: item.id, programmeId, season: 2, workspaceId, version: 3 },
         ],
         [
           "items.item.restored",
-          { id: item.id, programmeId, season: 2, version: 4 },
+          { id: item.id, programmeId, season: 2, workspaceId, version: 4 },
         ],
         [
           "items.item.trashed",
-          { id: item.id, programmeId, season: 2, version: 5 },
+          { id: item.id, programmeId, season: 2, workspaceId, version: 5 },
         ],
         [
           "items.item.deleted",
-          { id: item.id, programmeId, season: 2, version: 6 },
+          { id: item.id, programmeId, season: 2, workspaceId, version: 6 },
         ],
       ]);
       expect(events[0]?.actor).toEqual({ type: "user", id: owner.id });
+      // Handlers run in the item's home workspace.
+      expect(events.map((event) => event.workspaceId)).toEqual(
+        Array(6).fill(workspaceId),
+      );
     });
 
     it("emits nothing and writes no history for a refused change", async () => {

@@ -42,6 +42,7 @@ import {
   checkRead,
   decodeEpisodeCursor,
   encodeCursor,
+  homesOfRows,
   lockLinks,
   parseInput,
   requireUser,
@@ -354,9 +355,9 @@ export function itemCatalog(ctx: ModuleContext) {
         cursorInput === undefined
           ? undefined
           : decodeEpisodeCursor(cursorInput);
-      const rows = await ctx.db.tx(async (tx) => {
+      const { rows, homes } = await ctx.db.tx(async (tx) => {
         await programmeRow(tx, id);
-        return tx
+        const rows = await tx
           .select({
             ...getTableColumns(items),
             sortEpisode: episodeOrder,
@@ -374,11 +375,12 @@ export function itemCatalog(ctx: ModuleContext) {
           )
           .orderBy(episodeOrder, asc(items.createdAt), asc(items.id))
           .limit(limit + 1);
+        return { rows, homes: await homesOfRows(tx, ctx.org.id, rows) };
       });
       const page = rows.slice(0, limit);
       const last = page.at(-1);
       return {
-        items: page.map((row) => toItem(row)),
+        items: page.map((row) => toItem(row, homes)),
         nextCursor:
           rows.length > limit && last
             ? encodeCursor([last.sortEpisode, last.cursorAt, last.id])

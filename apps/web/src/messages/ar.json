@@ -411,6 +411,8 @@
   "app.items.history.created": "أنشأ العنصر",
   "app.items.history.trashed": "نقله إلى سلة المحذوفات",
   "app.items.history.restored": "استعاده من سلة المحذوفات",
+  "app.items.history.moved": "نقله من {{from}} إلى {{to}}",
+  "app.items.history.another_workspace": "مساحة عمل أخرى",
   "app.items.history.change": "{{field}}: {{old}} ← {{new}}",
   "app.items.history.you": "أنت",
   "app.items.history.member": "عضو",

@@ -190,6 +190,20 @@
       "when": 1797443316309,
       "tag": "0026_own_rows_without_organization",
       "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1797517587356,
+      "tag": "0027_item_visible",
+      "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1797519415658,
+      "tag": "0028_item_home_workspace",
+      "breakpoints": true
     }
   ]
 }

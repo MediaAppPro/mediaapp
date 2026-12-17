@@ -82,6 +82,8 @@ function itemOf(id: string, fields: Partial<Item> = {}): Item {
     updatedAt: "2026-12-11T09:00:00.000Z",
     trashedAt: null,
     version: 1,
+    homeWorkspace: { number: 0, key: "default", name: null },
+    homeWorkspaceHidden: false,
     ...fields,
   };
 }
@@ -135,6 +137,9 @@ const longHistory = itemOf(id(4), { title: "A much-changed promo" });
 /** An item changed by another member, and by someone who has left. */
 const sharedHistory = itemOf(id(5), { title: "A shared promo" });
 
+/** An item moved twice: once where the viewer sees both sides, once not. */
+const movedItem = itemOf(id(6), { title: "A moved promo" });
+
 /** The server, made up: it answers the items routes and nothing else. */
 const api = (async (route: unknown, options?: { params?: unknown }) => {
   if (route === itemRoutes.listItems) {
@@ -154,6 +159,42 @@ const api = (async (route: unknown, options?: { params?: unknown }) => {
           at: "2026-12-11T09:00:00.000Z",
           changes: { title: { old: `Promo ${n}`, new: `Promo ${n + 1}` } },
         })),
+        nextCursor: null,
+      };
+    }
+    if (itemId === movedItem.id) {
+      return {
+        entries: [
+          {
+            id: id(60),
+            actorId: OTHER,
+            at: "2026-12-12T09:00:00.000Z",
+            changes: {},
+            move: {
+              from: {
+                workspace: { number: 1, key: null, name: "Studio" },
+                hidden: false,
+              },
+              to: { workspace: null, hidden: true },
+            },
+          },
+          {
+            id: id(61),
+            actorId: OTHER,
+            at: "2026-12-11T09:00:00.000Z",
+            changes: {},
+            move: {
+              from: {
+                workspace: { number: 0, key: "default", name: "Newsroom" },
+                hidden: false,
+              },
+              to: {
+                workspace: { number: 1, key: null, name: "Studio" },
+                hidden: false,
+              },
+            },
+          },
+        ],
         nextCursor: null,
       };
     }
@@ -407,6 +448,15 @@ describe("the items pages", () => {
     expect(await renderAt(`/items/${episode45.id}`)).not.toContain(
       "Show older changes",
     );
+  });
+
+  it("describes a move, and calls a workspace the viewer cannot open another workspace", async () => {
+    const page = await renderAt(`/items/${movedItem.id}`);
+    expect(page).toContain("Moved it from Newsroom to Studio");
+    expect(page).toContain("Moved it from Studio to Another workspace");
+    const arabic = await renderAt(`/items/${movedItem.id}`, {}, "ar");
+    expect(arabic).toContain("نقله من Newsroom إلى Studio");
+    expect(arabic).toContain("نقله من Studio إلى مساحة عمل أخرى");
   });
 
   it("names who changed an item for every role, and calls a former or nameless member a member", async () => {

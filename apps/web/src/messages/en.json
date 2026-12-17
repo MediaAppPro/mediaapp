@@ -347,6 +347,8 @@
   "app.items.history.created": "Created the item",
   "app.items.history.trashed": "Moved it to the trash",
   "app.items.history.restored": "Restored it from the trash",
+  "app.items.history.moved": "Moved it from {{from}} to {{to}}",
+  "app.items.history.another_workspace": "Another workspace",
   "app.items.history.change": "{{field}}: {{old}} → {{new}}",
   "app.items.history.you": "You",
   "app.items.history.member": "A member",
