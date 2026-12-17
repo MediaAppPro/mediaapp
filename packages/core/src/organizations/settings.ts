@@ -16,8 +16,8 @@ import {
 import { organization } from "../db/schema.ts";
 import { CoreError } from "../errors.ts";
 
-/** Every segment of an IANA name starts with a capital: `America/Port-au-Prince`. */
-const IANA_NAME = /^[A-Z][\w+-]*(?:\/[A-Z][\w+-]*)*$/;
+/** An IANA name: segments of letters, digits, `_`, `+` and `-`, never an offset. */
+const IANA_NAME = /^[A-Za-z][\w+-]*(?:\/[A-Za-z][\w+-]*)*$/;
 
 let zones: ReadonlySet<string> | undefined;
 
@@ -28,31 +28,27 @@ function knownZones(): ReadonlySet<string> {
 }
 
 /**
- * Whether `name` is a time zone the runtime knows: one it lists, or another
- * IANA name of a zone it knows. Bun and Node.js list different names for
- * some zones (`Asia/Kolkata` or `Asia/Calcutta`, `Europe/Kyiv` or
- * `Europe/Kiev`), so either name is accepted on both, whichever one a
- * browser offers. Offsets such as `+03:00`, and a name that differs from
- * the zone's own only in case, are refused.
+ * The name to keep for the time zone `name`, or `undefined` when the runtime
+ * does not know it. A name the runtime lists is kept as it is. Any other
+ * name its time zone database knows is kept as the runtime resolves it:
+ * Bun and Node.js list different names for some zones (`Asia/Kolkata` or
+ * `Asia/Calcutta`, `Europe/Kyiv` or `Europe/Kiev`), so either is accepted on
+ * both, whichever one a browser offers, and a name in the wrong case is
+ * kept in the zone's own case. Offsets such as `+03:00` are refused.
  */
-export function isTimeZone(name: string): boolean {
-  if (name.length > TIME_ZONE_MAX) return false;
-  const known = knownZones();
-  if (known.has(name)) return true;
-  if (!IANA_NAME.test(name)) return false;
-  let resolved: string;
+export function timeZoneName(name: string): string | undefined {
+  if (name.length > TIME_ZONE_MAX) return undefined;
+  if (knownZones().has(name)) return name;
+  if (!IANA_NAME.test(name)) return undefined;
   try {
     // It only resolves the name; nothing is formatted, so no digits.
     // eslint-disable-next-line no-restricted-syntax
-    resolved = new Intl.DateTimeFormat("en-US", {
+    return new Intl.DateTimeFormat("en-US", {
       timeZone: name,
     }).resolvedOptions().timeZone;
   } catch {
-    return false;
+    return undefined;
   }
-  // Bun keeps an alias as it is; Node.js answers with the name it lists.
-  if (resolved === name) return true;
-  return resolved.toLowerCase() !== name.toLowerCase() && known.has(resolved);
 }
 
 const SETTINGS = {
@@ -83,7 +79,8 @@ export function readOrganizationSettings(
 
 /**
  * Changes the fields that are given. The caller checks that the person is
- * an owner or an admin. An unknown time zone is refused with
+ * an owner or an admin. The time zone is kept as `timeZoneName` gives it;
+ * an unknown one is refused with
  * `error.organization.time_zone_invalid`, a language that is not `en` or
  * `ar` with `error.organization.language_invalid`.
  */
@@ -95,8 +92,10 @@ export async function updateOrganizationSettings(
     defaultLanguage?: Locale | undefined;
   },
 ): Promise<OrganizationSettings> {
-  const { timeZone, defaultLanguage } = changes;
-  if (timeZone !== undefined && !isTimeZone(timeZone)) {
+  const { defaultLanguage } = changes;
+  const timeZone =
+    changes.timeZone === undefined ? undefined : timeZoneName(changes.timeZone);
+  if (changes.timeZone !== undefined && timeZone === undefined) {
     throw new CoreError("error.organization.time_zone_invalid", 400);
   }
   if (defaultLanguage !== undefined && !LOCALES.includes(defaultLanguage)) {

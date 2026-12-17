@@ -3,10 +3,10 @@
 // one organization never sees or changes another's.
 import { randomUUID } from "node:crypto";
 import {
-  isTimeZone,
   openSetup,
   readOrganizationSettings,
   syncMultiTenant,
+  timeZoneName,
   updateOrganizationSettings,
   withOrgContext,
 } from "@mediaapp/core/host";
@@ -28,37 +28,55 @@ const PASSWORD = "correct horse battery";
 const { getOrganizationSettings: read, updateOrganizationSettings: update } =
   organizationSettingsRoutes;
 
-describe("isTimeZone", () => {
-  it("accepts IANA names the runtime knows, under either of their names", () => {
+describe("timeZoneName", () => {
+  it("keeps an IANA name the runtime lists as it is", () => {
     for (const name of [
       "UTC",
       "Asia/Riyadh",
-      "America/Argentina/Buenos_Aires",
+      "America/New_York",
       "America/Port-au-Prince",
       "Etc/GMT+5",
-      // Bun lists one name, Node.js the other.
-      "Asia/Kolkata",
-      "Asia/Calcutta",
-      "Europe/Kyiv",
-      "Europe/Kiev",
     ]) {
-      expect({ name, valid: isTimeZone(name) }).toEqual({ name, valid: true });
+      expect({ name, kept: timeZoneName(name) }).toEqual({ name, kept: name });
     }
   });
 
-  it("refuses offsets, unknown names and names in the wrong case", () => {
+  it("accepts either name of a zone, and fixes the case", () => {
+    const kolkata = ["Asia/Kolkata", "Asia/Calcutta"];
+    const kyiv = ["Europe/Kyiv", "Europe/Kiev"];
+    // Bun lists one name, Node.js the other.
+    const cases: [string, readonly string[]][] = [
+      ["Asia/Kolkata", kolkata],
+      ["Asia/Calcutta", kolkata],
+      ["Asia/KOLKATA", kolkata],
+      ["Europe/Kyiv", kyiv],
+      ["Europe/Kiev", kyiv],
+      ["US/EASTERN", ["US/Eastern", "America/New_York"]],
+    ];
+    for (const [name, names] of cases) {
+      expect({
+        name,
+        listed: names.includes(timeZoneName(name) ?? ""),
+      }).toEqual({ name, listed: true });
+    }
+    expect(timeZoneName("asia/riyadh")).toBe("Asia/Riyadh");
+    expect(timeZoneName("Asia/RIYADH")).toBe("Asia/Riyadh");
+    expect(timeZoneName("utc")).toBe("UTC");
+  });
+
+  it("refuses offsets and unknown names", () => {
     for (const name of [
       "",
       "+03:00",
       "-05:00",
       "Mars/Olympus_Mons",
-      "asia/riyadh",
-      "Asia/RIYADH",
-      "utc",
       "Asia/Riyadh ",
       "Asia/" + "R".repeat(80),
     ]) {
-      expect({ name, valid: isTimeZone(name) }).toEqual({ name, valid: false });
+      expect({ name, kept: timeZoneName(name) }).toEqual({
+        name,
+        kept: undefined,
+      });
     }
   });
 });
@@ -165,6 +183,10 @@ describe("organization settings", () => {
       defaultLanguage: "ar",
     });
 
+    // A name in the wrong case is kept in the zone's own.
+    response = await patch(admin, { timeZone: "asia/riyadh" });
+    expect(response.json()).toMatchObject({ timeZone: "Asia/Riyadh" });
+
     response = await patch(admin, {});
     expect(response.json()).toEqual({
       timeZone: "Asia/Riyadh",
@@ -194,7 +216,7 @@ describe("organization settings", () => {
 
   it("refuses an unknown time zone and a language the app does not ship", async () => {
     const before = await readOrganizationSettings(db(), orgId);
-    for (const timeZone of ["Mars/Olympus_Mons", "+03:00", "utc"]) {
+    for (const timeZone of ["Mars/Olympus_Mons", "+03:00", "Asia/Riyadh "]) {
       const response = await patch(owner, { timeZone });
       expect(response.statusCode).toBe(400);
       expect(response.json()).toEqual({

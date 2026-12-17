@@ -233,9 +233,9 @@ export {
   removeMember,
 } from "./organizations/organizations.ts";
 export {
-  isTimeZone,
   readOrganizationSettings,
   renderLanguage,
+  timeZoneName,
   updateOrganizationSettings,
 } from "./organizations/settings.ts";
 export {
