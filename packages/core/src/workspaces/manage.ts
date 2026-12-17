@@ -25,6 +25,7 @@ import {
   accessHistory,
   membership,
   workspaceMembers,
+  workspaceRolePermissions,
   workspaceRoles,
   workspaces,
 } from "../db/schema.ts";
@@ -281,6 +282,39 @@ async function fillOnlyWorkspace(
 }
 
 // --- A workspace's members: owners, admins and its managers -------------
+//
+// A manager (a holder of `workspace.members.manage` who is not an owner or
+// admin) is held to three rules (#105, decision 3; #119):
+// 1. Nobody changes their own workspace role (`error.workspace.own_role`).
+//    Removing oneself stays allowed.
+// 2. A manager gives only a role whose stored permissions are all among
+//    their own in the workspace, when adding a member or changing a role.
+// 3. A manager changes or removes only a member whose current role's
+//    permissions are all among their own there.
+// 2 and 3 are refused with `error.workspace.role_not_allowed`, which never
+// lists the missing permissions. Owners and admins are not limited.
+
+/** The workspace a caller may manage, and what the caller holds there. */
+interface Managed {
+  workspace: WorkspaceRow;
+  /** The caller: an owner or admin holds every workspace permission. */
+  actorId: string;
+  all: boolean;
+  /** The caller's permissions there, from `workspaceGrants`. */
+  held: ReadonlySet<string>;
+}
+
+/** Whether the caller holds every permission in `permissions` there. */
+function covers(managed: Managed, permissions: readonly string[]): boolean {
+  return (
+    managed.all ||
+    permissions.every((permission) => managed.held.has(permission))
+  );
+}
+
+const roleNotAllowed = () =>
+  new CoreError("error.workspace.role_not_allowed", 403);
+const ownRole = () => new CoreError("error.workspace.own_role", 403);
 
 /**
  * The workspace numbered `number` if the user of `tx` may manage its
@@ -290,24 +324,61 @@ async function fillOnlyWorkspace(
 async function manageableWorkspace(
   tx: Transaction,
   orgId: string,
+  actorId: string,
   number: number,
-): Promise<WorkspaceRow> {
-  const row = await workspaceByNumber(tx, orgId, number);
-  if (!row) throw notMember();
-  const grants = await workspaceGrants(tx, orgId, row.id);
+): Promise<Managed> {
+  const workspace = await workspaceByNumber(tx, orgId, number);
+  if (!workspace) throw notMember();
+  const grants = await workspaceGrants(tx, orgId, workspace.id);
   const allowed =
     grants !== undefined &&
     (grants.all ||
       grants.permissions.includes(WORKSPACE_PERMISSIONS.manageMembers));
   if (!allowed) throw notMember();
-  return row;
+  return {
+    workspace,
+    actorId,
+    all: grants.all,
+    held: new Set(grants.permissions),
+  };
 }
 
-/** One member of a workspace as the members page shows them. */
+/** The stored permissions of the role `roleId`. */
+async function permissionsOfRole(
+  tx: Transaction,
+  orgId: string,
+  roleId: string,
+): Promise<string[]> {
+  const rows = await tx
+    .select({ permission: workspaceRolePermissions.permission })
+    .from(workspaceRolePermissions)
+    .where(
+      and(
+        eq(workspaceRolePermissions.orgId, orgId),
+        eq(workspaceRolePermissions.roleId, roleId),
+      ),
+    );
+  return rows.map(({ permission }) => permission);
+}
+
+/** Rule 2: the caller may give the role `roleId`. */
+async function requireAssignable(
+  tx: Transaction,
+  orgId: string,
+  managed: Managed,
+  roleId: string,
+): Promise<void> {
+  if (managed.all) return;
+  if (!covers(managed, await permissionsOfRole(tx, orgId, roleId))) {
+    throw roleNotAllowed();
+  }
+}
+
+/** The members of a workspace, or only `userId`, as the members page shows them. */
 async function readMembers(
   tx: Transaction,
   orgId: string,
-  workspaceId: string,
+  managed: Managed,
   userId?: string,
 ): Promise<WorkspaceMember[]> {
   const { rows } = await tx.execute<{
@@ -315,24 +386,40 @@ async function readMembers(
     name: string;
     roleId: string;
     organizationRole: Role;
+    permissions: string[];
   }>(
     sql`select wm.user_id as "userId", u.name, wm.role_id as "roleId",
-               m.role as "organizationRole"
+               m.role as "organizationRole",
+               coalesce(array(
+                 select p.permission from core.workspace_role_permissions p
+                  where p.org_id = wm.org_id and p.role_id = wm.role_id
+               ), '{}') as permissions
           from core.workspace_members wm
           join core.membership m
             on m.org_id = wm.org_id and m.user_id = wm.user_id
           join auth.user u on u.id = wm.user_id
-         where wm.org_id = ${orgId} and wm.workspace_id = ${workspaceId}
+         where wm.org_id = ${orgId} and wm.workspace_id = ${managed.workspace.id}
            ${userId === undefined ? sql`` : sql`and wm.user_id = ${userId}`}
          order by lower(u.name), wm.user_id`,
   );
-  return rows;
+  return rows.map(({ permissions, ...member }) => {
+    // Rule 3, and rule 1 for changing.
+    const stronger = !covers(managed, permissions);
+    const self = member.userId === managed.actorId;
+    return {
+      ...member,
+      canChange: managed.all || (!self && !stronger),
+      canRemove: managed.all || self || !stronger,
+    };
+  });
 }
 
 export interface WorkspaceMembers {
   members: WorkspaceMember[];
-  /** The open roles a member can be given. */
+  /** The open roles of the organization. */
   roles: { id: string; key: string | null; name: string | null }[];
+  /** The open roles the caller may give (rule 2). */
+  assignableRoleIds: string[];
 }
 
 /** The members of the workspace numbered `number`, and the open roles. */
@@ -343,19 +430,29 @@ export function listWorkspaceMembers(
   number: number,
 ): Promise<WorkspaceMembers> {
   return asWorkspaceUser(db, orgId, actorId, async (tx) => {
-    const workspace = await manageableWorkspace(tx, orgId, number);
-    const roles = await tx
-      .select({
-        id: workspaceRoles.id,
-        key: workspaceRoles.key,
-        name: workspaceRoles.name,
-      })
-      .from(workspaceRoles)
-      .where(
-        and(eq(workspaceRoles.orgId, orgId), isNull(workspaceRoles.archivedAt)),
-      )
-      .orderBy(workspaceRoles.position, workspaceRoles.createdAt);
-    return { members: await readMembers(tx, orgId, workspace.id), roles };
+    const managed = await manageableWorkspace(tx, orgId, actorId, number);
+    const { rows: roles } = await tx.execute<{
+      id: string;
+      key: string | null;
+      name: string | null;
+      permissions: string[];
+    }>(
+      sql`select r.id, r.key, r.name,
+                 coalesce(array(
+                   select p.permission from core.workspace_role_permissions p
+                    where p.org_id = r.org_id and p.role_id = r.id
+                 ), '{}') as permissions
+            from core.workspace_roles r
+           where r.org_id = ${orgId} and r.archived_at is null
+           order by r.position, r.created_at, r.id`,
+    );
+    return {
+      members: await readMembers(tx, orgId, managed),
+      roles: roles.map(({ id, key, name }) => ({ id, key, name })),
+      assignableRoleIds: roles
+        .filter(({ permissions }) => covers(managed, permissions))
+        .map(({ id }) => id),
+    };
   });
 }
 
@@ -377,17 +474,19 @@ async function requireOpenRole(
 async function memberView(
   tx: Transaction,
   orgId: string,
-  workspaceId: string,
+  managed: Managed,
   userId: string,
 ): Promise<WorkspaceMember> {
-  const [member] = await readMembers(tx, orgId, workspaceId, userId);
+  const [member] = await readMembers(tx, orgId, managed, userId);
   if (!member) throw new CoreError("error.workspace.member_not_found", 404);
   return member;
 }
 
 /**
  * Adds a member of the organization to the workspace numbered `number`
- * with a role, as `actorId`, who may manage its members.
+ * with a role, as `actorId`, who may manage its members and, unless an
+ * owner or admin, give that role (rule 2) to someone other than themselves
+ * (rule 1).
  */
 export function addWorkspaceMember(
   db: Database,
@@ -398,7 +497,8 @@ export function addWorkspaceMember(
 ): Promise<WorkspaceMember> {
   return checked(() =>
     asWorkspaceUser(db, orgId, actorId, async (tx) => {
-      const workspace = await manageableWorkspace(tx, orgId, number);
+      const managed = await manageableWorkspace(tx, orgId, actorId, number);
+      if (!managed.all && userId === actorId) throw ownRole();
       const [member] = await tx
         .select({ userId: membership.userId })
         .from(membership)
@@ -407,20 +507,24 @@ export function addWorkspaceMember(
         throw new CoreError("error.organization.member_not_found", 404);
       }
       await requireOpenRole(tx, orgId, roleId);
+      await requireAssignable(tx, orgId, managed, roleId);
       const added = await tx
         .insert(workspaceMembers)
-        .values({ orgId, workspaceId: workspace.id, userId, roleId })
+        .values({ orgId, workspaceId: managed.workspace.id, userId, roleId })
         .onConflictDoNothing()
         .returning({ userId: workspaceMembers.userId });
       if (added.length === 0) {
         throw new CoreError("error.workspace.member_exists", 409);
       }
-      await recordAccess(tx, orgId, actorId, "workspace", workspace.id, {
-        action: "member.added",
-        userId,
-        roleId,
-      });
-      return memberView(tx, orgId, workspace.id, userId);
+      await recordAccess(
+        tx,
+        orgId,
+        actorId,
+        "workspace",
+        managed.workspace.id,
+        { action: "member.added", userId, roleId },
+      );
+      return memberView(tx, orgId, managed, userId);
     }),
   );
 }
@@ -447,7 +551,12 @@ async function lockMember(
   return row.roleId;
 }
 
-/** Gives a member of the workspace numbered `number` another role. */
+/**
+ * Gives a member of the workspace numbered `number` another role. Unless an
+ * owner or admin, the caller may not change their own role (rule 1), and
+ * both the member's current role and the new one must be within the
+ * caller's permissions there (rules 3 and 2).
+ */
 export function changeWorkspaceMember(
   db: Database,
   orgId: string,
@@ -457,10 +566,14 @@ export function changeWorkspaceMember(
 ): Promise<WorkspaceMember> {
   return checked(() =>
     asWorkspaceUser(db, orgId, actorId, async (tx) => {
-      const workspace = await manageableWorkspace(tx, orgId, number);
+      const managed = await manageableWorkspace(tx, orgId, actorId, number);
+      if (!managed.all && userId === actorId) throw ownRole();
+      const { workspace } = managed;
       const from = await lockMember(tx, orgId, workspace.id, userId);
+      await requireAssignable(tx, orgId, managed, from);
       if (from !== roleId) {
         await requireOpenRole(tx, orgId, roleId);
+        await requireAssignable(tx, orgId, managed, roleId);
         await tx
           .update(workspaceMembers)
           .set({ roleId })
@@ -478,13 +591,15 @@ export function changeWorkspaceMember(
           to: roleId,
         });
       }
-      return memberView(tx, orgId, workspace.id, userId);
+      return memberView(tx, orgId, managed, userId);
     }),
   );
 }
 
 /**
- * Removes `userId` from the workspace numbered `number`. Refused with
+ * Removes `userId` from the workspace numbered `number`. Unless an owner or
+ * admin, the caller removes only themselves or a member whose role is
+ * within their permissions there (rule 3). Refused with
  * `error.workspace.only_workspace` while it is the organization's only open
  * workspace: then every member stays in it (#105, section 6).
  */
@@ -497,8 +612,12 @@ export function removeWorkspaceMember(
 ): Promise<void> {
   return asWorkspaceUser(db, orgId, actorId, async (tx) => {
     await lockOpenWorkspaces(tx, orgId);
-    const workspace = await manageableWorkspace(tx, orgId, number);
+    const managed = await manageableWorkspace(tx, orgId, actorId, number);
+    const { workspace } = managed;
     const roleId = await lockMember(tx, orgId, workspace.id, userId);
+    if (userId !== actorId) {
+      await requireAssignable(tx, orgId, managed, roleId);
+    }
     if (!workspace.archivedAt) {
       const open = await asWholeOrganization(tx, () =>
         tx
@@ -601,7 +720,7 @@ export function workspaceAccessHistory(
   query: AccessHistoryQuery,
 ): Promise<AccessHistoryPage> {
   return asWorkspaceUser(db, orgId, actorId, async (tx) => {
-    const workspace = await manageableWorkspace(tx, orgId, number);
+    const { workspace } = await manageableWorkspace(tx, orgId, actorId, number);
     return readHistory(
       tx,
       orgId,

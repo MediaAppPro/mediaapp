@@ -111,6 +111,14 @@ export const workspaceMember = z.object({
    * permission through it, and the page shows it instead of `roleId`.
    */
   organizationRole: role,
+  /**
+   * Whether the caller may give them another role: never their own row,
+   * and only when their role is within the caller's permissions there,
+   * unless the caller is an owner or admin.
+   */
+  canChange: z.boolean(),
+  /** Whether the caller may remove them: themselves, or as `canChange`. */
+  canRemove: z.boolean(),
 });
 export type WorkspaceMember = z.infer<typeof workspaceMember>;
 
@@ -168,7 +176,8 @@ export const workspaceRoutes = defineRoutes({
   },
 
   // Owners, admins and those who hold `workspace.members.manage` in the
-  // workspace. `roles` are the open roles a member can be given.
+  // workspace. `roles` are the open roles; `assignableRoleIds` those the
+  // caller may give, whose permissions are all among the caller's there.
   listWorkspaceMembers: {
     method: "GET",
     url: "/api/organizations/current/workspaces/:number/members",
@@ -178,6 +187,7 @@ export const workspaceRoutes = defineRoutes({
         200: z.object({
           members: z.array(workspaceMember),
           roles: z.array(roleSummary),
+          assignableRoleIds: z.array(id),
         }),
       },
     },

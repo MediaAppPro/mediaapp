@@ -40,8 +40,15 @@ const notes = defineModule({
       scope: "workspace",
       defaultRoles: ["contributor"],
     },
+    {
+      key: "notes.task.approve",
+      scope: "workspace",
+      defaultRoles: ["manager"],
+    },
   ],
 });
+const APPROVE = "notes.task.approve";
+const EDIT = "notes.task.edit";
 
 type Method = "GET" | "POST" | "PATCH" | "DELETE";
 
@@ -573,6 +580,8 @@ describe("workspace, member and role routes", () => {
         name: "Admin",
         roleId: roles["reviewer"],
         organizationRole: "admin",
+        canChange: true,
+        canRemove: true,
       });
       const again = await call(
         "POST",
@@ -590,10 +599,10 @@ describe("workspace, member and role routes", () => {
         "PATCH",
         `/workspaces/${STUDIO}/members/${ids["Admin"]}`,
         manager,
-        { roleId: roles["contributor"] },
+        { roleId: roles["manager"] },
       );
       expect(changed.statusCode).toBe(200);
-      expect(changed.json().roleId).toBe(roles["contributor"]);
+      expect(changed.json().roleId).toBe(roles["manager"]);
 
       const removed = await call(
         "DELETE",
@@ -613,7 +622,7 @@ describe("workspace, member and role routes", () => {
           {
             action: "member.removed",
             userId: ids["Admin"],
-            roleId: roles["contributor"],
+            roleId: roles["manager"],
           },
         ],
         [
@@ -622,7 +631,7 @@ describe("workspace, member and role routes", () => {
             action: "member.role_changed",
             userId: ids["Admin"],
             from: roles["reviewer"],
-            to: roles["contributor"],
+            to: roles["manager"],
           },
         ],
         [
@@ -753,7 +762,7 @@ describe("workspace, member and role routes", () => {
         permissions: string[];
       };
       expect(role).toMatchObject({ key: null, name: "Lead", archived: false });
-      expect(role.permissions).toEqual([MANAGE_MEMBERS]);
+      expect(role.permissions).toEqual([APPROVE, MANAGE_MEMBERS]);
       const renamed = await call(
         "PATCH",
         `/workspace-roles/${role.id}`,
@@ -775,7 +784,7 @@ describe("workspace, member and role routes", () => {
             action: "role.created",
             name: "Lead",
             copiedFrom: roles["manager"],
-            permissions: [MANAGE_MEMBERS],
+            permissions: [APPROVE, MANAGE_MEMBERS],
           },
         ],
       ]);
@@ -794,6 +803,7 @@ describe("workspace, member and role routes", () => {
       expect(response.json().permissions).toEqual([
         { key: MANAGE_MEMBERS, moduleId: "core" },
         { key: "notes.task.edit", moduleId: "notes" },
+        { key: APPROVE, moduleId: "notes" },
       ]);
     });
 
@@ -1002,6 +1012,175 @@ describe("workspace, member and role routes", () => {
         outsider,
       );
       expect(again.json().code).toBe("error.workspace.only_workspace");
+    });
+  });
+
+  describe("what a manager below owner and admin may do (#119)", () => {
+    /** Plain is a reviewer here, and reviewers hold the right to manage. */
+    let lab: number;
+    const OWN_ROLE = JSON.stringify({
+      code: "error.workspace.own_role",
+      params: {},
+    });
+    const NOT_ALLOWED = JSON.stringify({
+      code: "error.workspace.role_not_allowed",
+      params: {},
+    });
+
+    const members = (cookie: string) =>
+      call("GET", `/workspaces/${lab}/members`, cookie);
+    const add = (cookie: string, user: string, role: string) =>
+      call("POST", `/workspaces/${lab}/members`, cookie, {
+        userId: ids[user],
+        roleId: roles[role],
+      });
+    const change = (cookie: string, user: string, role: string) =>
+      call("PATCH", `/workspaces/${lab}/members/${ids[user]}`, cookie, {
+        roleId: roles[role],
+      });
+    const remove = (cookie: string, user: string) =>
+      call("DELETE", `/workspaces/${lab}/members/${ids[user]}`, cookie);
+    const snapshot = () =>
+      asCore<{ n: string }>(
+        orgA,
+        sql`select (select count(*) from core.access_history)::text ||
+                   (select string_agg(user_id::text || role_id::text, ',' order by user_id)
+                      from core.workspace_members m
+                      join core.workspaces w on w.org_id = m.org_id and w.id = m.workspace_id
+                     where w.org_id = ${orgA} and w.number = ${lab}) as n`,
+      );
+
+    beforeAll(async () => {
+      const created = await call("POST", "/workspaces", owner, { name: "Lab" });
+      expect(created.statusCode).toBe(201);
+      lab = created.json().number;
+      expect((await add(owner, "Plain", "reviewer")).statusCode).toBe(201);
+      expect((await add(owner, "Manager", "manager")).statusCode).toBe(201);
+      // Reviewers may manage members and edit tasks; managers also approve.
+      const granted = await call(
+        "PATCH",
+        `/workspace-roles/${roles["reviewer"]}/permissions`,
+        owner,
+        { grant: [MANAGE_MEMBERS, EDIT] },
+      );
+      expect(granted.json().permissions).toEqual([EDIT, MANAGE_MEMBERS]);
+    });
+
+    it("tells the page which roles the caller may give and whom they may change", async () => {
+      const own = (await members(plain)).json() as {
+        members: { userId: string; canChange: boolean; canRemove: boolean }[];
+        assignableRoleIds: string[];
+      };
+      expect(own.assignableRoleIds).toContain(roles["contributor"]);
+      expect(own.assignableRoleIds).toContain(roles["reviewer"]);
+      expect(own.assignableRoleIds).not.toContain(roles["manager"]);
+      const flags = (user: string) =>
+        own.members.find(({ userId }) => userId === ids[user]);
+      expect(flags("Plain")).toMatchObject({
+        canChange: false,
+        canRemove: true,
+      });
+      expect(flags("Manager")).toMatchObject({
+        canChange: false,
+        canRemove: false,
+      });
+
+      const asAdmin = (await members(admin)).json() as typeof own;
+      expect(asAdmin.assignableRoleIds).toContain(roles["manager"]);
+      expect(
+        asAdmin.members.every(
+          ({ canChange, canRemove }) => canChange && canRemove,
+        ),
+      ).toBe(true);
+    });
+
+    it("refuses a reviewer changing their own role, to manager or any other", async () => {
+      const before = await snapshot();
+      for (const role of ["manager", "contributor", "reviewer"]) {
+        expect((await change(plain, "Plain", role)).body).toBe(OWN_ROLE);
+      }
+      expect((await change(plain, "Plain", "manager")).statusCode).toBe(403);
+      expect(await snapshot()).toEqual(before);
+    });
+
+    it("refuses a reviewer giving manager to someone else", async () => {
+      const before = await snapshot();
+      const added = await add(plain, "Other", "manager");
+      expect({ status: added.statusCode, body: added.body }).toEqual({
+        status: 403,
+        body: NOT_ALLOWED,
+      });
+      expect(await snapshot()).toEqual(before);
+    });
+
+    it("lets a reviewer add, change and remove a contributor or reviewer their role covers", async () => {
+      expect((await add(plain, "Other", "contributor")).statusCode).toBe(201);
+      const promoted = await change(plain, "Other", "manager");
+      expect({ status: promoted.statusCode, body: promoted.body }).toEqual({
+        status: 403,
+        body: NOT_ALLOWED,
+      });
+      const changed = await change(plain, "Other", "reviewer");
+      expect(changed.statusCode).toBe(200);
+      expect(changed.json()).toMatchObject({
+        roleId: roles["reviewer"],
+        canChange: true,
+        canRemove: true,
+      });
+      expect((await remove(plain, "Other")).statusCode).toBe(204);
+    });
+
+    it("refuses a reviewer demoting or removing a manager", async () => {
+      const before = await snapshot();
+      for (const response of [
+        await change(plain, "Manager", "contributor"),
+        await change(plain, "Manager", "reviewer"),
+        await remove(plain, "Manager"),
+      ]) {
+        expect({ status: response.statusCode, body: response.body }).toEqual({
+          status: 403,
+          body: NOT_ALLOWED,
+        });
+      }
+      expect(await snapshot()).toEqual(before);
+    });
+
+    it("lets an admin do all of it, to themselves too", async () => {
+      expect((await change(admin, "Manager", "contributor")).statusCode).toBe(
+        200,
+      );
+      expect((await change(admin, "Manager", "manager")).statusCode).toBe(200);
+      expect((await add(admin, "Other", "manager")).statusCode).toBe(201);
+      expect((await change(admin, "Other", "contributor")).statusCode).toBe(
+        200,
+      );
+      expect((await remove(admin, "Other")).statusCode).toBe(204);
+      expect((await add(admin, "Admin", "manager")).statusCode).toBe(201);
+      expect((await change(admin, "Admin", "reviewer")).statusCode).toBe(200);
+      expect((await remove(admin, "Admin")).statusCode).toBe(204);
+    });
+
+    it("refuses a role the caller could give a moment ago once their role loses a permission", async () => {
+      expect((await add(plain, "Other", "contributor")).statusCode).toBe(201);
+      expect((await remove(plain, "Other")).statusCode).toBe(204);
+      const revoked = await call(
+        "PATCH",
+        `/workspace-roles/${roles["reviewer"]}/permissions`,
+        admin,
+        { revoke: [EDIT] },
+      );
+      expect(revoked.json().permissions).toEqual([MANAGE_MEMBERS]);
+      expect((await add(plain, "Other", "contributor")).body).toBe(NOT_ALLOWED);
+      const listed = (await members(plain)).json() as {
+        assignableRoleIds: string[];
+      };
+      expect(listed.assignableRoleIds).not.toContain(roles["contributor"]);
+      expect(listed.assignableRoleIds).toContain(roles["reviewer"]);
+    });
+
+    it("still lets a reviewer remove themselves", async () => {
+      expect((await remove(plain, "Plain")).statusCode).toBe(204);
+      expect((await members(plain)).body).toBe(NOT_MEMBER);
     });
   });
 });
