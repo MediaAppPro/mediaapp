@@ -374,7 +374,31 @@ async function requireAssignable(
   }
 }
 
-/** The members of a workspace, or only `userId`, as the members page shows them. */
+/**
+ * Whether `workspace` is the organization's only open workspace, which
+ * every member belongs to and no one is removed from (#105, section 6).
+ */
+async function onlyOpenWorkspace(
+  tx: Transaction,
+  orgId: string,
+  workspace: Pick<WorkspaceRow, "archivedAt">,
+): Promise<boolean> {
+  if (workspace.archivedAt) return false;
+  const open = await asWholeOrganization(tx, () =>
+    tx
+      .select({ id: workspaces.id })
+      .from(workspaces)
+      .where(and(eq(workspaces.orgId, orgId), isNull(workspaces.archivedAt)))
+      .limit(2),
+  );
+  return open.length < 2;
+}
+
+/**
+ * The members of a workspace, or only `userId`, as the members page shows
+ * them. In the organization's only open workspace no one can be removed,
+ * the caller included, whoever they are.
+ */
 async function readMembers(
   tx: Transaction,
   orgId: string,
@@ -402,6 +426,7 @@ async function readMembers(
            ${userId === undefined ? sql`` : sql`and wm.user_id = ${userId}`}
          order by lower(u.name), wm.user_id`,
   );
+  const only = await onlyOpenWorkspace(tx, orgId, managed.workspace);
   return rows.map(({ permissions, ...member }) => {
     // Rule 3, and rule 1 for changing.
     const stronger = !covers(managed, permissions);
@@ -409,7 +434,7 @@ async function readMembers(
     return {
       ...member,
       canChange: managed.all || (!self && !stronger),
-      canRemove: managed.all || self || !stronger,
+      canRemove: !only && (managed.all || self || !stronger),
     };
   });
 }
@@ -618,19 +643,8 @@ export function removeWorkspaceMember(
     if (userId !== actorId) {
       await requireAssignable(tx, orgId, managed, roleId);
     }
-    if (!workspace.archivedAt) {
-      const open = await asWholeOrganization(tx, () =>
-        tx
-          .select({ id: workspaces.id })
-          .from(workspaces)
-          .where(
-            and(eq(workspaces.orgId, orgId), isNull(workspaces.archivedAt)),
-          )
-          .limit(2),
-      );
-      if (open.length < 2) {
-        throw new CoreError("error.workspace.only_workspace", 409);
-      }
+    if (await onlyOpenWorkspace(tx, orgId, workspace)) {
+      throw new CoreError("error.workspace.only_workspace", 409);
     }
     await tx
       .delete(workspaceMembers)

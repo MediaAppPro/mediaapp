@@ -116,7 +116,7 @@ export interface WorkspacePageData {
   history: AccessHistoryPage;
   /**
    * Whether it is the organization's only open workspace, which everyone
-   * belongs to and no one is removed from. Known to owners and admins.
+   * belongs to and no one is removed from.
    */
   only: boolean;
 }
