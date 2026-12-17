@@ -259,6 +259,26 @@ describe("workspace, member and role routes", () => {
     await database.drop();
   });
 
+  it("counts each role's holders once per person, archived workspaces too", async () => {
+    const listed = await call("GET", "/workspace-roles", owner);
+    expect(listed.statusCode).toBe(200);
+    const holders = Object.fromEntries(
+      (listed.json().roles as { key: string; holders: number }[]).map(
+        ({ key, holders: count }) => [key, count],
+      ),
+    );
+    // Manager in Studio and the archived Old, Other in Promo; everyone in
+    // workspace 0 as contributor, Plain in Studio too; no reviewer.
+    expect(holders).toEqual({ manager: 2, contributor: 5, reviewer: 0 });
+    const reviewer = await call(
+      "PATCH",
+      `/workspace-roles/${roles["reviewer"]}/permissions`,
+      owner,
+      { grant: [] },
+    );
+    expect(reviewer.json()).toMatchObject({ holders: 0 });
+  });
+
   describe("the one refusal for a workspace", () => {
     /**
      * Who may not act on the workspace, and the member each case aims at:

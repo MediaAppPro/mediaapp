@@ -52,6 +52,7 @@ import {
   accessEntries,
   layoutWorkspaces,
   workspaceMembers,
+  rolePermissions,
   workspaceRoles,
 } from "./workspaces.ts";
 import { LAYOUT_PAGES, type LayoutPage } from "./pages.ts";
@@ -163,7 +164,7 @@ function fakeApi(mode: "answer" | "wait" | "fail"): Api {
       return { entries: accessEntries(user.id), nextCursor: "more" };
     }
     if (route === workspaceRoutes.listWorkspaceRoles) {
-      return { roles: workspaceRoles, permissions: [] };
+      return { roles: workspaceRoles, permissions: rolePermissions };
     }
     if (route === emailRoutes.getEmailStatus) {
       return { status: page === "email-invalid" ? "invalid" : "configured" };
@@ -326,6 +327,11 @@ const inside: Partial<Record<LayoutPage, Inside>> = {
   "workspace-manager": {
     path: "/settings/workspaces/2",
     bootstrap: manager,
+    api: "answer",
+  },
+  roles: {
+    path: "/settings/roles",
+    bootstrap: owner(ALL),
     api: "answer",
   },
   "access-history": {

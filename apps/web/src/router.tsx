@@ -101,6 +101,8 @@ import {
   WorkspacesLoading,
   WorkspacesPage,
 } from "./pages/workspaces.tsx";
+import { RolesFailed, RolesLoading, RolesPage } from "./pages/roles.tsx";
+import { listRoles } from "./role-admin.ts";
 import { ProfileSaver, createSaveProfile } from "./profile-saver.ts";
 import { Shell } from "./shell/shell.tsx";
 import {
@@ -331,6 +333,33 @@ function createRouteTree(moduleRoutes: (root: AnyRoute) => AnyRoute[]) {
     pendingComponent: WorkspaceLoading,
     errorComponent: WorkspaceFailed,
   });
+  // The workspace roles and their permissions (#105, decision 4), for
+  // owners and admins. Disabled modules' permissions are not shown.
+  const rolesPage = createRoute({
+    getParentRoute: () => root,
+    path: "settings/roles",
+    beforeLoad: ({ context }) => {
+      if (!isAdmin(context.role)) throw notFound();
+    },
+    loader: async ({ context }) => {
+      const { api } = context;
+      if (!api) throw notFound();
+      const [listed, modules] = await Promise.all([
+        listRoles(api),
+        listModules(api),
+        context.loadModuleNames?.(),
+      ]);
+      return {
+        ...listed,
+        enabled: new Set(
+          modules.filter((one) => one.enabled).map((one) => one.id),
+        ),
+      };
+    },
+    component: RolesPage,
+    pendingComponent: RolesLoading,
+    errorComponent: RolesFailed,
+  });
   // Every access change (#105, decision 15), for owners and admins.
   const accessHistoryPage = createRoute({
     getParentRoute: () => root,
@@ -500,6 +529,7 @@ function createRouteTree(moduleRoutes: (root: AnyRoute) => AnyRoute[]) {
     modules,
     workspaces,
     workspace,
+    rolesPage,
     accessHistoryPage,
     email,
     items,

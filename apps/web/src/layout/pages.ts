@@ -12,6 +12,7 @@ export const LAYOUT_PAGES = [
   "workspaces-one",
   "workspace",
   "workspace-manager",
+  "roles",
   "access-history",
   "loading",
   "failed",

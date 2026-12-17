@@ -141,6 +141,11 @@ export const workspaceRole = roleSummary.extend({
   archived: z.boolean(),
   /** The permissions it holds, declared or not. */
   permissions: z.array(z.string()),
+  /**
+   * How many people hold it directly, in any workspace, archived ones too:
+   * a role anyone holds cannot be archived.
+   */
+  holders: z.number().int().min(0),
 });
 export type WorkspaceRole = z.infer<typeof workspaceRole>;
 
