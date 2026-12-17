@@ -6,7 +6,10 @@ import { useTranslation } from "react-i18next";
 const item =
   "inline-flex min-block-11 items-center rounded-full px-4 text-sm font-medium text-muted-foreground transition-colors duration-base ease-out hover:text-foreground aria-[current=page]:bg-block aria-[current=page]:text-foreground";
 
-/** Below 1024px: equal segments on a full-width track, as tabs are. */
+/**
+ * Below 1024px: equal segments on a full-width track, as tabs are. With
+ * more pages than fit side by side the track takes a second row.
+ */
 const segment =
   "flex min-block-11 min-inline-0 items-center justify-center rounded-full px-3 text-sm font-medium text-muted-foreground transition-colors duration-base ease-out aria-[current=page]:text-foreground";
 
@@ -20,8 +23,14 @@ export function SettingsNav() {
       <Link to="/settings/members" className={className}>
         <span className="truncate">{t("app.members.title")}</span>
       </Link>
+      <Link to="/settings/workspaces" className={className}>
+        <span className="truncate">{t("app.workspaces.title")}</span>
+      </Link>
       <Link to="/settings/modules" className={className}>
         <span className="truncate">{t("app.modules.title")}</span>
+      </Link>
+      <Link to="/settings/access-history" className={className}>
+        <span className="truncate">{t("app.access.title")}</span>
       </Link>
       {emailSettings ? (
         <Link to="/settings/email" className={className}>
@@ -34,7 +43,7 @@ export function SettingsNav() {
     return (
       <nav
         aria-label={t("app.nav.settings")}
-        className="relative isolate grid auto-cols-fr grid-flow-col rounded-full bg-muted p-1"
+        className="relative isolate grid grid-cols-[repeat(auto-fit,minmax(7.5rem,1fr))] rounded-3xl bg-muted p-1"
       >
         {links(segment)}
         <SlidingIndicator className="rounded-full bg-card shadow-thumb inset-shadow-rim" />

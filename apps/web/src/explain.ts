@@ -62,6 +62,16 @@ export const EXPLAINED_ERRORS: readonly string[] = [
   "error.session.not_kept",
   "error.setup.completed",
   "error.setup.token_invalid",
+  "error.workspace.main_kept",
+  "error.workspace.member_exists",
+  "error.workspace.member_not_found",
+  "error.workspace.name_taken",
+  "error.workspace.not_member",
+  "error.workspace.only_workspace",
+  "error.workspace.own_role",
+  "error.workspace.role_not_allowed",
+  "error.workspace_role.archived",
+  "error.workspace_role.not_found",
 ];
 
 export const GENERAL_ERROR = "app.error.general";
