@@ -20,6 +20,7 @@ import {
   type HistoryNames,
   actorName,
   describeChange,
+  personName,
   roleName,
   workspaceName,
 } from "../workspace-admin.ts";
@@ -68,7 +69,7 @@ export function HistoryList(props: {
             <span className="text-sm">
               {/* A person's name is kept apart; the app's own words are not. */}
               {entry.actorId !== null &&
-              props.names.people.has(entry.actorId) &&
+              personName(props.names, entry.actorId) !== undefined &&
               entry.actorId !== props.names.viewerId ? (
                 <bdi className="font-medium">
                   {actorName(t, entry.actorId, props.names)}

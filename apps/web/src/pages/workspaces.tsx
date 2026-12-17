@@ -496,7 +496,11 @@ export function WorkspaceList(props: {
                   ? "app.workspaces.create"
                   : "app.workspaces.rename.save",
               )}
-              initial={shown.kind === "create" ? "" : shownName}
+              // A starting name is not prefilled: saved as it is shown, it
+              // would stay in one language for everyone.
+              initial={
+                shown.kind === "create" ? "" : (shown.workspace.name ?? "")
+              }
               onSave={async (name) => {
                 if (shown.kind === "create") await props.onCreate(name);
                 else await props.onRename(shown.workspace.number, name);

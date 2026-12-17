@@ -260,6 +260,15 @@ const isolate = (name: string): string => `\u2068${name}\u2069`;
 const text = (value: unknown): string | null =>
   typeof value === "string" ? value : null;
 
+/** A person's name, when they are a member and it says something. */
+export function personName(
+  names: Pick<HistoryNames, "people">,
+  userId: string,
+): string | undefined {
+  const name = names.people.get(userId);
+  return name?.trim() ? name : undefined;
+}
+
 /** Who made a change. */
 export function actorName(
   t: TFunction,
@@ -268,7 +277,7 @@ export function actorName(
 ): string {
   if (actorId === null) return t("app.access.nobody");
   if (actorId === names.viewerId) return t("app.access.you");
-  return names.people.get(actorId) ?? t("app.access.member");
+  return personName(names, actorId) ?? t("app.access.member");
 }
 
 /**
@@ -283,7 +292,7 @@ export function describeChange(
 ): string {
   const { change } = entry;
   const person = (id: unknown) =>
-    isolate(names.people.get(text(id) ?? "") ?? t("app.access.former"));
+    isolate(personName(names, text(id) ?? "") ?? t("app.access.former"));
   const role = (id: unknown) =>
     isolate(
       roleName(
@@ -347,11 +356,20 @@ export function describeChange(
         return t("app.access.role.created", {
           name: written(change["name"]),
         });
-      case "role.renamed":
+      case "role.renamed": {
+        // A starting role renamed had no name of its own: its starting one.
+        const renamedRole = names.roles.find(
+          (one) => one.id === entry.subjectId,
+        );
+        const from = text(change["from"]);
         return t("app.access.role.renamed", {
-          from: written(change["from"]),
+          from:
+            from === null && renamedRole?.key
+              ? isolate(roleName(t, { ...renamedRole, name: null }))
+              : written(change["from"]),
           to: written(change["to"]),
         });
+      }
       case "role.archived":
         return t("app.access.role.archived");
       case "role.restored":

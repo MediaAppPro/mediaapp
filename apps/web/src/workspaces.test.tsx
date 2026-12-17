@@ -383,6 +383,14 @@ describe("what a workspace's members page offers", () => {
     expect(
       tagWith(rowOf(two.html, "Ana"), 'aria-label="Remove Ana"'),
     ).not.toContain(disabled);
+    // An archived workspace is never the only one: its people can go.
+    const archived = await renderAt("/settings/workspaces/1", "owner", {
+      workspaces: [workspace(0), workspace(1, { archived: true })],
+    });
+    expect(archived.html).not.toContain(line);
+    expect(
+      tagWith(rowOf(archived.html, "Ana"), 'aria-label="Remove Ana"'),
+    ).not.toContain(disabled);
     expect(onlyOneOpen([workspace(0), workspace(1)])).toBe(false);
     expect(onlyOneOpen([workspace(0)])).toBe(true);
   });
@@ -515,6 +523,23 @@ describe("Settings → Access history", () => {
     expect(words(describeChange(en.t, renamed, names, false))).toBe(
       "Renamed it from Workspace to Head office",
     );
+    const role: AccessHistoryEntry = {
+      ...changed,
+      subjectType: "workspace_role",
+      subjectId: MANAGER,
+      workspaceNumber: null,
+      change: { action: "role.renamed", from: null, to: "Lead" },
+    };
+    expect(
+      words(
+        describeChange(
+          en.t,
+          role,
+          { ...names, roles: [{ id: MANAGER, key: "manager", name: "Lead" }] },
+          true,
+        ),
+      ),
+    ).toBe("Lead: Renamed it from Manager to Lead");
     const gone: AccessHistoryEntry = {
       ...changed,
       change: { action: "member.removed", userId: "someone-else" },

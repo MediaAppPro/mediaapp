@@ -4,6 +4,7 @@ import {
   type Role,
   type SessionUser,
   type VisibleWorkspace,
+  accountRoutes,
   itemRoutes,
   notificationRoutes,
   profileRoutes,
@@ -296,25 +297,30 @@ function createRouteTree(moduleRoutes: (root: AnyRoute) => AnyRoute[]) {
       if (!api) throw notFound();
       const number = workspaceNumber(params.number);
       const admin = isAdmin(context.role);
-      const [members, people, history, listed] = await Promise.all([
+      const [members, names, history, listed] = await Promise.all([
         listWorkspaceMembers(api, number),
-        loadPeople(api),
+        // Every member, a blank name too: each can be added.
+        api(accountRoutes.listMemberNames),
         workspaceHistory(api, number),
         admin ? listWorkspaces(api) : context.workspaces,
       ]).catch(absentWhenRefused);
+      const workspace = listed.find((one) => one.number === number) ?? {
+        id: "",
+        number,
+        key: null,
+        name: null,
+        archived: false,
+      };
       return {
-        workspace: listed.find((one) => one.number === number) ?? {
-          id: "",
-          number,
-          key: null,
-          name: null,
-          archived: false,
-        },
+        workspace,
         members,
-        people,
+        people: new Map(
+          names.members.map(({ userId, name }) => [userId, name] as const),
+        ),
         history,
         // Only owners and admins see every workspace, so only they know.
-        only: admin && onlyOneOpen(listed),
+        // An archived workspace is never the only open one.
+        only: admin && !workspace.archived && onlyOneOpen(listed),
       };
     },
     component: WorkspacePage,

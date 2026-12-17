@@ -536,7 +536,11 @@ export function WorkspaceMemberList(props: {
   const inside = new Set(members.members.map((member) => member.userId));
   const candidates = [...people]
     .filter(([userId]) => !inside.has(userId))
-    .map(([userId, person]) => ({ userId, name: person }))
+    // A blank name still stands for someone who can be added.
+    .map(([userId, person]) => ({
+      userId,
+      name: person.trim() ? person : t("app.access.member"),
+    }))
     .sort((a, b) => a.name.localeCompare(b.name));
   const addBlocked =
     candidates.length === 0
