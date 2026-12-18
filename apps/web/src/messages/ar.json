@@ -608,6 +608,7 @@
   "app.error.workspace.own_role": "لا يمكنك تغيير دورك في مساحة العمل هذه.",
   "app.error.workspace.role_not_allowed": "لهذا الدور، أو لدور هذا العضو، صلاحيات لا تملكها هنا.",
   "app.error.workspace.only_workspace": "الجميع في مساحة العمل الوحيدة، فلا يمكن إزالة أحد منها.",
+  "app.error.workspace.archived": "مساحة العمل هذه مؤرشفة. اختر مساحة مفتوحة.",
   "app.error.workspace.main_kept": "لا يمكن أرشفة مساحة العمل الرئيسية.",
   "app.error.workspace.name_taken": "توجد مساحة عمل أخرى بهذا الاسم.",
   "app.error.workspace.member_exists": "هذا الشخص موجود في مساحة العمل بالفعل.",

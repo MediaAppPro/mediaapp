@@ -1,11 +1,11 @@
-import type { Bootstrap } from "@mediaapp/shared";
+import { type Bootstrap, WORKSPACE_PERMISSIONS } from "@mediaapp/shared";
 import { and, eq } from "drizzle-orm";
 import { organizationModule } from "../db/schema.ts";
 import type { MembershipServices } from "../organizations/organizations.ts";
 import {
   asWorkspaceUser,
   listVisibleWorkspaces,
-  workspaceGrants,
+  workspaceGrantsIn,
 } from "../workspaces/access.ts";
 import { CORE_PERMISSIONS } from "./core-permissions.ts";
 import type {
@@ -21,8 +21,10 @@ import type { ModuleRegistry } from "./registry.ts";
  * order; the permissions the user holds among core's and theirs, the
  * organization-scoped ones from the role and the workspace-scoped ones in
  * `workspace`, as `ctx.can()` resolves them; and the workspaces the user can
- * open. A disabled module's permissions grant nothing. `workspace` is the
- * one the request's header named, already checked by the guard.
+ * open, with those whose members they may manage (for the switcher's
+ * "Manage members"). A disabled module's permissions grant nothing.
+ * `workspace` is the one the request's header named, already checked by
+ * the guard.
  */
 export async function loadBootstrap(
   services: MembershipServices,
@@ -30,27 +32,35 @@ export async function loadBootstrap(
   orgId: string,
   user: ModuleUser,
   workspace?: ModuleWorkspace,
-): Promise<Pick<Bootstrap, "modules" | "permissions" | "workspaces">> {
-  const { rows, workspaces, grants } = await asWorkspaceUser(
+): Promise<
+  Pick<Bootstrap, "modules" | "permissions" | "workspaces" | "manageMembersIn">
+> {
+  const { rows, workspaces, grantsIn } = await asWorkspaceUser(
     services.db,
     orgId,
     user.id,
-    async (tx) => ({
-      rows: await tx
-        .select({ moduleId: organizationModule.moduleId })
-        .from(organizationModule)
-        .where(
-          and(
-            eq(organizationModule.orgId, orgId),
-            eq(organizationModule.enabled, true),
+    async (tx) => {
+      const visible = await listVisibleWorkspaces(tx, orgId);
+      return {
+        rows: await tx
+          .select({ moduleId: organizationModule.moduleId })
+          .from(organizationModule)
+          .where(
+            and(
+              eq(organizationModule.orgId, orgId),
+              eq(organizationModule.enabled, true),
+            ),
           ),
+        workspaces: visible,
+        grantsIn: await workspaceGrantsIn(
+          tx,
+          orgId,
+          visible.map(({ id }) => id),
         ),
-      workspaces: await listVisibleWorkspaces(tx, orgId),
-      grants: workspace
-        ? await workspaceGrants(tx, orgId, workspace.id)
-        : undefined,
-    }),
+      };
+    },
   );
+  const grants = workspace ? grantsIn.get(workspace.id) : undefined;
   const enabled = new Set(rows.map((row) => row.moduleId));
   const modules = registry.modules.filter(({ id }) => enabled.has(id));
   const held = new Set(grants?.permissions);
@@ -70,5 +80,15 @@ export async function loadBootstrap(
       ...modules.flatMap((manifest) => granted(manifest.permissions ?? [])),
     ],
     workspaces,
+    manageMembersIn: workspaces
+      .filter(({ id }) => {
+        const there = grantsIn.get(id);
+        return (
+          there !== undefined &&
+          (there.all ||
+            there.permissions.includes(WORKSPACE_PERMISSIONS.manageMembers))
+        );
+      })
+      .map(({ number }) => number),
   };
 }

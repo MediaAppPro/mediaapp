@@ -287,6 +287,7 @@ const owner = (modules: string[]): Bootstrap => ({
   permissions: Object.values(ITEM_PERMISSIONS),
   emailSettings: true,
   ...inWorkspace(layoutWorkspaces(true)),
+  manageMembersIn: [],
 });
 
 /** An owner working in workspace 1 of several, with a long name. */
@@ -312,6 +313,7 @@ const manager: Bootstrap = {
   emailSettings: false,
   permissions: [...owner(ALL).permissions, WORKSPACE_PERMISSIONS.manageMembers],
   ...inWorkspace(layoutWorkspaces(false).filter((one) => one.number === 2)),
+  manageMembersIn: [2],
 };
 
 /** The same manager, also in workspace 0, working in workspace 2. */

@@ -9,6 +9,7 @@ import {
 } from "../db/schema.ts";
 import { CoreError } from "../errors.ts";
 import type { ModuleRegistry } from "../modules/registry.ts";
+import { workspaceLabels } from "../workspaces/access.ts";
 
 /** The signed-in user reading their own inbox in one organization. */
 export interface Recipient {
@@ -95,6 +96,7 @@ export function listNotifications(
         params: notifications.params,
         target: notifications.target,
         groupKey: notifications.groupKey,
+        workspaceId: notifications.workspaceId,
         createdAt: notifications.createdAt,
         readAt: notifications.readAt,
         cursor: sql<string>`to_char(${notifications.createdAt} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') || '_' || ${notifications.id}`,
@@ -112,18 +114,32 @@ export function listNotifications(
       .orderBy(desc(notifications.createdAt), desc(notifications.id))
       .limit(limit + 1);
     const page = rows.slice(0, limit);
+    // Named only when the recipient can open the workspace now (#105,
+    // section 2); the Row-Level Security of the workspaces decides.
+    const labels = await workspaceLabels(
+      tx,
+      recipient.orgId,
+      page.flatMap((row) => (row.workspaceId ? [row.workspaceId] : [])),
+    );
     return {
-      notifications: page.map((row): Notification => ({
-        id: row.id,
-        type: row.type,
-        moduleId: row.moduleId,
-        actorId: row.actorId,
-        params: row.params as Notification["params"],
-        target: row.target as Notification["target"],
-        groupKey: row.groupKey,
-        createdAt: row.createdAt.toISOString(),
-        readAt: row.readAt?.toISOString() ?? null,
-      })),
+      notifications: page.map((row): Notification => {
+        const workspace = row.workspaceId
+          ? labels.get(row.workspaceId)
+          : undefined;
+        return {
+          id: row.id,
+          type: row.type,
+          moduleId: row.moduleId,
+          actorId: row.actorId,
+          params: row.params as Notification["params"],
+          target: row.target as Notification["target"],
+          groupKey: row.groupKey,
+          workspace: workspace ?? null,
+          workspaceHidden: row.workspaceId !== null && workspace === undefined,
+          createdAt: row.createdAt.toISOString(),
+          readAt: row.readAt?.toISOString() ?? null,
+        };
+      }),
       nextCursor:
         rows.length > limit ? (page[page.length - 1]?.cursor ?? null) : null,
     };

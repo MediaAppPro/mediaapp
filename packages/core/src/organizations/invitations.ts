@@ -8,6 +8,7 @@ import { hashSecret, newSecret } from "../auth/secret.ts";
 import {
   type Database,
   type Transaction,
+  withActorContext,
   withOrgContext,
 } from "../db/client.ts";
 import {
@@ -27,7 +28,12 @@ import {
 } from "../email/invitation.ts";
 import { EmailCancelled, type EmailKind, queueEmail } from "../email/send.ts";
 import { CoreError } from "../errors.ts";
-import { joinOnlyWorkspace } from "../workspaces/workspaces.ts";
+import { requireInvitableWorkspace } from "../workspaces/manage.ts";
+import {
+  type InvitedWorkspace,
+  isInvitedWorkspaceOpen,
+  joinOnAcceptance,
+} from "../workspaces/workspaces.ts";
 import { languageFor } from "./settings.ts";
 
 /** How long an invitation can be accepted: declared once, in shared. */
@@ -40,6 +46,8 @@ export interface InvitationInput {
   email: string;
   role: Role;
   invitedBy: string;
+  /** Optional: the person joins this workspace with this role. */
+  workspace?: InvitedWorkspace | undefined;
 }
 
 /** Present while the install sends email: the invitation is also emailed. */
@@ -70,6 +78,16 @@ export function invitationLink(orgId: string, secret: string): string {
 
 const invalid = () => new CoreError("error.invitation.invalid", 400);
 
+/** The workspace and role an invitation row names, if any. */
+function invitedWorkspace(row: {
+  workspaceId: string | null;
+  workspaceRoleId: string | null;
+}): InvitedWorkspace | undefined {
+  return row.workspaceId && row.workspaceRoleId
+    ? { workspaceId: row.workspaceId, workspaceRoleId: row.workspaceRoleId }
+    : undefined;
+}
+
 /**
  * The language of an invitation email: the recipient's profile language when
  * they already have an account and chose one, otherwise the organization's
@@ -89,9 +107,12 @@ async function recipientLocale(
 }
 
 /**
- * Revokes any pending invitation for `address` and creates a new one in `tx`.
- * While the install sends email, also queues the invitation email through
- * the outbox and links its delivery record to the invitation.
+ * Revokes any pending invitation for `address` and creates a new one in `tx`,
+ * which acts as `invitedBy`. A workspace it names must be one whose members
+ * `invitedBy` may manage, open, with a role they may give there
+ * (`requireInvitableWorkspace`). While the install sends email, also queues
+ * the invitation email through the outbox and links its delivery record to
+ * the invitation.
  */
 async function inviteIn(
   tx: Transaction,
@@ -100,14 +121,25 @@ async function inviteIn(
     address,
     role,
     invitedBy,
+    workspace,
   }: {
     orgId: string;
     address: string;
     role: Role;
     invitedBy: string;
+    workspace: InvitedWorkspace | undefined;
   },
   emailing: InvitationEmailing | undefined,
 ): Promise<CreatedInvitation> {
+  if (workspace) {
+    await requireInvitableWorkspace(
+      tx,
+      orgId,
+      invitedBy,
+      workspace.workspaceId,
+      workspace.workspaceRoleId,
+    );
+  }
   const secret = newSecret();
   await tx
     .update(invitation)
@@ -127,6 +159,8 @@ async function inviteIn(
       email: address,
       role,
       invitedBy,
+      workspaceId: workspace?.workspaceId.toLowerCase() ?? null,
+      workspaceRoleId: workspace?.workspaceRoleId.toLowerCase() ?? null,
       tokenHash: hashSecret(secret),
       expiresAt: sql`now() + make_interval(days => ${INVITATION_DAYS})`,
     })
@@ -159,7 +193,7 @@ async function inviteIn(
  */
 export async function createInvitation(
   db: Database,
-  { orgId, email, role, invitedBy }: InvitationInput,
+  { orgId, email, role, invitedBy, workspace }: InvitationInput,
   emailing?: InvitationEmailing,
 ): Promise<CreatedInvitation> {
   const address = email.trim().toLowerCase();
@@ -169,8 +203,8 @@ export async function createInvitation(
   if (!ROLES.includes(role)) {
     throw new CoreError("error.invitation.role_invalid", 400);
   }
-  return withOrgContext(db, orgId, (tx) =>
-    inviteIn(tx, { orgId, address, role, invitedBy }, emailing),
+  return withActorContext(db, orgId, { userId: invitedBy }, (tx) =>
+    inviteIn(tx, { orgId, address, role, invitedBy, workspace }, emailing),
   );
 }
 
@@ -184,8 +218,11 @@ export interface InvitationRenewal {
 }
 
 /**
- * Replaces a pending invitation with a new one for the same address and
- * role, as Resend and Copy link do (#104): the old link stops working. With
+ * Replaces a pending invitation with a new one for the same address, role
+ * and workspace, as Resend and Copy link do (#104): the old link stops
+ * working. A workspace it names is checked again for the renewer, as when
+ * it was created; one that, or whose role, was archived since is left out,
+ * as accepting would leave it out. With
  * `emailing` the new invitation is emailed; without, only its link is given.
  * Refuses with `error.invitation.not_found` when the invitation is unknown or
  * was accepted or replaced in the meantime.
@@ -197,9 +234,14 @@ export async function renewInvitation(
 ): Promise<CreatedInvitation> {
   const notFound = () => new CoreError("error.invitation.not_found", 404);
   if (!UUID.test(invitationId)) throw notFound();
-  return withOrgContext(db, orgId, async (tx) => {
+  return withActorContext(db, orgId, { userId: invitedBy }, async (tx) => {
     const [row] = await tx
-      .select({ email: invitation.email, role: invitation.role })
+      .select({
+        email: invitation.email,
+        role: invitation.role,
+        workspaceId: invitation.workspaceId,
+        workspaceRoleId: invitation.workspaceRoleId,
+      })
       .from(invitation)
       .where(
         and(
@@ -213,9 +255,20 @@ export async function renewInvitation(
     if (row.role === "owner" && callerRole !== "owner") {
       throw new CoreError("error.permission.denied", 403);
     }
+    const named = invitedWorkspace(row);
+    const kept =
+      named && (await isInvitedWorkspaceOpen(tx, orgId, named))
+        ? named
+        : undefined;
     return inviteIn(
       tx,
-      { orgId, address: row.email, role: row.role, invitedBy },
+      {
+        orgId,
+        address: row.email,
+        role: row.role,
+        invitedBy,
+        workspace: kept,
+      },
       emailing,
     );
   });
@@ -371,7 +424,9 @@ export interface AcceptingUser {
  * The row is locked and marked accepted in the transaction that creates the
  * membership, so a token works once even under concurrency. A mismatch
  * leaves the invitation usable for the right person. A new member joins
- * the organization's only workspace, if it has one open workspace.
+ * the workspace the invitation names, with its role, while both are still
+ * open; otherwise the organization's only workspace, as contributor, if it
+ * has one open workspace, and none if it has several.
  */
 export async function acceptInvitation(
   db: Database,
@@ -386,6 +441,9 @@ export async function acceptInvitation(
         id: invitation.id,
         email: invitation.email,
         role: invitation.role,
+        invitedBy: invitation.invitedBy,
+        workspaceId: invitation.workspaceId,
+        workspaceRoleId: invitation.workspaceRoleId,
       })
       .from(invitation)
       .where(
@@ -413,7 +471,15 @@ export async function acceptInvitation(
       .values({ orgId, userId: user.id, role: row.role })
       .onConflictDoNothing()
       .returning({ userId: membership.userId });
-    if (joined.length > 0) await joinOnlyWorkspace(tx, orgId, user.id);
+    if (joined.length > 0) {
+      await joinOnAcceptance(
+        tx,
+        orgId,
+        user.id,
+        invitedWorkspace(row),
+        row.invitedBy,
+      );
+    }
     return row.role;
   });
 }

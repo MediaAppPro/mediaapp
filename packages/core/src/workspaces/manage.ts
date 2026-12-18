@@ -34,6 +34,7 @@ import { nameKey } from "../items/catalog.ts";
 import {
   asAccessAdministrator,
   asWorkspaceUser,
+  isWorkspaceId,
   workspaceGrants,
 } from "./access.ts";
 import {
@@ -327,7 +328,24 @@ async function manageableWorkspace(
   actorId: string,
   number: number,
 ): Promise<Managed> {
-  const workspace = await workspaceByNumber(tx, orgId, number);
+  return managedWorkspace(
+    tx,
+    orgId,
+    actorId,
+    await workspaceByNumber(tx, orgId, number),
+  );
+}
+
+/**
+ * `workspace`, as the user of `tx` sees it, if they may manage its
+ * members; otherwise the one refusal.
+ */
+async function managedWorkspace(
+  tx: Transaction,
+  orgId: string,
+  actorId: string,
+  workspace: WorkspaceRow | undefined,
+): Promise<Managed> {
   if (!workspace) throw notMember();
   const grants = await workspaceGrants(tx, orgId, workspace.id);
   const allowed =
@@ -552,6 +570,44 @@ export function addWorkspaceMember(
       return memberView(tx, orgId, managed, userId);
     }),
   );
+}
+
+/**
+ * Refuses, in `tx` acting as `actorId`, an invitation that names the
+ * workspace `workspaceId` and the role `roleId` there (#105, step 9), as
+ * adding a member would be refused: the one refusal for a workspace the
+ * inviter may not manage (another organization's included);
+ * `error.workspace.archived` for an archived one; a role that is not open;
+ * and, for anyone but an owner or admin, a role they may not give (#119,
+ * rule 2).
+ */
+export async function requireInvitableWorkspace(
+  tx: Transaction,
+  orgId: string,
+  actorId: string,
+  workspaceId: string,
+  roleId: string,
+): Promise<void> {
+  const [workspace] = isWorkspaceId(workspaceId)
+    ? await tx
+        .select(workspaceView)
+        .from(workspaces)
+        .where(
+          and(
+            eq(workspaces.orgId, orgId),
+            eq(workspaces.id, workspaceId.toLowerCase()),
+          ),
+        )
+    : [];
+  const managed = await managedWorkspace(tx, orgId, actorId, workspace);
+  if (managed.workspace.archivedAt) {
+    throw new CoreError("error.workspace.archived", 409);
+  }
+  if (!isWorkspaceId(roleId)) {
+    throw new CoreError("error.workspace_role.not_found", 404);
+  }
+  await requireOpenRole(tx, orgId, roleId.toLowerCase());
+  await requireAssignable(tx, orgId, managed, roleId.toLowerCase());
 }
 
 /** The workspace role `userId` holds directly in a workspace, locked. */

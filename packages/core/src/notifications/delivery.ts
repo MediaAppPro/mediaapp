@@ -6,6 +6,7 @@ import { isModuleEnabled } from "../modules/enabled.ts";
 import { type QueuedJob, writeJob } from "../modules/outbox.ts";
 import type { ModuleRegistry } from "../modules/registry.ts";
 import type { MembershipServices } from "../organizations/organizations.ts";
+import { usersWhoCanOpen } from "../workspaces/access.ts";
 
 /** Core's job that turns one `ctx.notify` into rows of the inbox. */
 export const NOTIFICATION_DELIVERY_JOB = "core.notification-delivery";
@@ -22,12 +23,17 @@ export interface NotificationDelivery {
   params: Record<string, unknown>;
   target: NotificationTarget | null;
   groupKey: string | null;
+  /** The workspace a workspace-scoped type is about; null otherwise. */
+  workspaceId?: string | null;
 }
 
 /**
  * Checks a `ctx.notify` call and writes its delivery job to the outbox in
  * `tx`. Throws, as a programming error, for a type the module did not
- * declare or input outside the bounds. Returns the source id.
+ * declare, input outside the bounds, a workspace-scoped type sent without
+ * `workspace` and an organization-scoped one sent with it. The workspace
+ * is only ever the one given, never `ctx.workspace` (#105). Returns the
+ * source id.
  */
 export async function writeNotification(
   tx: Transaction,
@@ -51,7 +57,18 @@ export async function writeNotification(
       `ctx.notify("${type}") was given invalid input at: ${fields.join(", ")}`,
     );
   }
-  const { to, params, target, groupKey } = parsed.data;
+  const { to, params, target, groupKey, workspace } = parsed.data;
+  const scope = declared[type]?.scope;
+  if (scope === "workspace" && workspace === undefined) {
+    throw new Error(
+      `ctx.notify("${type}") needs a workspace: the type has scope "workspace", so it is sent with the id of the workspace it is about`,
+    );
+  }
+  if (scope !== "workspace" && workspace !== undefined) {
+    throw new Error(
+      `ctx.notify("${type}") was given a workspace, but the type has scope "organization"`,
+    );
+  }
   const actor = parsed.data.actorId ?? actorId;
   const sourceId = randomUUID();
   const recipients = [...new Set(to)];
@@ -65,6 +82,7 @@ export async function writeNotification(
     params,
     target: target ?? null,
     groupKey: groupKey ?? null,
+    workspaceId: workspace?.toLowerCase() ?? null,
   };
   await writeJob(tx, {
     id: randomUUID(),
@@ -101,9 +119,11 @@ function asDelivery<T>(
  * The delivery job (#92). Writes nothing if the sending module is not
  * installed or is disabled for the organization, or no longer declares the
  * type. Otherwise writes one row per recipient who is a member, is not the
- * actor, has the type on and has not muted the group key. A recipient who
- * already has a row for the source gets nothing more, so a repeated
- * delivery adds nothing. Returns how many rows it wrote.
+ * actor, has the type on and has not muted the group key; for a
+ * workspace-scoped type, only to those who can open its workspace, with
+ * the workspace's id on the row (#105). A recipient who already has a row
+ * for the source gets nothing more, so a repeated delivery adds nothing.
+ * Returns how many rows it wrote.
  */
 export async function deliverNotification(
   services: MembershipServices,
@@ -117,7 +137,13 @@ export async function deliverNotification(
   ];
   if (!declaration) return 0;
   if (!(await isModuleEnabled(services, orgId, delivery.moduleId))) return 0;
-  const recipients = delivery.to.filter((id) => id !== delivery.actorId);
+  const workspaceId = delivery.workspaceId ?? null;
+  if ((declaration.scope === "workspace") !== (workspaceId !== null)) return 0;
+  const others = delivery.to.filter((id) => id !== delivery.actorId);
+  const recipients =
+    workspaceId === null
+      ? others
+      : await usersWhoCanOpen(services.db, orgId, others, workspaceId);
   if (recipients.length === 0) return 0;
 
   const muted = delivery.groupKey
@@ -131,13 +157,14 @@ export async function deliverNotification(
   return asDelivery(services.db, orgId, async (tx) => {
     const result = await tx.execute(sql`
       insert into core.notifications
-        (org_id, user_id, type, module_id, actor_id, params, target, group_key, source_id)
+        (org_id, user_id, type, module_id, actor_id, params, target, group_key,
+         workspace_id, source_id)
       select m.org_id, m.user_id, ${delivery.type}, ${delivery.moduleId},
              -- Null if the actor's account was deleted since.
              (select u.id from auth.user u where u.id = ${delivery.actorId}::uuid),
              ${JSON.stringify(delivery.params)}::jsonb,
              ${delivery.target ? JSON.stringify(delivery.target) : null}::jsonb,
-             ${delivery.groupKey}, ${delivery.sourceId}::uuid
+             ${delivery.groupKey}, ${workspaceId}::uuid, ${delivery.sourceId}::uuid
       from core.membership m
       where m.org_id = ${orgId}
         and m.user_id in (${sql.join(

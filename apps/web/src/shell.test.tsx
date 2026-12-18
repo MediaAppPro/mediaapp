@@ -21,6 +21,7 @@ const member: Bootstrap = {
   permissions: [],
   emailSettings: false,
   ...inWorkspace(MAIN),
+  manageMembersIn: [],
 };
 
 async function renderAt(

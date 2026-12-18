@@ -524,6 +524,7 @@
   "app.error.workspace.own_role": "You cannot change your own role in this workspace.",
   "app.error.workspace.role_not_allowed": "That role, or this member's role, has permissions you do not hold here.",
   "app.error.workspace.only_workspace": "Everyone belongs to the only workspace, so no one can be removed from it.",
+  "app.error.workspace.archived": "That workspace is archived. Choose an open one.",
   "app.error.workspace.main_kept": "The main workspace cannot be archived.",
   "app.error.workspace.name_taken": "Another workspace already has this name.",
   "app.error.workspace.member_exists": "This person is already in the workspace.",

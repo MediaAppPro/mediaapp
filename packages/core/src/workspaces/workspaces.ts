@@ -158,18 +158,73 @@ export async function insertWorkspaceDefaults(
   });
 }
 
+/** A workspace an invitation names, and the role there (#105). */
+export interface InvitedWorkspace {
+  workspaceId: string;
+  workspaceRoleId: string;
+}
+
 /**
- * Adds a new member of the organization to its only workspace as
- * contributor, in `tx`. With several open workspaces they join none until
- * someone adds them (#105, section 6).
+ * Whether the workspace and the role `invited` names are both still open,
+ * read in `tx` acting for the whole organization.
  */
-export async function joinOnlyWorkspace(
+export async function isInvitedWorkspaceOpen(
+  tx: Transaction,
+  orgId: string,
+  invited: InvitedWorkspace,
+): Promise<boolean> {
+  return asWholeOrganization(tx, async () => {
+    const [open] = await tx
+      .select({ id: workspaces.id })
+      .from(workspaces)
+      .innerJoin(
+        workspaceRoles,
+        and(
+          eq(workspaceRoles.orgId, workspaces.orgId),
+          eq(workspaceRoles.id, invited.workspaceRoleId),
+          isNull(workspaceRoles.archivedAt),
+        ),
+      )
+      .where(
+        and(
+          eq(workspaces.orgId, orgId),
+          eq(workspaces.id, invited.workspaceId),
+          isNull(workspaces.archivedAt),
+        ),
+      );
+    return open !== undefined;
+  });
+}
+
+/**
+ * Adds a member who accepted an invitation to a workspace, in `tx` (#105,
+ * section 6): to the workspace the invitation names, with its role, while
+ * both are still open. Otherwise, as for an invitation that names none: to
+ * the organization's only open workspace as contributor, which every member
+ * belongs to while it is the only one (archiving down to one adds everyone
+ * to it too), and to none while there are several. The access history
+ * names `actorId`, who chose the workspace, as the actor.
+ */
+export async function joinOnAcceptance(
   tx: Transaction,
   orgId: string,
   userId: string,
+  invited: InvitedWorkspace | undefined,
+  actorId: string | null,
 ): Promise<void> {
   await asWholeOrganization(tx, async () => {
     await lockOpenWorkspaces(tx, orgId);
+    if (invited && (await isInvitedWorkspaceOpen(tx, orgId, invited))) {
+      await addWorkspaceMember(
+        tx,
+        orgId,
+        invited.workspaceId,
+        userId,
+        invited.workspaceRoleId,
+        actorId ?? userId,
+      );
+      return;
+    }
     const open = await tx
       .select({ id: workspaces.id })
       .from(workspaces)

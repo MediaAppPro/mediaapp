@@ -4,6 +4,7 @@ import * as z from "zod";
 import { id, timestamp } from "./common.ts";
 import { moduleId } from "./modules.ts";
 import { defineRoutes } from "./routes.ts";
+import { workspaceLabel } from "./workspaces.ts";
 
 /** A type as a module declares it: `task_assigned`. */
 export const NOTIFICATION_TYPE = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/;
@@ -56,6 +57,12 @@ export const notifyInput = z.strictObject({
   target: notificationTarget.optional(),
   groupKey: groupKey.optional(),
   /**
+   * The id of the workspace it is about. Required for a type declared with
+   * `scope: "workspace"`, and refused for an organization-scoped one; never
+   * taken from `ctx.workspace`.
+   */
+  workspace: id.optional(),
+  /**
    * Who caused it, left out of the recipients. Defaults to the signed-in
    * user, or in an event handler to the user behind the event; a job that
    * acts for a user passes it here.
@@ -78,6 +85,14 @@ export const notification = z.object({
     .object({ route: z.string(), params: z.record(z.string(), z.json()) })
     .nullable(),
   groupKey: z.string().nullable(),
+  /**
+   * The workspace it is about, to a viewer who can open it. Null with
+   * `workspaceHidden` false for an organization-level notification; null
+   * with `workspaceHidden` true when the viewer cannot open that workspace
+   * now, which is then never named (#105, section 2).
+   */
+  workspace: workspaceLabel.nullable(),
+  workspaceHidden: z.boolean(),
   createdAt: timestamp,
   readAt: timestamp.nullable(),
 });

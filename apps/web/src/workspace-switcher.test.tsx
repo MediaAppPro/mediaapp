@@ -60,6 +60,7 @@ const member = (
   modules: ["notes"],
   permissions: [ITEM_PERMISSIONS.read],
   emailSettings: false,
+  manageMembersIn: [],
   ...workspaces,
 });
 

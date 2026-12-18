@@ -405,6 +405,13 @@ export function registerAuth(
           email: request.body.email,
           role: request.body.role,
           invitedBy: session.user.id,
+          workspace:
+            request.body.workspaceId && request.body.workspaceRoleId
+              ? {
+                  workspaceId: request.body.workspaceId,
+                  workspaceRoleId: request.body.workspaceRoleId,
+                }
+              : undefined,
         },
         emailing(),
       );

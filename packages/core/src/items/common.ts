@@ -8,12 +8,11 @@ import {
   type Item,
   type ItemField,
   type SchemaIssue,
-  type WorkspaceLabel,
   toValidationIssues,
 } from "@mediaapp/shared";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 import type { Transaction } from "../db/client.ts";
-import { itemHistory, items, workspaces } from "../db/schema.ts";
+import { itemHistory, items } from "../db/schema.ts";
 import { CoreError } from "../errors.ts";
 import type { ModuleContext, ModuleUser } from "../modules/manifest.ts";
 import {
@@ -22,6 +21,7 @@ import {
   writeEvents,
   writeJob,
 } from "../modules/outbox.ts";
+import { type WorkspaceLabels, workspaceLabels } from "../workspaces/access.ts";
 
 /**
  * Serializes, in one organization until the transaction ends, the changes
@@ -95,33 +95,13 @@ function checkNoTransaction(ctx: ModuleContext): void {
 }
 
 /** The home workspaces a viewer can open, by id. */
-export type Homes = ReadonlyMap<string, WorkspaceLabel>;
+export type Homes = WorkspaceLabels;
 
 /**
  * The workspaces among `workspaceIds` that the transaction can open, by id,
- * to name items' home workspaces (#105, decision 11). The Row-Level
- * Security of `core.workspaces` decides, as everywhere: every workspace for
- * owners, admins, event handlers and jobs; for a member, the open
- * workspaces they belong to. One query for any number of items.
+ * to name items' home workspaces (#105, decision 11); `workspaceLabels`.
  */
-export async function homesOf(
-  tx: Transaction,
-  orgId: string,
-  workspaceIds: Iterable<string>,
-): Promise<Homes> {
-  const ids = [...new Set(workspaceIds)];
-  if (ids.length === 0) return new Map();
-  const rows = await tx
-    .select({
-      id: workspaces.id,
-      number: workspaces.number,
-      key: workspaces.key,
-      name: workspaces.name,
-    })
-    .from(workspaces)
-    .where(and(eq(workspaces.orgId, orgId), inArray(workspaces.id, ids)));
-  return new Map(rows.map(({ id, ...label }) => [id, label]));
-}
+export const homesOf = workspaceLabels;
 
 /** `homesOf` for the home workspaces of `rows`. */
 export function homesOfRows(

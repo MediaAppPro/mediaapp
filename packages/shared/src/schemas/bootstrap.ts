@@ -31,6 +31,12 @@ export const bootstrapResponse = z.object({
    * it named none.
    */
   workspace: currentWorkspace.nullable(),
+  /**
+   * The numbers of the listed workspaces whose members the user may manage:
+   * every one for owners and admins, otherwise those where they hold
+   * `workspace.members.manage`.
+   */
+  manageMembersIn: z.array(z.number().int().min(0)).max(10_000),
   /** Whether the user sees the install's email status (#104). */
   emailSettings: z.boolean(),
 });

@@ -25,6 +25,7 @@ const nothingOn: Bootstrap = {
   emailSettings: false,
   workspaces: [],
   workspace: null,
+  manageMembersIn: [],
 };
 
 async function renderAt(

@@ -452,14 +452,14 @@ describe("validateManifest", () => {
   });
 
   describe("notifications", () => {
-    it("accepts types with a default", () => {
+    it("accepts types with a default and a scope", () => {
       expect(
         validateManifest({
           id: "projects",
           notifications: {
-            task_assigned: { default: "on" },
-            task_changed: { default: "off" },
-            due2: { default: "on" },
+            task_assigned: { default: "on", scope: "workspace" },
+            task_changed: { default: "off", scope: "workspace" },
+            due2: { default: "on", scope: "organization" },
           },
         }),
       ).toEqual([]);
@@ -479,7 +479,7 @@ describe("validateManifest", () => {
       it(`rejects the type key ${JSON.stringify(key)}`, () => {
         const problems = validateManifest({
           id: "projects",
-          notifications: { [key]: { default: "on" } },
+          notifications: { [key]: { default: "on", scope: "workspace" } },
         });
         expect(problems).toHaveLength(1);
         expect(problems[0]).toContain("notification type");
@@ -491,11 +491,27 @@ describe("validateManifest", () => {
         const problems = validateManifest(
           loose({
             id: "projects",
-            notifications: { task_assigned: { default: value } },
+            notifications: {
+              task_assigned: { default: value, scope: "organization" },
+            },
           }),
         );
         expect(problems).toEqual([
           'module "projects" notification type "task_assigned" must declare default as "on" or "off"',
+        ]);
+      }
+    });
+
+    it("requires scope to be organization or workspace", () => {
+      for (const value of [undefined, "team", "Workspace", true]) {
+        const problems = validateManifest(
+          loose({
+            id: "projects",
+            notifications: { task_assigned: { default: "on", scope: value } },
+          }),
+        );
+        expect(problems).toEqual([
+          'module "projects" notification type "task_assigned" must declare scope as "organization" or "workspace"',
         ]);
       }
     });
@@ -505,7 +521,11 @@ describe("validateManifest", () => {
         loose({
           id: "projects",
           notifications: {
-            task_assigned: { default: "on", channel: "email" },
+            task_assigned: {
+              default: "on",
+              scope: "workspace",
+              channel: "email",
+            },
           },
         }),
       );
