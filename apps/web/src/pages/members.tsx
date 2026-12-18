@@ -72,8 +72,10 @@ import {
 import { useTranslation } from "react-i18next";
 import { type Api, ApiError } from "../api.ts";
 import { checkForm, errorMessage } from "../explain.ts";
+import { Choice, NONE } from "../items/choice.tsx";
 import {
   type InvitationInput,
+  type InvitationPlaces,
   type Invitations,
   type Member,
   type NewInvitation,
@@ -82,6 +84,7 @@ import {
   changeMemberRole,
   deliveryOf,
   emailsUnderWay,
+  firstInvitedRole,
   fullLink,
   invitationRequest,
   inviteMember,
@@ -96,6 +99,7 @@ import {
 } from "../member-admin.ts";
 import { isAdmin } from "../module-admin.ts";
 import { SessionRefresh } from "../refresh.ts";
+import { roleName, workspaceName } from "../workspace-admin.ts";
 import { Failure } from "./entry.tsx";
 import { SettingsHeader } from "./settings-nav.tsx";
 import { Failed, Loading } from "./states.tsx";
@@ -297,11 +301,16 @@ export function InvitationMade(props: {
   );
 }
 
-/** The invitation form: an email address and one of the roles on offer. */
+/**
+ * The invitation form: an email address and one of the roles on offer and,
+ * with several open workspaces, optionally a workspace and a role there.
+ */
 export function InvitationForm(props: {
   roles: readonly Role[];
   /** Whether the installation sends email; if not, the form says so. */
   emailing: boolean;
+  /** The workspaces and roles on offer; absent with one open workspace. */
+  places?: InvitationPlaces;
   onInvite: (input: InvitationInput) => Promise<NewInvitation>;
   onMade: (invitation: MadeInvitation) => void;
 }) {
@@ -310,8 +319,14 @@ export function InvitationForm(props: {
   const element = useRef<HTMLFormElement>(null);
   const roleLabel = useId();
   const roleHelp = useId();
+  const placeHelp = useId();
   const form = useForm({
-    defaultValues: { email: "", role: "member" as Role },
+    defaultValues: {
+      email: "",
+      role: "member" as Role,
+      workspaceId: NONE,
+      workspaceRoleId: NONE,
+    },
     validators: {
       // The same schema the request is checked against.
       onSubmit: ({ value }) =>
@@ -337,7 +352,7 @@ export function InvitationForm(props: {
     <form
       ref={element}
       noValidate
-      className="flex flex-col gap-6"
+      className="flex min-inline-0 flex-col gap-6"
       onSubmit={(event) => {
         event.preventDefault();
         void form.handleSubmit();
@@ -397,6 +412,28 @@ export function InvitationForm(props: {
             </div>
           )}
         </form.Field>
+        {props.places ? (
+          <form.Subscribe
+            selector={(state) =>
+              [state.values.workspaceId, state.values.workspaceRoleId] as const
+            }
+          >
+            {([workspaceId, roleId]) =>
+              props.places ? (
+                <InvitationPlace
+                  places={props.places}
+                  workspaceId={workspaceId}
+                  roleId={roleId}
+                  helpId={placeHelp}
+                  onChange={(workspace, role) => {
+                    form.setFieldValue("workspaceId", workspace);
+                    form.setFieldValue("workspaceRoleId", role);
+                  }}
+                />
+              ) : null
+            }
+          </form.Subscribe>
+        ) : null}
       </FieldGroup>
       <form.Subscribe selector={(state) => state.isSubmitting}>
         {(submitting) => (
@@ -419,6 +456,75 @@ export function InvitationForm(props: {
         )}
       </form.Subscribe>
     </form>
+  );
+}
+
+/**
+ * The workspace an invitation names, if any, and once one is chosen the
+ * role there: both or neither (#105, decision 9).
+ */
+function InvitationPlace(props: {
+  places: InvitationPlaces;
+  workspaceId: string;
+  roleId: string;
+  helpId: string;
+  onChange: (workspaceId: string, roleId: string) => void;
+}) {
+  const { t } = useTranslation();
+  const { places, workspaceId, roleId } = props;
+  const chosen = places.workspaces.find((one) => one.id === workspaceId);
+  return (
+    <div
+      role="group"
+      aria-label={t("app.members.invite.place")}
+      aria-describedby={props.helpId}
+      className="flex flex-col gap-2"
+    >
+      <span className="ps-4 text-sm font-medium">
+        {t("app.members.invite.place")}
+      </span>
+      <div className="flex flex-wrap gap-2">
+        <Choice
+          label={t("app.members.invite.workspace")}
+          none={t("app.members.invite.workspace.none")}
+          hook="workspace"
+          value={workspaceId}
+          options={places.workspaces.map((workspace) => ({
+            value: workspace.id,
+            label: workspaceName(t, workspace),
+          }))}
+          onChange={(value) =>
+            props.onChange(
+              value,
+              value === NONE
+                ? NONE
+                : roleId === NONE
+                  ? firstInvitedRole(places.roles)
+                  : roleId,
+            )
+          }
+        />
+        {chosen ? (
+          <Choice
+            label={t("app.members.invite.workspace_role")}
+            value={roleId}
+            options={places.roles.map((role) => ({
+              value: role.id,
+              label: roleName(t, role),
+            }))}
+            onChange={(value) => props.onChange(workspaceId, value)}
+          />
+        ) : null}
+      </div>
+      <p id={props.helpId} className="ps-4 text-sm text-muted-foreground">
+        {chosen
+          ? t("app.members.invite.workspace.chosen", {
+              // Isolated: a name in one script inside a sentence in another.
+              workspace: `\u2068${workspaceName(t, chosen)}\u2069`,
+            })
+          : t("app.members.invite.workspace.help")}
+      </p>
+    </div>
   );
 }
 
@@ -884,6 +990,8 @@ export function MemberList(props: {
   onChangeRole: (userId: string, role: Role) => Promise<void>;
   onRemove: (userId: string) => Promise<void>;
   onInvite: (input: InvitationInput) => Promise<NewInvitation>;
+  /** Where an invitation may place someone; absent with one workspace. */
+  places?: InvitationPlaces;
   /** The pending invitations, and whether the installation sends email. */
   invitations: Invitations;
   /** Resend or Copy link: replaces the invitation with a new one. */
@@ -1027,6 +1135,7 @@ export function MemberList(props: {
       <Header>
         {invitable.length > 0 ? (
           <Button
+            data-invite
             onClick={(event) => {
               opener.current = event.currentTarget;
               setMade(null);
@@ -1181,6 +1290,7 @@ export function MemberList(props: {
               key={inviting.turn}
               roles={invitable}
               emailing={emailing}
+              {...(props.places ? { places: props.places } : {})}
               onInvite={invite}
               onMade={setMade}
             />
@@ -1286,6 +1396,7 @@ export function MembersPage() {
         await reread(userId, false);
       }}
       onInvite={async (input) => listed(await inviteMember(api, input))}
+      {...(loaded.places ? { places: loaded.places } : {})}
       invitations={invitations}
       onRenew={async (id, by) =>
         listed(await renewInvitation(api, id, by).catch(refused))

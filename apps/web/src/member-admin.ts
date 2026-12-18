@@ -5,6 +5,8 @@ import {
   type InvitationDelivery,
   type InvitationRenewal,
   type Role,
+  type VisibleWorkspace,
+  type WorkspaceRole,
   accountRoutes,
 } from "@mediaapp/shared";
 import type { Api } from "./api.ts";
@@ -46,11 +48,45 @@ export async function removeMember(api: Api, userId: string): Promise<void> {
 export interface InvitationInput {
   email: string;
   role: Role;
+  /** A workspace to join on acceptance, by id, with a role there. */
+  workspaceId?: string;
+  workspaceRoleId?: string;
 }
 
-/** The request an invitation form becomes. */
+/**
+ * The request an invitation form becomes. A workspace goes with a role,
+ * and a form value left empty is none.
+ */
 export function invitationRequest(input: InvitationInput): InvitationInput {
-  return { email: input.email.trim(), role: input.role };
+  const { workspaceId, workspaceRoleId } = input;
+  return {
+    email: input.email.trim(),
+    role: input.role,
+    ...(workspaceId && workspaceRoleId ? { workspaceId, workspaceRoleId } : {}),
+  };
+}
+
+/**
+ * Where an invitation may place someone, offered while the organization
+ * has several open workspaces (#105, decision 9): the open workspaces and
+ * the open workspace roles. Inviting is for owners and admins, who may
+ * give every role.
+ */
+export interface InvitationPlaces {
+  workspaces: readonly VisibleWorkspace[];
+  roles: readonly WorkspaceRole[];
+}
+
+/**
+ * The role offered first once a workspace is chosen: Contributor, as when
+ * a member is added to a workspace, otherwise the first open role.
+ */
+export function firstInvitedRole(
+  roles: readonly Pick<WorkspaceRole, "id" | "key">[],
+): string {
+  return (
+    (roles.find((role) => role.key === "contributor") ?? roles[0])?.id ?? ""
+  );
 }
 
 /**

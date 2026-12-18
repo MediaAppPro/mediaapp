@@ -26,14 +26,23 @@ export function Choice(props: {
   label: string;
   /** The current value; `NONE` for the first option. */
   value: string;
-  /** The first option: "Any type", "No programme". */
-  none: string;
+  /**
+   * The first option: "Any type", "No programme". Without it, one of
+   * `options` is always chosen.
+   */
+  none?: string;
   options: readonly ChoiceOption[];
   disabled?: boolean;
+  /** Names the choice for the layout page, which opens it. */
+  hook?: string;
   onChange: (value: string) => void;
 }) {
   const current = props.options.find((option) => option.value === props.value);
-  const shown = current?.label ?? props.none;
+  const shown = current?.label ?? props.none ?? "";
+  const options =
+    props.none === undefined
+      ? props.options
+      : [{ value: NONE, label: props.none }, ...props.options];
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -42,6 +51,7 @@ export function Choice(props: {
             variant="secondary"
             disabled={props.disabled ?? false}
             aria-label={`${props.label}: ${shown}`}
+            {...(props.hook ? { "data-choice": props.hook } : {})}
             className="max-inline-full"
           />
         }
@@ -59,17 +69,15 @@ export function Choice(props: {
               if (value !== props.value) props.onChange(value as string);
             }}
           >
-            {[{ value: NONE, label: props.none }, ...props.options].map(
-              (option) => (
-                <DropdownMenuRadioItem
-                  key={option.value}
-                  value={option.value}
-                  closeOnClick
-                >
-                  <bdi className="truncate">{option.label}</bdi>
-                </DropdownMenuRadioItem>
-              ),
-            )}
+            {options.map((option) => (
+              <DropdownMenuRadioItem
+                key={option.value}
+                value={option.value}
+                closeOnClick
+              >
+                <bdi className="truncate">{option.label}</bdi>
+              </DropdownMenuRadioItem>
+            ))}
           </DropdownMenuRadioGroup>
         </DropdownMenuGroup>
       </DropdownMenuContent>

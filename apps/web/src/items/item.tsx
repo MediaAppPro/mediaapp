@@ -10,6 +10,7 @@ import {
   type ItemPatch,
   type Role,
   SEASON_MAX,
+  type VisibleWorkspace,
   TRASH_DAYS,
   itemRoutes,
 } from "@mediaapp/shared";
@@ -41,6 +42,7 @@ import {
 } from "@tanstack/react-router";
 import {
   CopyPlusIcon,
+  LayoutGridIcon,
   PencilIcon,
   RotateCcwIcon,
   Trash2Icon,
@@ -49,6 +51,8 @@ import type { TFunction } from "i18next";
 import { type ReactNode, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { Api } from "../api.ts";
+import { errorMessage } from "../explain.ts";
+import { Failure } from "../pages/entry.tsx";
 import { Failed, Loading } from "../pages/states.tsx";
 import { workspaceName } from "../workspace-admin.ts";
 import { Choice, NONE } from "./choice.tsx";
@@ -59,7 +63,9 @@ import {
   entryName,
   itemAbilities,
   mayTrash,
+  moveTargets,
   offered,
+  showsHome,
 } from "./data.ts";
 import { ItemFailure, type Refusal, explainRefusal } from "./failure.tsx";
 import {
@@ -219,6 +225,8 @@ function Details(props: {
   item: Item;
   data: ItemPageData;
   editable: boolean;
+  /** The home workspace, where the organization has several. */
+  home?: ReactNode;
   onChange: (patch: ItemPatch) => Promise<void>;
 }) {
   const { t } = useTranslation();
@@ -244,6 +252,7 @@ function Details(props: {
   const disabled = !props.editable || busy;
   return (
     <Card>
+      {props.home}
       <div className="flex flex-wrap items-center gap-2">
         <Choice
           label={t("app.items.type")}
@@ -308,6 +317,154 @@ function Details(props: {
         </p>
       ) : null}
     </Card>
+  );
+}
+
+/**
+ * The item's home workspace (#105, section 7): its name, or "Another
+ * workspace" where the viewer cannot open it, and for owners and admins
+ * the way to move it.
+ */
+function HomeWorkspace(props: {
+  item: Item;
+  /** The workspaces the viewer can open, as the bootstrap lists them. */
+  workspaces: readonly VisibleWorkspace[];
+  /** Where it may be moved; none for anyone but owners and admins. */
+  targets: readonly VisibleWorkspace[];
+  onMove: (workspaceId: string) => Promise<void>;
+}) {
+  const { t } = useTranslation();
+  const { homeWorkspace } = props.item;
+  const archived =
+    homeWorkspace !== null &&
+    props.workspaces.some(
+      (workspace) =>
+        workspace.number === homeWorkspace.number && workspace.archived,
+    );
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <p className="flex min-inline-0 flex-wrap items-center gap-x-2 gap-y-1 ps-1 text-sm">
+        <span className="text-muted-foreground">
+          {t("app.items.workspace")}
+        </span>
+        {/* Aligned with the page, whatever the name's own script. */}
+        <span className="min-inline-0 font-medium break-words">
+          <bdi>
+            {homeWorkspace
+              ? workspaceName(t, homeWorkspace)
+              : t("app.items.history.another_workspace")}
+          </bdi>
+        </span>
+        {archived ? <Badge>{t("app.workspaces.archived")}</Badge> : null}
+      </p>
+      {props.targets.length > 0 ? (
+        <MoveDialog
+          item={props.item}
+          targets={props.targets}
+          onMove={props.onMove}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+/** "Move to another workspace": a choice of the open ones, then the move. */
+function MoveDialog(props: {
+  item: Item;
+  targets: readonly VisibleWorkspace[];
+  onMove: (workspaceId: string) => Promise<void>;
+}) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const [target, setTarget] = useState(NONE);
+  const [missing, setMissing] = useState(false);
+  const [failure, setFailure] = useState<unknown>(null);
+  const [busy, setBusy] = useState(false);
+  const missingId = useId();
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (busy) return;
+        setOpen(next);
+        if (next) {
+          setTarget(NONE);
+          setMissing(false);
+          setFailure(null);
+        }
+      }}
+    >
+      <Button variant="secondary" data-move-item onClick={() => setOpen(true)}>
+        <LayoutGridIcon aria-hidden="true" />
+        {t("app.items.move")}
+      </Button>
+      <DialogContent>
+        <form
+          noValidate
+          className="flex min-inline-0 flex-col gap-6"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (target === NONE) {
+              setMissing(true);
+              return;
+            }
+            setFailure(null);
+            setBusy(true);
+            props
+              .onMove(target)
+              .then(() => setOpen(false))
+              .catch((error: unknown) => setFailure(error))
+              .finally(() => setBusy(false));
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle>{t("app.items.move")}</DialogTitle>
+            <DialogDescription>
+              {t("app.items.move.description", {
+                title: `\u2068${props.item.title}\u2069`,
+              })}
+            </DialogDescription>
+          </DialogHeader>
+          {failure ? <Failure>{errorMessage(t, failure)}</Failure> : null}
+          <div className="flex flex-col gap-2">
+            <Choice
+              label={t("app.items.workspace")}
+              none={t("app.items.move.choose")}
+              value={target}
+              disabled={busy}
+              options={props.targets.map((workspace) => ({
+                value: workspace.id,
+                label: workspaceName(t, workspace),
+              }))}
+              onChange={(value) => {
+                setTarget(value);
+                setMissing(false);
+              }}
+            />
+            {missing ? (
+              <p
+                id={missingId}
+                role="alert"
+                className="ps-4 text-sm text-destructive"
+              >
+                {t("app.items.move.missing")}
+              </p>
+            ) : null}
+          </div>
+          <DialogFooter>
+            <DialogClose
+              disabled={busy}
+              render={<Button type="button" variant="secondary" />}
+            >
+              {t("app.items.cancel")}
+            </DialogClose>
+            <Button type="submit" disabled={busy} aria-busy={busy}>
+              {t(busy ? "app.items.move.moving" : "app.items.move.submit")}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -661,7 +818,11 @@ export function ItemView(props: {
   viewer: { userId?: string; role: Role };
   panels: readonly ItemPanelSlot[];
   api?: Api;
+  /** The workspaces the viewer can open, as the bootstrap lists them. */
+  workspaces?: readonly VisibleWorkspace[];
   onUpdate: (patch: ItemPatch) => Promise<void>;
+  /** Moves the item to another workspace, by its id. */
+  onMove?: (workspaceId: string) => Promise<void>;
   onMake: (title: string, kindId: string) => Promise<void>;
   onTrash: () => Promise<void>;
   onRestore: () => Promise<void>;
@@ -673,6 +834,7 @@ export function ItemView(props: {
   const locale = useLocale();
   const { data, abilities } = props;
   const { item } = data.lineage;
+  const workspaces = props.workspaces ?? [];
   const [failure, setFailure] = useState<Refusal | null>(null);
   const [removing, setRemoving] = useState(false);
   const trashed = item.trashedAt !== null;
@@ -782,6 +944,20 @@ export function ItemView(props: {
         item={item}
         data={data}
         editable={editable}
+        home={
+          showsHome(item, workspaces) ? (
+            <HomeWorkspace
+              item={item}
+              workspaces={workspaces}
+              targets={
+                props.onMove
+                  ? moveTargets(item, workspaces, props.viewer.role)
+                  : []
+              }
+              onMove={props.onMove ?? (async () => {})}
+            />
+          ) : undefined
+        }
         onChange={(patch) => attempt(() => props.onUpdate(patch))()}
       />
       <Section title={t("app.items.made_from")}>
@@ -870,7 +1046,7 @@ export function ItemView(props: {
 /** The page at `/items/$itemId`, with its changes sent to the server. */
 export function ItemPage() {
   const data = route.useLoaderData();
-  const { api, permissions, role, user, itemPanels, workspace } =
+  const { api, permissions, role, user, itemPanels, workspace, workspaces } =
     route.useRouteContext();
   const router = useRouter();
   if (!api) return null;
@@ -891,8 +1067,16 @@ export function ItemPage() {
       }}
       viewer={{ role, ...(user ? { userId: user.id } : {}) }}
       panels={itemPanels}
+      workspaces={workspaces}
       onUpdate={async (patch) => {
         await api(itemRoutes.updateItem, { params: { itemId }, body: patch });
+        await router.invalidate();
+      }}
+      onMove={async (workspaceId) => {
+        await api(itemRoutes.moveItem, {
+          params: { itemId },
+          body: { workspaceId },
+        });
         await router.invalidate();
       }}
       onMake={async (title, madeFromKindId) => {
