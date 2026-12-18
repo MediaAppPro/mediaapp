@@ -1,7 +1,7 @@
 // Made-up notifications for layout.html, from the made-up studio module:
 // today's, yesterday's and older ones, read and unread, several about the
 // same task, long titles in both scripts. Every name is invented.
-import type { Notification } from "@mediaapp/shared";
+import type { Notification, VisibleWorkspace } from "@mediaapp/shared";
 
 const uuid = (n: number) =>
   `0198f2c4-7b8e-7a51-9b3c-74${String(n).padStart(10, "0")}`;
@@ -53,6 +53,24 @@ export const notifications: Notification[] = rows.map(
     readAt: read ? hoursAgo(hours - 0.1) : null,
   }),
 );
+
+/**
+ * The same notifications in an organization with several workspaces: from
+ * the ones in `workspaces`, in turn, every fourth from one the viewer cannot
+ * open any more.
+ */
+export function notificationsIn(
+  workspaces: readonly VisibleWorkspace[],
+): Notification[] {
+  return notifications.map((notification, index) => {
+    const from = workspaces[index % workspaces.length];
+    if (index % 4 === 3 || !from) {
+      return { ...notification, workspace: null, workspaceHidden: true };
+    }
+    const { number, key, name } = from;
+    return { ...notification, workspace: { number, key, name } };
+  });
+}
 
 /** The studio module's types, as the server lists them for the user. */
 export const notificationTypes = [

@@ -48,7 +48,12 @@ import {
   trashed,
   types,
 } from "./items.ts";
-import { mutes, notificationTypes, notifications } from "./notifications.ts";
+import {
+  mutes,
+  notificationTypes,
+  notifications,
+  notificationsIn,
+} from "./notifications.ts";
 import { studio } from "./studio.tsx";
 import {
   accessEntries,
@@ -222,12 +227,14 @@ function fakeApi(mode: "answer" | "wait" | "fail"): Api {
     }
     if (route === notificationRoutes.listNotifications) {
       const { filter } = (input?.query ?? {}) as { filter?: string };
+      const all =
+        page === "inbox-workspaces" || page === "inbox-panel-workspaces"
+          ? notificationsIn(layoutWorkspaces(false).slice(0, 3))
+          : notifications;
       const listed =
         page === "inbox-empty"
           ? []
-          : notifications.filter(
-              (one) => filter !== "unread" || one.readAt === null,
-            );
+          : all.filter((one) => filter !== "unread" || one.readAt === null);
       return {
         notifications: listed,
         nextCursor: listed.length ? "more" : null,
@@ -316,18 +323,20 @@ const manager: Bootstrap = {
   manageMembersIn: [2],
 };
 
-/** The same manager, also in workspace 0, working in workspace 2. */
+/**
+ * The same manager, also in workspaces 0 and 1, working in workspace 2,
+ * who manages the members of 0 and 2.
+ */
 const managerOfSeveral: Bootstrap = {
   ...manager,
-  ...inWorkspace(
-    layoutWorkspaces(false).filter((one) => one.number !== 1),
-    layoutWorkspaces(false)[2],
-  ),
+  ...inWorkspace(layoutWorkspaces(false), layoutWorkspaces(false)[2]),
+  manageMembersIn: [0, 2],
 };
 
 const inside: Partial<Record<LayoutPage, Inside>> = {
   home: { path: "/", bootstrap: owner(ALL), api: "answer" },
   "home-empty": { path: "/", bootstrap: owner([]), api: "answer" },
+  "home-no-workspace": { path: "/", bootstrap: nowhere, api: "answer" },
   members: { path: "/settings/members", bootstrap: owner(ALL), api: "answer" },
   "members-no-email": {
     path: "/settings/members",
@@ -398,6 +407,11 @@ const inside: Partial<Record<LayoutPage, Inside>> = {
   },
   // The "More" sheet, which starts with the workspaces (below 1024px).
   "more-workspaces": { path: "/items", bootstrap: several, api: "answer" },
+  "more-workspaces-manager": {
+    path: "/items",
+    bootstrap: managerOfSeveral,
+    api: "answer",
+  },
   "no-workspace": {
     path: "/studio/today",
     bootstrap: nowhere,
@@ -422,6 +436,9 @@ const inside: Partial<Record<LayoutPage, Inside>> = {
   "inbox-empty": { path: "/inbox", bootstrap: owner(ALL), api: "answer" },
   // The panel opens beside the rail, from 1024px wide (see below).
   "inbox-panel": { path: "/", bootstrap: owner(ALL), api: "answer" },
+  // With several workspaces: each notification's, or "Another workspace".
+  "inbox-workspaces": { path: "/inbox", bootstrap: several, api: "answer" },
+  "inbox-panel-workspaces": { path: "/", bootstrap: several, api: "answer" },
   "notification-settings": {
     path: "/account/notifications",
     bootstrap: owner(ALL),
@@ -488,11 +505,15 @@ if (root && app) {
       <App i18n={i18n} router={router} />
     </StrictMode>,
   );
-  if (page === "inbox-panel") press("[data-inbox-trigger]");
+  if (page === "inbox-panel" || page === "inbox-panel-workspaces") {
+    press("[data-inbox-trigger]");
+  }
   if (page === "workspace-menu" || page === "workspace-menu-manager") {
     press("[data-workspace-switcher]");
   }
-  if (page === "more-workspaces") press("[data-more-trigger]");
+  if (page === "more-workspaces" || page === "more-workspaces-manager") {
+    press("[data-more-trigger]");
+  }
 } else if (root) {
   const state = before[page] ?? "failed";
   createRoot(root).render(

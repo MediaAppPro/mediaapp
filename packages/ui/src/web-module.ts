@@ -3,6 +3,7 @@ import {
   type Locale,
   NOTIFICATION_TYPE,
   NOTIFICATION_TYPE_MAX,
+  RESERVED_MODULE_IDS,
   moduleId,
 } from "@mediaapp/shared";
 import type { AnyRoute } from "@tanstack/react-router";
@@ -113,6 +114,9 @@ export function webModuleProblems(manifest: WebModule): string[] {
   const { id } = manifest;
   if (!moduleId.safeParse(id).success) {
     return [`web module id "${id}" must be lower-case kebab`];
+  }
+  if (RESERVED_MODULE_IDS.includes(id)) {
+    return [`web module id "${id}" is reserved for core`];
   }
   const at = `web module "${id}"`;
   const problems: string[] = [];

@@ -139,6 +139,15 @@ export interface WorkspaceChoice {
   keep(userId: string, id: string | undefined): void;
   /** Switches to `id`: kept, and the app is read again for it. */
   choose(userId: string, id: string): void;
+  /**
+   * The server refused `id`, the workspace the app works in: it is
+   * forgotten, in this tab and on this device, and the app is read again
+   * without it. True too for a later refusal of the same `id` (requests
+   * that were on their way), which the app read again already. False,
+   * changing nothing, when the app has moved on from `id` otherwise, or
+   * nothing would read it again (no app open yet).
+   */
+  drop(id: string): boolean;
   /** Calls `listener` on every switch; returns the way to stop. */
   subscribe(listener: () => void): () => void;
 }
@@ -151,9 +160,14 @@ export function createWorkspaceChoice(
   // The tab's choice goes with the first request, to save asking twice;
   // it is checked against the person's list once they are known.
   let current: string | undefined = saved?.[1];
+  let owner: string | undefined = saved?.[0];
   const listeners = new Set<() => void>();
+  // Workspaces dropped since they were last chosen.
+  const dropped = new Set<string>();
   const keep = (userId: string, id: string | undefined) => {
     current = id;
+    owner = userId;
+    if (id !== undefined) dropped.delete(id);
     write(tab, TAB_WORKSPACE_KEY, id === undefined ? null : `${userId} ${id}`);
     if (id !== undefined) write(device, deviceWorkspaceKey(userId), id);
   };
@@ -171,6 +185,22 @@ export function createWorkspaceChoice(
     choose(userId, id) {
       keep(userId, id);
       for (const listener of listeners) listener();
+    },
+    drop(id) {
+      if (listeners.size === 0) return false;
+      if (dropped.has(id)) return true;
+      if (id !== current) return false;
+      dropped.add(id);
+      current = undefined;
+      write(tab, TAB_WORKSPACE_KEY, null);
+      if (
+        owner !== undefined &&
+        read(device, deviceWorkspaceKey(owner)) === id
+      ) {
+        write(device, deviceWorkspaceKey(owner), null);
+      }
+      for (const listener of listeners) listener();
+      return true;
     },
     subscribe(listener) {
       listeners.add(listener);

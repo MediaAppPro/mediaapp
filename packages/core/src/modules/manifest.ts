@@ -4,6 +4,7 @@ import {
   NOTIFICATION_TYPE_MAX,
   type NotifyInput,
   PERMISSION_SCOPES,
+  RESERVED_MODULE_IDS,
   type PermissionScope,
   ROLES,
   type Role,
@@ -298,30 +299,8 @@ const POLICIES: readonly string[] = ["expire", "resume", "hold"];
 /** PostgreSQL limits identifiers to 63 bytes, and the id names a schema. */
 const MAX_ID_LENGTH = 63;
 
-/**
- * Ids whose schema name PostgreSQL or core already uses, the names of
- * capabilities core declares or provides, whose permission keys and search
- * sources are core's, the names of core's own features, and the first part
- * of core's own pages in the web app, where a module's pages (`/<id>`) would
- * collide with them.
- */
-const RESERVED_IDS: readonly string[] = [
-  "account",
-  "auth",
-  "core",
-  "drizzle",
-  "inbox",
-  "information-schema",
-  "items",
-  "notifications",
-  "programmes",
-  "public",
-  "search",
-  "settings",
-  "trash",
-  "workspace",
-  "workspaces",
-];
+/** Ids no module may take (see `RESERVED_MODULE_IDS` in shared). */
+const RESERVED_IDS = RESERVED_MODULE_IDS;
 
 /**
  * Capabilities core itself provides. They are always present, so modules never

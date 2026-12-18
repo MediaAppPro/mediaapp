@@ -40,6 +40,14 @@ import {
   shownNotifications,
 } from "./notifications/kinds.ts";
 import { CountBadge } from "./notifications/parts.tsx";
+import {
+  ARCHIVED,
+  MAIN,
+  NEWS,
+  SPORT,
+  inWorkspace,
+} from "./fixtures/workspaces.ts";
+import { notificationDestination } from "./notifications/workspace.ts";
 import { createAppRouter } from "./router.tsx";
 import { shellDestinations } from "./shell/bottom-bar.tsx";
 
@@ -249,9 +257,11 @@ const plain = (html: string) => html.replace(/[\u2068\u2069]/g, "");
 
 describe("the Home page", () => {
   it("lists the enabled modules' entries", async () => {
-    const html = await renderAt("/");
+    const html = await renderAt("/", {
+      bootstrap: { ...member, ...inWorkspace(MAIN) },
+    });
     const main = /<main[^>]*>.*<\/main>/s.exec(html)?.[0] ?? "";
-    expect(main).toContain('href="/notes/list"');
+    expect(main).toContain('href="/w/0/notes/list"');
     expect(main).toContain(">Notes<");
     expect(main).not.toContain("/billing");
   });
@@ -520,6 +530,103 @@ describe("opening a notification", () => {
     });
     expect(calls).toEqual([]);
     expect(go).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("the workspace a notification is about", () => {
+  const several = { ...member, ...inWorkspace(MAIN, [MAIN, NEWS, SPORT]) };
+  const fromNews = notificationOf(1, {
+    params: { title: "Lighting plan" },
+    workspace: { number: 1, key: null, name: "Evening News" },
+  });
+  const hidden = notificationOf(2, {
+    params: { title: "Rota" },
+    workspace: null,
+    workspaceHidden: true,
+  });
+  /** The workspace labels on the page, in order. */
+  const places = (html: string) =>
+    [...html.matchAll(/<bdi dir="auto" data-slot="workspace">([^<]*)</g)].map(
+      (found) => found[1],
+    );
+
+  it("names it with several workspaces, and says Another workspace for one the viewer cannot open", async () => {
+    const notifications = [fromNews, hidden];
+    const html = await renderAt("/inbox", {
+      bootstrap: several,
+      notifications,
+    });
+    expect(places(html)).toEqual(["Evening News", "Another workspace"]);
+    // Opening it switches first: the link is in that workspace.
+    expect(html).toContain('href="/w/1/notes/list?note=n1"');
+    // One the viewer cannot open leads where it did, with no switch.
+    expect(html).toContain('href="/notes/list?note=n2"');
+    const arabic = await renderAt("/inbox", {
+      bootstrap: several,
+      notifications,
+      locale: "ar",
+    });
+    expect(places(arabic)).toEqual(["Evening News", "مساحة عمل أخرى"]);
+  });
+
+  it("draws nothing while the viewer can open one workspace", async () => {
+    const html = await renderAt("/inbox", {
+      bootstrap: { ...member, ...inWorkspace(MAIN) },
+      notifications: [
+        notificationOf(1, {
+          workspace: { number: 0, key: "default", name: null },
+        }),
+      ],
+    });
+    expect(places(html)).toEqual([]);
+  });
+
+  it("leads into the workspace it is about, switching first", () => {
+    const workspaces = [MAIN, NEWS, SPORT, ARCHIVED];
+    const about = (number: number) => ({
+      moduleId: "notes",
+      workspace: { number, key: null, name: null },
+      workspaceHidden: false,
+    });
+    const from = (number: number, link: string | null) =>
+      notificationDestination({
+        link,
+        notification: about(number),
+        workspaces,
+        current: MAIN,
+      });
+    // A module's page: the workspace's number goes in the address.
+    expect(from(2, "/notes/list?note=n1")).toEqual({
+      link: "/w/2/notes/list?note=n1",
+    });
+    expect(from(2, "/notes")).toEqual({ link: "/w/2/notes" });
+    expect(from(2, "/w/1/notes/list")).toEqual({ link: "/w/2/notes/list" });
+    expect(from(0, "/notes/list")).toEqual({ link: "/w/0/notes/list" });
+    // Another page: switched to first, unless it is the current one.
+    expect(from(2, "/items/i1")).toEqual({
+      link: "/items/i1",
+      switchTo: SPORT.id,
+    });
+    expect(from(0, "/items/i1")).toEqual({ link: "/items/i1" });
+    // `/notesy` is not under `/notes`.
+    expect(from(2, "/notesy")).toEqual({ link: "/notesy", switchTo: SPORT.id });
+    // Archived or not the viewer's: no switch.
+    expect(from(3, "/notes/list")).toEqual({ link: "/notes/list" });
+    expect(from(9, "/notes/list")).toEqual({ link: "/notes/list" });
+    expect(from(2, null)).toEqual({ link: null });
+    // Hidden: no switch, whatever the link.
+    expect(
+      notificationDestination({
+        link: "/notes/list",
+        notification: {
+          moduleId: "notes",
+          workspace: null,
+          workspaceHidden: true,
+        },
+        workspaces,
+        current: MAIN,
+      }),
+    ).toEqual({ link: "/notes/list" });
   });
 });
 

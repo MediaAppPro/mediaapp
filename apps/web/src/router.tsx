@@ -177,6 +177,8 @@ interface AppContext {
   emailSettings: boolean;
   /** The workspaces the user can open, from the bootstrap response. */
   workspaces: readonly VisibleWorkspace[];
+  /** The numbers of those whose members the user may manage. */
+  manageMembersIn: readonly number[];
   /**
    * The workspace the app works in, which every request names. Absent for
    * a member in no workspace.
@@ -274,6 +276,14 @@ function WorkspaceRoute() {
 }
 
 /**
+ * `/w/<number>` with nothing after it names no page: it leads to Home, in
+ * the workspace the number names (switched to first, see `enterWorkspace`).
+ */
+export function toHome(): never {
+  throw redirect({ href: "/", replace: true });
+}
+
+/**
  * A module's page at its address without a workspace, from a link or a
  * notification: the same page in the current workspace, or the notice for
  * a member in no workspace.
@@ -314,6 +324,11 @@ function createRouteTree(moduleRoutes: {
     path: "w/$workspace",
     beforeLoad: enterWorkspace,
     component: WorkspaceRoute,
+  });
+  const workspaceIndex = createRoute({
+    getParentRoute: () => workspaceLevel,
+    path: "/",
+    beforeLoad: toHome,
   });
   const home = createRoute({
     getParentRoute: () => root,
@@ -632,7 +647,10 @@ function createRouteTree(moduleRoutes: {
     programme,
     trash,
     item,
-    workspaceLevel.addChildren(moduleRoutes.routes(workspaceLevel) as []),
+    workspaceLevel.addChildren([
+      workspaceIndex,
+      ...(moduleRoutes.routes(workspaceLevel) as []),
+    ]),
     ...(moduleRoutes.outside(root) as []),
   ]);
 }
@@ -646,7 +664,12 @@ function createRouteTree(moduleRoutes: {
 export function createAppRouter(options: {
   modules: readonly WebModule[];
   bootstrap: Pick<Bootstrap, "modules" | "permissions" | "role"> &
-    Partial<Pick<Bootstrap, "emailSettings" | "workspaces" | "workspace">>;
+    Partial<
+      Pick<
+        Bootstrap,
+        "emailSettings" | "workspaces" | "workspace" | "manageMembersIn"
+      >
+    >;
   user?: SessionUser;
   signOut?: () => Promise<void>;
   api?: Api;
@@ -720,6 +743,7 @@ export function createAppRouter(options: {
       modulesOn: enabled.size > 0,
       emailSettings: bootstrap.emailSettings ?? false,
       workspaces,
+      manageMembersIn: bootstrap.manageMembersIn ?? [],
       ...(workspace ? { workspace } : {}),
       ...(switchWorkspace ? { switchWorkspace } : {}),
       ...(user ? { user } : {}),

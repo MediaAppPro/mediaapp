@@ -3,11 +3,7 @@
 // tooltip. Below: the workspace's name above the title of a workspace-level
 // page, and the list at the top of the "More" sheet. Nothing is drawn while
 // the person can open one workspace only.
-import {
-  type Role,
-  WORKSPACE_PERMISSIONS,
-  type VisibleWorkspace,
-} from "@mediaapp/shared";
+import { type Role, type VisibleWorkspace } from "@mediaapp/shared";
 import {
   Button,
   DropdownMenu,
@@ -101,31 +97,58 @@ export function useWorkspaceSwitch(): WorkspaceSwitch | null {
 export interface WorkspaceManagement {
   /** Settings → Workspaces, for owners and admins. */
   workspaces: boolean;
-  /** The current workspace's number, when its members can be managed. */
-  members?: number;
+  /**
+   * The workspaces whose members page the person may open, in their order,
+   * for one who is not an owner or admin: those where they hold
+   * `workspace.members.manage`.
+   */
+  members: VisibleWorkspace[];
 }
 
 /**
  * What the switcher leads to: every workspace for owners and admins, who
- * reach any workspace's members from there; the current workspace's
- * members for one who holds `workspace.members.manage` in it.
+ * reach any workspace's members from there; the members of each workspace
+ * where one who is not holds `workspace.members.manage`.
  */
 export function workspaceManagement(input: {
   role: Role;
-  permissions: readonly string[];
-  workspace?: { number: number };
+  workspaces: readonly VisibleWorkspace[];
+  manageMembersIn: readonly number[];
 }): WorkspaceManagement {
-  if (isAdmin(input.role)) return { workspaces: true };
-  const { workspace } = input;
-  return workspace &&
-    input.permissions.includes(WORKSPACE_PERMISSIONS.manageMembers)
-    ? { workspaces: false, members: workspace.number }
-    : { workspaces: false };
+  if (isAdmin(input.role)) return { workspaces: true, members: [] };
+  const numbers = new Set(input.manageMembersIn);
+  return {
+    workspaces: false,
+    members: openWorkspaces(input.workspaces).filter((workspace) =>
+      numbers.has(workspace.number),
+    ),
+  };
 }
 
 /** `workspaceManagement` for the signed-in person. */
 export function useWorkspaceManagement(): WorkspaceManagement {
   return workspaceManagement(useRouteContext({ from: "__root__" }));
+}
+
+/**
+ * A way to one workspace's members. With several workspaces to choose
+ * from, the workspace's name goes under "Manage members".
+ */
+export function ManageMembersLabel(props: {
+  workspace: VisibleWorkspace;
+  named: boolean;
+}) {
+  const { t } = useTranslation();
+  return (
+    <span className="flex min-inline-0 flex-1 flex-col">
+      <span>{t("app.switcher.manage_members")}</span>
+      {props.named ? (
+        <span className="type-secondary break-words text-muted-foreground">
+          <bdi dir="auto">{workspaceName(t, props.workspace)}</bdi>
+        </span>
+      ) : null}
+    </span>
+  );
 }
 
 /** The menu of workspaces, opened by `trigger`; a sheet below 1024px. */
@@ -164,22 +187,23 @@ function WorkspaceMenu(props: {
             ))}
           </DropdownMenuRadioGroup>
         </DropdownMenuGroup>
-        {manage.workspaces || manage.members !== undefined ? (
+        {manage.workspaces || manage.members.length > 0 ? (
           <>
             <DropdownMenuSeparator />
-            {manage.members === undefined ? null : (
+            {manage.members.map((workspace) => (
               <DropdownMenuItem
+                key={workspace.id}
                 render={
                   <Link
                     to="/settings/workspaces/$number"
-                    params={{ number: String(manage.members) }}
+                    params={{ number: String(workspace.number) }}
                   />
                 }
               >
                 <UsersIcon />
-                {t("app.switcher.manage_members")}
+                <ManageMembersLabel workspace={workspace} named />
               </DropdownMenuItem>
-            )}
+            ))}
             {manage.workspaces ? (
               <DropdownMenuItem render={<Link to="/settings/workspaces" />}>
                 <LayoutGridIcon />

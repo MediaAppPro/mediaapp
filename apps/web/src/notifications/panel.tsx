@@ -81,6 +81,7 @@ function PanelList(props: {
             key={group.key}
             text={words.text(newest)}
             detail={detail}
+            place={words.place(newest)}
             unread={group.unread}
             link={words.link(newest)}
             onOpen={(go) => {

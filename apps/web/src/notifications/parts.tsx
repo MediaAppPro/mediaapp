@@ -14,6 +14,7 @@ import {
   openNotifications,
 } from "./data.ts";
 import { notificationLink } from "./kinds.ts";
+import { notificationDestination, notificationPlace } from "./workspace.ts";
 
 /**
  * The unread count on the Inbox entry: nothing at 0, "99+" above 99. A new
@@ -51,9 +52,10 @@ export function useInboxName(count: number | null): string {
  * that opens a new tab or window is left to the browser.
  */
 export function useOpenNotifications() {
-  const { api, notificationKinds, unread } = useRouteContext({
+  const { api, unread, switchWorkspace } = useRouteContext({
     from: "__root__",
   });
+  const destination = useNotificationDestination();
   const router = useRouter();
   return (
     notifications: readonly Notification[],
@@ -61,17 +63,39 @@ export function useOpenNotifications() {
   ) => {
     const [newest] = notifications;
     if (!api || !newest) return Promise.resolve();
+    const { link, switchTo } = destination(newest);
     return openNotifications({
       api,
       notifications,
-      link: options.go ? notificationLink(notificationKinds, newest) : null,
-      go: (path) => router.history.push(path),
+      link: options.go ? link : null,
+      go: (path) => {
+        // The workspace first: the app is built anew for it at `path`.
+        if (switchTo !== undefined) switchWorkspace?.(switchTo);
+        router.history.push(path);
+      },
       onRead: (ids) => {
         options.onRead?.(ids);
         void unread?.refresh();
       },
     });
   };
+}
+
+/**
+ * Where opening a notification leads, in the workspace it is about when
+ * the viewer can open that one (see `notificationDestination`).
+ */
+function useNotificationDestination() {
+  const { notificationKinds, workspaces, workspace } = useRouteContext({
+    from: "__root__",
+  });
+  return (notification: Notification) =>
+    notificationDestination({
+      link: notificationLink(notificationKinds, notification),
+      notification,
+      workspaces,
+      ...(workspace ? { current: workspace } : {}),
+    });
 }
 
 /** Whether a click asks the browser for a new tab or window. */
@@ -86,7 +110,10 @@ const elsewhere = (event: MouseEvent) =>
 export function useNotificationWords(people: ReadonlyMap<string, string>) {
   const { t } = useTranslation();
   const locale = useLocale();
-  const { notificationKinds } = useRouteContext({ from: "__root__" });
+  const { notificationKinds, workspaces } = useRouteContext({
+    from: "__root__",
+  });
+  const destination = useNotificationDestination();
   return {
     text: (notification: Notification) =>
       notificationText(
@@ -99,8 +126,10 @@ export function useNotificationWords(people: ReadonlyMap<string, string>) {
       formatWhen(locale, notification.createdAt),
     time: (notification: Notification) =>
       formatTime(locale, notification.createdAt),
-    link: (notification: Notification) =>
-      notificationLink(notificationKinds, notification),
+    link: (notification: Notification) => destination(notification).link,
+    /** The workspace it is about, or null when none is named. */
+    place: (notification: Notification) =>
+      notificationPlace(t, notification, workspaces),
   };
 }
 
@@ -113,6 +142,11 @@ export function NotificationRow(props: {
   text: string;
   /** When it came, and anything else to say under the line. */
   detail: string;
+  /**
+   * The workspace it is about, after the detail, where a long name is cut
+   * first; none when null.
+   */
+  place?: string | null;
   unread: boolean;
   link: string | null;
   onOpen: (go: boolean) => void;
@@ -131,6 +165,14 @@ export function NotificationRow(props: {
       </span>
       <span className="truncate text-xs text-muted-foreground max-lg:type-secondary">
         {props.detail}
+        {props.place ? (
+          <>
+            {t("app.inbox.separator")}
+            <bdi dir="auto" data-slot="workspace">
+              {props.place}
+            </bdi>
+          </>
+        ) : null}
       </span>
     </>
   );

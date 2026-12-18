@@ -339,6 +339,7 @@ export function Inbox(props: {
                       key={notification.id}
                       text={words.text(notification)}
                       detail={words.time(notification)}
+                      place={words.place(notification)}
                       unread={unread}
                       link={words.link(notification)}
                       onOpen={(go) =>

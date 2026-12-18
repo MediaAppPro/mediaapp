@@ -32,7 +32,11 @@ export {
   emailStatus,
 } from "./schemas/email.ts";
 export type { EmailStatus, EmailStep } from "./schemas/email.ts";
-export { moduleAdminRoutes, moduleId } from "./schemas/modules.ts";
+export {
+  RESERVED_MODULE_IDS,
+  moduleAdminRoutes,
+  moduleId,
+} from "./schemas/modules.ts";
 export {
   ROLES,
   displayName,
@@ -110,6 +114,7 @@ export {
   STARTING_WORKSPACE_ROLES,
   WORKSPACE_HEADER,
   WORKSPACE_NAME_MAX,
+  WORKSPACE_UNAVAILABLE,
   WORKSPACE_PERMISSIONS,
   currentWorkspace,
   visibleWorkspace,
