@@ -8,6 +8,7 @@ import { renderToString } from "react-dom/server";
 import { App } from "./app.tsx";
 import billing from "./fixtures/billing/index.ts";
 import notes from "./fixtures/notes/index.ts";
+import { MAIN, inWorkspace } from "./fixtures/workspaces.ts";
 import { createI18n, loadModuleMessages } from "./i18n.ts";
 import { createAppRouter } from "./router.tsx";
 
@@ -19,8 +20,7 @@ const member: Bootstrap = {
   modules: ["notes"],
   permissions: [],
   emailSettings: false,
-  workspaces: [],
-  workspace: null,
+  ...inWorkspace(MAIN),
   manageMembersIn: [],
 };
 
@@ -65,7 +65,7 @@ describe("the app shell", () => {
     const home = tagWith(html, 'aria-label="Home"');
     expect(home).toContain('href="/"');
     const entry = tagWith(html, 'aria-label="Notes"');
-    expect(entry).toContain('href="/notes/list"');
+    expect(entry).toContain('href="/w/0/notes/list"');
     // The manifest's icon, hidden from screen readers; the label names it.
     expect(html).toMatch(
       /aria-label="Notes"[^>]*><svg[^>]*lucide-sticky-note[^>]*aria-hidden="true"/,
@@ -90,8 +90,8 @@ describe("the app shell", () => {
         // The logo also links to "/"; the indicator lives in the nav list.
         .filter((label) => label !== "MediaApp");
     expect(current(await renderAt("/"))).toEqual(["Home"]);
-    expect(current(await renderAt("/notes/list"))).toEqual(["Notes"]);
-    const html = await renderAt("/notes/list");
+    expect(current(await renderAt("/w/0/notes/list"))).toEqual(["Notes"]);
+    const html = await renderAt("/w/0/notes/list");
     expect(html.match(/data-slot="sliding-indicator"/g)).toHaveLength(1);
     expect(html).toMatch(
       /<ul[^>]*>(?:<li>.*?<\/li>)+<span[^>]*data-slot="sliding-indicator"[^>]*><\/span><\/ul>/s,
@@ -109,7 +109,7 @@ describe("the app shell", () => {
   });
 
   it("renders in Arabic", async () => {
-    const html = await renderAt("/notes/list", member, "ar");
+    const html = await renderAt("/w/0/notes/list", member, "ar");
     expect(html).toContain('<nav aria-label="الرئيسية"');
     expect(html).toContain('aria-label="الصفحة الرئيسية"');
     expect(html).toContain('aria-label="الإبلاغ عن خطأ"');

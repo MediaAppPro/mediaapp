@@ -8,11 +8,17 @@ import {
   type Role,
   type RouteBody,
   type SessionUser,
+  type VisibleWorkspace,
   accountRoutes,
   bootstrapRoutes,
   sessionRoutes,
 } from "@mediaapp/shared";
 import { type Api, ApiError } from "./api.ts";
+import {
+  type WorkspaceChoice,
+  pickWorkspace,
+  workspaceNumberIn,
+} from "./workspace-choice.ts";
 
 export interface Organization {
   orgId: string;
@@ -92,12 +98,94 @@ const UNAUTHENTICATED = "error.auth.unauthenticated";
  */
 export const SESSION_NOT_KEPT = "error.session.not_kept";
 
+/**
+ * The server's answer to a workspace the person cannot open: archived,
+ * removed, another organization's, or one they were taken out of.
+ */
+export const WORKSPACE_REFUSED = "error.workspace.not_member";
+
+/**
+ * The bootstrap response. A workspace chosen before that the person can no
+ * longer open is not a reason to fail: it is read again naming none, and
+ * the app settles on another (see `settleWorkspace` in app.tsx).
+ */
+export async function readBootstrap(
+  api: Api,
+  workspace?: string | null,
+): Promise<Bootstrap> {
+  try {
+    return await api(
+      bootstrapRoutes.getBootstrap,
+      workspace === undefined ? {} : { workspace },
+    );
+  } catch (error) {
+    if (
+      workspace !== null &&
+      error instanceof ApiError &&
+      error.code === WORKSPACE_REFUSED
+    ) {
+      return api(bootstrapRoutes.getBootstrap, { workspace: null });
+    }
+    throw error;
+  }
+}
+
+/** A session with the app open. */
+export type ReadySession = Extract<SessionState, { status: "ready" }>;
+
+/**
+ * The session in the workspace the person works in (#105, section 7): the
+ * one the address names, else this tab's, else the one last used on this
+ * device, else the first open one; none for a member in no workspace. The
+ * choice is kept, and the bootstrap is read again naming it when the one
+ * at hand named another. One that is refused all the same (taken away a
+ * moment ago) is left out, without an error page, and the next open one
+ * is tried; none when none is left.
+ */
+export async function settleWorkspace(
+  api: Api,
+  state: ReadySession,
+  choice: WorkspaceChoice,
+  pathname: string,
+): Promise<ReadySession> {
+  const { user, bootstrap } = state;
+  const number = workspaceNumberIn(pathname);
+  const wanted = {
+    ...choice.wanted(user.id),
+    ...(number === undefined ? {} : { number }),
+  };
+  const refused = new Set<string>();
+  const left = (list: readonly VisibleWorkspace[]) =>
+    list.filter((one) => !refused.has(one.id));
+  for (;;) {
+    const picked = pickWorkspace(left(bootstrap.workspaces), wanted);
+    choice.keep(user.id, picked?.id);
+    if (refused.size === 0 && picked?.id === bootstrap.workspace?.id) {
+      return state;
+    }
+    try {
+      // With no workspace named, no header is sent, and none is refused.
+      const read = await api(bootstrapRoutes.getBootstrap, {
+        workspace: picked?.id ?? null,
+      });
+      return {
+        ...state,
+        bootstrap: { ...read, workspaces: left(read.workspaces) },
+      };
+    } catch (error) {
+      if (!(picked && error instanceof ApiError)) throw error;
+      if (error.code !== WORKSPACE_REFUSED) throw error;
+      refused.add(picked.id);
+    }
+  }
+}
+
 /** The selected organization's bootstrap, or why there is none. */
 async function openOrganization(
   api: Api,
 ): Promise<Bootstrap | "signed-out" | "none"> {
   try {
-    return await api(bootstrapRoutes.getBootstrap);
+    return await readBootstrap(api);
   } catch (error) {
     if (error instanceof ApiError) {
       if (error.code === UNAUTHENTICATED) return "signed-out";
@@ -114,7 +202,7 @@ async function openChosen(
   orgId: string,
 ): Promise<SessionState> {
   await api(accountRoutes.selectOrganization, { body: { orgId } });
-  const bootstrap = await api(bootstrapRoutes.getBootstrap);
+  const bootstrap = await readBootstrap(api);
   return { status: "ready", user, bootstrap };
 }
 
@@ -132,7 +220,7 @@ export async function chooseOrganization(
 ): Promise<SessionState | "failed"> {
   await api(accountRoutes.selectOrganization, { body: { orgId } });
   try {
-    const bootstrap = await api(bootstrapRoutes.getBootstrap);
+    const bootstrap = await readBootstrap(api);
     return { status: "ready", user, bootstrap };
   } catch {
     return "failed";

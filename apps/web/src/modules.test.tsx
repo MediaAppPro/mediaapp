@@ -9,6 +9,7 @@ import { App } from "./app.tsx";
 import billing from "./fixtures/billing/index.ts";
 import { loads } from "./fixtures/loads.ts";
 import notes from "./fixtures/notes/index.ts";
+import { MAIN, inWorkspace } from "./fixtures/workspaces.ts";
 import { createI18n, loadModuleMessages } from "./i18n.ts";
 import { navigationFor } from "./navigation.ts";
 import { createAppRouter } from "./router.tsx";
@@ -22,8 +23,7 @@ const bootstrap: Bootstrap = {
   modules: ["notes"],
   permissions: [],
   emailSettings: false,
-  workspaces: [],
-  workspace: null,
+  ...inWorkspace(MAIN),
   manageMembersIn: [],
 };
 
@@ -55,7 +55,7 @@ describe("web modules", () => {
       },
     ]);
     const { html } = await renderAt("/");
-    expect(html).toContain('href="/notes/list"');
+    expect(html).toContain('href="/w/0/notes/list"');
     expect(html).toContain('aria-label="Notes"');
     expect(html).not.toContain("/billing");
     expect(html).not.toContain("Invoices");
@@ -81,8 +81,10 @@ describe("web modules", () => {
     await renderAt("/");
     expect(loads).not.toContain("notes.page");
 
-    const { router, html } = await renderAt("/notes/list");
-    expect(router.state.matches.at(-1)?.routeId).toBe("/notes/list");
+    const { router, html } = await renderAt("/w/0/notes/list");
+    expect(router.state.matches.at(-1)?.routeId).toBe(
+      "/w/$workspace/notes/list",
+    );
     expect(loads).toContain("notes.page");
     expect(html).toContain("All notes");
   });
@@ -120,7 +122,7 @@ describe("web modules", () => {
   });
 
   it("renders in Arabic", async () => {
-    const { html } = await renderAt("/notes/list", "ar");
+    const { html } = await renderAt("/w/0/notes/list", "ar");
     expect(html).toContain("كل الملاحظات");
     expect(html).toContain('aria-label="الملاحظات"');
   });

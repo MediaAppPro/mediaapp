@@ -11,6 +11,7 @@ import { renderToString } from "react-dom/server";
 import { ApiError } from "./api.ts";
 import { App } from "./app.tsx";
 import notes from "./fixtures/notes/index.ts";
+import { MAIN, inWorkspace } from "./fixtures/workspaces.ts";
 import { createI18n, loadModuleMessages } from "./i18n.ts";
 import { loadLanguage } from "./language.ts";
 import { Loading } from "./pages/states.tsx";
@@ -129,14 +130,16 @@ describe("the states of the core pages", () => {
   });
 
   it("says why a module's page failed, with nothing written by the module", async () => {
-    const on = { ...nothingOn, modules: ["faulty"] };
+    const on = { ...nothingOn, modules: ["faulty"], ...inWorkspace(MAIN) };
     // The server's refusal: its own sentence, and asking again in place.
     const refused = faulty({
       loader: () => {
         throw new ApiError(503, "error.service.unavailable");
       },
     });
-    const first = sheet((await renderAt("/faulty/page", on, [refused])).html);
+    const first = sheet(
+      (await renderAt("/w/0/faulty/page", on, [refused])).html,
+    );
     expect(first).toMatch(/role="alert"[^>]*>The service is not available/);
     expect(first).toMatch(/<button[^>]*>Try again<\/button>/);
     // Anything else is the app's own: only loading it again clears that.
@@ -145,12 +148,14 @@ describe("the states of the core pages", () => {
         throw new TypeError("Failed to fetch dynamically imported module");
       },
     });
-    const second = sheet((await renderAt("/faulty/page", on, [broken])).html);
+    const second = sheet(
+      (await renderAt("/w/0/faulty/page", on, [broken])).html,
+    );
     expect(second).toMatch(/role="alert"[^>]*>This page could not be shown/);
     expect(second).toMatch(/<button[^>]*>Load again<\/button>/);
     // Never what the error itself says.
     expect(second).not.toContain("dynamically imported");
-    const arabic = await renderAt("/faulty/page", on, [broken], "ar");
+    const arabic = await renderAt("/w/0/faulty/page", on, [broken], "ar");
     expect(sheet(arabic.html)).toMatch(/<button[^>]*>تحميل من جديد<\/button>/);
     // The frame stays: the rail is still there to leave by.
     expect(arabic.html).toContain("<aside");

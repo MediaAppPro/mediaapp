@@ -27,6 +27,7 @@ import { InboxButton } from "../notifications/panel.tsx";
 import { AccountMenu } from "./account-menu.tsx";
 import { BottomBar } from "./bottom-bar.tsx";
 import { ReportDialog, type ReportKind } from "./feedback.tsx";
+import { RailSwitcher } from "./workspace-switcher.tsx";
 
 const railItem =
   "flex block-12 inline-12 items-center justify-center rounded-full text-sm font-semibold text-muted-foreground transition-[color,scale] duration-base ease-out hover:text-foreground active:scale-92 aria-[current=page]:text-primary-foreground";
@@ -97,7 +98,7 @@ function RailButton(props: {
 }
 
 /**
- * The icon rail: the logo, the Inbox with its unread count, the navigation
+ * The icon rail: the logo and the workspace switcher, the Inbox with its unread count, the navigation
  * with the sliding indicator on the current page, and the bug report,
  * feedback and account buttons.
  */
@@ -116,13 +117,16 @@ function Rail(props: {
       className="sticky inset-bs-3 flex block-[calc(100dvb-1.5rem)] inline-18 shrink-0 enter-rise flex-col items-center justify-between gap-4 self-start py-2"
       style={enterStyle(0)}
     >
-      <Link
-        to="/"
-        aria-label={t("app.name")}
-        className="flex block-12 inline-12 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground transition-[scale] duration-fast ease-out active:scale-95"
-      >
-        <Logo />
-      </Link>
+      <div className="flex shrink-0 flex-col items-center gap-2">
+        <Link
+          to="/"
+          aria-label={t("app.name")}
+          className="flex block-12 inline-12 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground transition-[scale] duration-fast ease-out active:scale-95"
+        >
+          <Logo />
+        </Link>
+        <RailSwitcher />
+      </div>
       <div className="flex min-block-0 flex-col items-center gap-3">
         <InboxButton count={props.unreadCount} />
         <nav

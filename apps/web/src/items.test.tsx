@@ -29,6 +29,7 @@ import { App } from "./app.tsx";
 import billing from "./fixtures/billing/index.ts";
 import { loads } from "./fixtures/loads.ts";
 import notes from "./fixtures/notes/index.ts";
+import { MAIN, inWorkspace } from "./fixtures/workspaces.ts";
 import { createI18n, loadModuleMessages } from "./i18n.ts";
 import {
   currentProposal,
@@ -249,8 +250,7 @@ async function renderAt(
     modules: ["notes"],
     permissions: MEMBER,
     emailSettings: false,
-    workspaces: [],
-    workspace: null,
+    ...inWorkspace(MAIN),
     manageMembersIn: [],
     ...bootstrap,
   };
@@ -318,6 +318,19 @@ describe("the items pages", () => {
     const reader = { permissions: [ITEM_PERMISSIONS.read] };
     expect(await renderAt("/items", reader)).not.toContain("New item title");
     expect(await renderAt("/items")).toContain("New item title");
+    // A new item's home is the current workspace: a member in none reads
+    // the items and adds none (#105, section 7).
+    const nowhere = await renderAt("/items", inWorkspace(null));
+    expect(nowhere).toContain("Episode 45");
+    expect(nowhere).not.toContain("New item title");
+    const nowhereItem = await renderAt(
+      `/items/${episode45.id}`,
+      inWorkspace(null),
+    );
+    expect(nowhereItem).not.toContain("Make a new item from this");
+    expect(await renderAt(`/items/${episode45.id}`)).toContain(
+      "Make a new item from this",
+    );
     const page = await renderAt(`/items/${episode45.id}`, reader);
     expect(page).not.toContain(">Rename<");
     expect(page).not.toContain("Make a new item from this");

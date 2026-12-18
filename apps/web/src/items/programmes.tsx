@@ -704,16 +704,22 @@ export function ProgrammeView(props: {
 
 export function ProgrammePage() {
   const data = pageRoute.useLoaderData();
-  const { api, permissions } = pageRoute.useRouteContext();
+  const { api, permissions, workspace } = pageRoute.useRouteContext();
   const router = useRouter();
   if (!api) return null;
   const programmeId = data.programme.id;
+  const abilities = itemAbilities(permissions);
   return (
     <ProgrammeView
       key={programmeId}
       data={data}
       api={api}
-      abilities={itemAbilities(permissions)}
+      // A new item's home is the current workspace: a member in none adds
+      // no episode (#105, section 7).
+      abilities={{
+        ...abilities,
+        create: abilities.create && workspace !== undefined,
+      }}
       loadSeason={(season, cursor) =>
         loadSeasonPage(api, programmeId, season, cursor)
       }
