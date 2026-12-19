@@ -9,6 +9,7 @@ import {
   type RouteBody,
   type SessionUser,
   type VisibleWorkspace,
+  WORKSPACE_UNAVAILABLE,
   accountRoutes,
   bootstrapRoutes,
   sessionRoutes,
@@ -99,12 +100,6 @@ const UNAUTHENTICATED = "error.auth.unauthenticated";
 export const SESSION_NOT_KEPT = "error.session.not_kept";
 
 /**
- * The server's answer to a workspace the person cannot open: archived,
- * removed, another organization's, or one they were taken out of.
- */
-export const WORKSPACE_REFUSED = "error.workspace.not_member";
-
-/**
  * The bootstrap response. A workspace chosen before that the person can no
  * longer open is not a reason to fail: it is read again naming none, and
  * the app settles on another (see `settleWorkspace` in app.tsx).
@@ -122,7 +117,7 @@ export async function readBootstrap(
     if (
       workspace !== null &&
       error instanceof ApiError &&
-      error.code === WORKSPACE_REFUSED
+      error.code === WORKSPACE_UNAVAILABLE
     ) {
       return api(bootstrapRoutes.getBootstrap, { workspace: null });
     }
@@ -174,7 +169,7 @@ export async function settleWorkspace(
       };
     } catch (error) {
       if (!(picked && error instanceof ApiError)) throw error;
-      if (error.code !== WORKSPACE_REFUSED) throw error;
+      if (error.code !== WORKSPACE_UNAVAILABLE) throw error;
       refused.add(picked.id);
     }
   }

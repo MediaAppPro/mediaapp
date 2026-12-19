@@ -30,6 +30,13 @@ export const WORKSPACE_PERMISSIONS = {
  */
 export const WORKSPACE_HEADER = "x-mediaapp-workspace";
 
+/**
+ * The header guard's answer to a workspace the request cannot work in: one
+ * that names nothing, is archived (for anyone but an owner or admin), or is
+ * not the caller's. The app drops its choice and loads again without it.
+ */
+export const WORKSPACE_UNAVAILABLE = "error.workspace.unavailable";
+
 /** The longest name a workspace can have. */
 export const WORKSPACE_NAME_MAX = 100;
 

@@ -44,7 +44,8 @@ if (i18n && root) {
   const options = {
     i18n,
     modules: installed,
-    api: createApi(fetch, workspace.current),
+    // A workspace refused on the way is dropped, and the app loads again.
+    api: createApi(fetch, workspace.current, workspace.drop),
     workspace,
     // One history for the page: the app builds a new router when the
     // session changes (a module turned on or off), and each would otherwise

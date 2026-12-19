@@ -16,15 +16,23 @@ import { isAdmin } from "../module-admin.ts";
  * The first page: what this person can open, the same entries as the rail
  * with their names written out. With nothing to open it says who can change
  * that, and leads an owner or admin to the modules: to turn them on, or,
- * when some are on and offer this person nothing, to the others.
+ * when some are on and offer this person nothing, to the others. A member
+ * in no workspace is told that first, since a module's pages are in one.
  */
 export function Home() {
   const { t } = useTranslation();
-  const { navigation, role, modulesOn } = useRouteContext({
+  const { navigation, role, modulesOn, workspace } = useRouteContext({
     from: "__root__",
   });
   let content;
-  if (navigation.length > 0) {
+  if (!workspace && !isAdmin(role)) {
+    content = (
+      <EmptyState
+        title={t("app.no_workspace.heading")}
+        description={t("app.no_workspace.description")}
+      />
+    );
+  } else if (navigation.length > 0) {
     content = (
       <ItemGroup>
         {navigation.map((item) => {

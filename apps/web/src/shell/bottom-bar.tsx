@@ -53,6 +53,7 @@ import { Failure } from "../pages/entry.tsx";
 import type { ReportKind } from "./feedback.tsx";
 import { useThemeChoice } from "./theme-choice.ts";
 import {
+  ManageMembersLabel,
   useWorkspaceManagement,
   useWorkspaceSwitch,
 } from "./workspace-switcher.tsx";
@@ -105,7 +106,7 @@ function Block({ children }: { children: ReactNode }) {
 }
 
 /** What a link row of the sheet shows: an icon, its label and a chevron. */
-function RowContent(props: { icon: ReactNode; label: string }) {
+function RowContent(props: { icon: ReactNode; label: ReactNode }) {
   return (
     <>
       {props.icon}
@@ -130,18 +131,21 @@ function WorkspaceRows(props: { onDone: () => void }) {
   const manage = useWorkspaceManagement();
   const label = t("app.workspaces.title");
   const rows: ReactNode[] = [];
-  if (manage.members !== undefined) {
+  for (const workspace of manage.members) {
     rows.push(
       <Link
-        key="members"
+        key={`members-${workspace.id}`}
         to="/settings/workspaces/$number"
-        params={{ number: String(manage.members) }}
+        params={{ number: String(workspace.number) }}
         className={sheetRow}
         onClick={props.onDone}
       >
         <RowContent
           icon={<UsersIcon aria-hidden="true" />}
-          label={t("app.switcher.manage_members")}
+          label={
+            // Named when there are several workspaces to choose from.
+            <ManageMembersLabel workspace={workspace} named={offer !== null} />
+          }
         />
       </Link>,
     );

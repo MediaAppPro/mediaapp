@@ -369,12 +369,45 @@ describe("the workspace of a request", () => {
       expect(refusals[0]).toEqual({
         status: 403,
         body: JSON.stringify({
-          code: "error.workspace.not_member",
+          code: "error.workspace.unavailable",
           params: {},
         }),
       });
       expect(refusals[1]).toEqual(refusals[0]);
       expect(refusals[2]).toEqual(refusals[0]);
+    });
+
+    it("answers error.workspace.unavailable for a workspace that does not exist, is archived, or is not the caller's", async () => {
+      for (const workspace of [
+        "00000000-0000-4000-8000-000000000000",
+        archived.id,
+        studio.id,
+      ]) {
+        const response = await request(
+          "GET",
+          "/api/m/notes/context",
+          member,
+          workspace,
+        );
+        expect(response.statusCode).toBe(403);
+        expect(response.json()).toEqual({
+          code: "error.workspace.unavailable",
+          params: {},
+        });
+      }
+    });
+
+    it("leaves the workspace-admin routes their own answer, error.workspace.not_member", async () => {
+      const response = await request(
+        "GET",
+        `/api/organizations/current/workspaces/${studio.number}/members`,
+        member,
+      );
+      expect(response.statusCode).toBe(403);
+      expect(response.json()).toEqual({
+        code: "error.workspace.not_member",
+        params: {},
+      });
     });
 
     it("gives an id that names nothing, or is no id, the same answer", async () => {
@@ -445,7 +478,7 @@ describe("the workspace of a request", () => {
       );
       expect(response.statusCode).toBe(403);
       expect(response.json()).toEqual({
-        code: "error.workspace.not_member",
+        code: "error.workspace.unavailable",
         params: {},
       });
     });
@@ -488,7 +521,7 @@ describe("the workspace of a request", () => {
         main.id,
       );
       expect(response.statusCode).toBe(403);
-      expect(response.json().code).toBe("error.workspace.not_member");
+      expect(response.json().code).toBe("error.workspace.unavailable");
     });
 
     it("holds no workspace-scoped permission anywhere", async () => {
@@ -661,7 +694,7 @@ describe("the workspace of a request", () => {
         const response = await bootstrap(member, workspace);
         expect(response.statusCode).toBe(403);
         expect(response.json()).toEqual({
-          code: "error.workspace.not_member",
+          code: "error.workspace.unavailable",
           params: {},
         });
       }

@@ -250,7 +250,7 @@ describe("item home workspace", () => {
     );
     expect(response.statusCode).toBe(403);
     expect(response.json()).toEqual({
-      code: "error.workspace.not_member",
+      code: "error.workspace.unavailable",
       params: {},
     });
 

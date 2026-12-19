@@ -833,8 +833,12 @@ Events and jobs carry the workspace they were created in.
 handler runs, core checks that the user can open that workspace and sets
 `ctx.workspace`. Another organization's workspace, an archived one (for
 anyone but an owner or admin) and one the user does not belong to all get
-the same refusal, `403 error.workspace.not_member`, so the answer never tells
-whether a workspace exists. A request with no header has no
+the same refusal, `403 error.workspace.unavailable`, so the answer never
+tells whether a workspace exists. The code is the guard's own: the
+workspace-admin routes answer a workspace the user cannot manage with
+`error.workspace.not_member`. On `error.workspace.unavailable` the web app
+drops the workspace it had chosen and loads again without it, with no error
+page. A request with no header has no
 `ctx.workspace`. Every workspace-level route must carry the marker
 `config: { workspace: "required" }`; core then refuses a request to it that
 names no workspace, such as one from a member who belongs to none, with

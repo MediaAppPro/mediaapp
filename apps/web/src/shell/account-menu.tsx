@@ -90,7 +90,7 @@ export function AccountMenu(props: {
   // offers them when it is shown; with one workspace, this menu does.
   const switcher = useWorkspaceSwitch();
   const { members } = useWorkspaceManagement();
-  const manageMembers = switcher ? undefined : members;
+  const manageMembers = switcher ? undefined : members[0]?.number;
 
   return (
     <>

@@ -10,6 +10,7 @@ import {
   type RouteQuery,
   type RouteResponse,
   WORKSPACE_HEADER,
+  WORKSPACE_UNAVAILABLE,
   validationIssues,
 } from "@mediaapp/shared";
 
@@ -109,10 +110,17 @@ function refusal(status: number, body: unknown): ApiError {
  * The app's way to the API. Requests go to the page's own origin with the
  * session cookie, and name the workspace the app works in, if any, in the
  * workspace header (#105, section 3). `fetcher` is replaced in tests.
+ *
+ * When the server answers that the app's workspace cannot be opened any
+ * more (`error.workspace.unavailable`), `unavailable` is told its id. When
+ * it answers true, the app loads again without it, and the request never
+ * settles: the page waits for the app built anew instead of showing an
+ * error. A request that names its own workspace gets the refusal.
  */
 export function createApi(
   fetcher: typeof fetch = fetch,
   workspace: () => string | undefined = () => undefined,
+  unavailable: (id: string) => boolean = () => false,
 ): Api {
   return async (route, input = {}) => {
     // The body goes out as its schema leaves it (an email trimmed and in
@@ -145,7 +153,18 @@ export function createApi(
       throw new ApiError(0, UNREACHABLE);
     }
     const body = text === "" ? undefined : parse(text);
-    if (!response.ok) throw refusal(response.status, body);
+    if (!response.ok) {
+      const refused = refusal(response.status, body);
+      if (
+        refused.code === WORKSPACE_UNAVAILABLE &&
+        input.workspace === undefined &&
+        named &&
+        unavailable(named)
+      ) {
+        return new Promise<never>(() => {});
+      }
+      throw refused;
+    }
     const checked = route.schema.response[response.status]?.safeParse(body);
     if (!checked?.success) throw new ApiError(response.status, UNEXPECTED);
     return checked.data as RouteResponse<typeof route>;

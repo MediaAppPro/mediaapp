@@ -10,7 +10,6 @@ import {
   type SessionUser,
   type VisibleWorkspace,
   WORKSPACE_HEADER,
-  WORKSPACE_PERMISSIONS,
   bootstrapRoutes,
 } from "@mediaapp/shared";
 import { createMemoryHistory, isRedirect } from "@tanstack/react-router";
@@ -28,7 +27,12 @@ import {
 } from "./fixtures/workspaces.ts";
 import { createI18n, loadModuleMessages } from "./i18n.ts";
 import type { Store } from "./preferences.ts";
-import { createAppRouter, enterWorkspace, intoWorkspace } from "./router.tsx";
+import {
+  createAppRouter,
+  enterWorkspace,
+  intoWorkspace,
+  toHome,
+} from "./router.tsx";
 import { readBootstrap, settleWorkspace } from "./session.ts";
 import {
   initialsOf,
@@ -109,7 +113,7 @@ function fakeServer(openable: readonly string[], list = SEVERAL) {
     named.push(id);
     if (id !== null && !openable.includes(id)) {
       return new Response(
-        JSON.stringify({ code: "error.workspace.not_member", params: {} }),
+        JSON.stringify({ code: "error.workspace.unavailable", params: {} }),
         { status: 403 },
       );
     }
@@ -168,26 +172,29 @@ describe("the workspace switcher", () => {
   });
 
   it("offers the pages that manage workspaces to those who may open them", () => {
-    const at = { number: 2 };
     expect(
-      workspaceManagement({ role: "owner", permissions: [], workspace: at }),
-    ).toEqual({ workspaces: true });
+      workspaceManagement({
+        role: "owner",
+        workspaces: SEVERAL,
+        manageMembersIn: [0, 1, 2, 3],
+      }),
+    ).toEqual({ workspaces: true, members: [] });
+    // Every workspace whose members a member manages, not only the current
+    // one, in their order; never an archived one.
     expect(
       workspaceManagement({
         role: "member",
-        permissions: [WORKSPACE_PERMISSIONS.manageMembers],
-        workspace: at,
+        workspaces: SEVERAL,
+        manageMembersIn: [3, 2, 0],
       }),
-    ).toEqual({ workspaces: false, members: 2 });
-    expect(
-      workspaceManagement({ role: "member", permissions: [], workspace: at }),
-    ).toEqual({ workspaces: false });
+    ).toEqual({ workspaces: false, members: [MAIN, SPORT] });
     expect(
       workspaceManagement({
         role: "member",
-        permissions: [WORKSPACE_PERMISSIONS.manageMembers],
+        workspaces: SEVERAL,
+        manageMembersIn: [],
       }),
-    ).toEqual({ workspaces: false });
+    ).toEqual({ workspaces: false, members: [] });
   });
 });
 
@@ -368,6 +375,100 @@ describe("the workspace choice", () => {
   });
 });
 
+describe("losing access to the open workspace", () => {
+  it("is forgotten in the tab and on the device, and the app is read again", () => {
+    const tab = memoryStore();
+    const device = memoryStore();
+    const choice = createWorkspaceChoice(tab, device);
+    choice.keep(user.id, NEWS.id);
+    // No app open yet: nothing would read it again, so nothing changes.
+    expect(choice.drop(NEWS.id)).toBe(false);
+    expect(choice.current()).toBe(NEWS.id);
+    const reload = vi.fn();
+    choice.subscribe(reload);
+    // The app moved on from it already.
+    expect(choice.drop(SPORT.id)).toBe(false);
+    expect(reload).not.toHaveBeenCalled();
+    expect(choice.drop(NEWS.id)).toBe(true);
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(choice.current()).toBeUndefined();
+    expect(choice.wanted(user.id)).toEqual({});
+    expect(tab.values.size).toBe(0);
+    expect(device.values.size).toBe(0);
+    // A request that was on its way waits too, and changes nothing more.
+    expect(choice.drop(NEWS.id)).toBe(true);
+    expect(reload).toHaveBeenCalledTimes(1);
+    // Chosen again later, and refused again: dropped again.
+    choice.keep(user.id, NEWS.id);
+    expect(choice.drop(NEWS.id)).toBe(true);
+    expect(reload).toHaveBeenCalledTimes(2);
+    expect(choice.current()).toBeUndefined();
+  });
+
+  it("drops the choice on the refusal, without an error, and opens the app in another", async () => {
+    // News was taken away while the app worked in it.
+    const { fetcher, named } = fakeServer([MAIN.id, SPORT.id]);
+    const tab = memoryStore();
+    const device = memoryStore();
+    const choice = createWorkspaceChoice(tab, device);
+    choice.keep(user.id, NEWS.id);
+    const api = createApi(fetcher, choice.current, choice.drop);
+    const i18n = await createI18n("en", installed);
+    const history = createMemoryHistory({
+      initialEntries: ["/w/1/notes/list"],
+    });
+    // What Session does on a switch: read the session again and open it.
+    const reopened = new Promise<Awaited<ReturnType<typeof open>>>(
+      (resolve) => {
+        choice.subscribe(() => {
+          void readBootstrap(api).then((bootstrap) =>
+            resolve(
+              open(
+                { i18n, modules: installed, api, workspace: choice, history },
+                { status: "ready", user, bootstrap },
+              ),
+            ),
+          );
+        });
+      },
+    );
+    // A page's request is refused: it waits for the app built anew
+    // instead of failing, so no error page is drawn.
+    let settled = false;
+    void api(bootstrapRoutes.getBootstrap).then(
+      () => (settled = true),
+      () => (settled = true),
+    );
+    const opened = await reopened;
+    expect(settled).toBe(false);
+    // Read again naming none, then in the first open workspace: the
+    // address's number is not the person's any more.
+    expect(named).toEqual([NEWS.id, null, MAIN.id]);
+    expect(choice.current()).toBe(MAIN.id);
+    expect(choice.wanted(user.id)).toEqual({ tab: MAIN.id, device: MAIN.id });
+    if (opened.state === "failed" || !opened.router) {
+      throw new Error("The app did not open.");
+    }
+    expect(
+      opened.state.status === "ready" && opened.state.bootstrap.workspace,
+    ).toEqual({ id: MAIN.id, number: 0 });
+  });
+
+  it("leaves the refusal to a request that names its own workspace", async () => {
+    const { fetcher } = fakeServer([MAIN.id]);
+    const choice = createWorkspaceChoice(memoryStore(), memoryStore());
+    choice.keep(user.id, MAIN.id);
+    const reload = vi.fn();
+    choice.subscribe(reload);
+    const api = createApi(fetcher, choice.current, choice.drop);
+    await expect(
+      api(bootstrapRoutes.getBootstrap, { workspace: NEWS.id }),
+    ).rejects.toMatchObject({ code: "error.workspace.unavailable" });
+    expect(reload).not.toHaveBeenCalled();
+    expect(choice.current()).toBe(MAIN.id);
+  });
+});
+
 describe("no workspace yet", () => {
   const nowhere = member(inWorkspace(null));
 
@@ -482,6 +583,15 @@ describe("workspace numbers in addresses", () => {
     expect(switchWorkspace).toHaveBeenCalledWith(SPORT.id);
     // The page waits for the app built anew for that workspace.
     expect(waiting).toBeInstanceOf(Promise);
+  });
+
+  it("sends /w/<number> with nothing after it to Home", async () => {
+    const { router } = await renderAt("/", inNews);
+    for (const path of ["/w/1", "/w/1/"]) {
+      const matched = router.matchRoutes(path).at(-1)?.routeId;
+      expect(matched).toBe("/w/$workspace/");
+    }
+    expect(leadsTo(toHome)).toBe("/");
   });
 
   it("lets a member in no workspace see the notice at any number", () => {

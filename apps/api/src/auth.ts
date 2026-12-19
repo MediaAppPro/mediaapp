@@ -30,7 +30,11 @@ import {
   setActiveOrganization,
 } from "@mediaapp/core/host";
 import type { ZodTypeProvider } from "@fastify/type-provider-zod";
-import { WORKSPACE_HEADER, accountRoutes } from "@mediaapp/shared";
+import {
+  WORKSPACE_HEADER,
+  WORKSPACE_UNAVAILABLE,
+  accountRoutes,
+} from "@mediaapp/shared";
 import { fromNodeHeaders } from "better-auth/node";
 import { cleanAuthSuccess, translateAuthError } from "./auth-errors.ts";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
@@ -150,7 +154,9 @@ export function createAccess(services: AuthServices): Access {
    * cannot open is refused with one answer, whatever the reason: another
    * organization's, an archived one (for anyone but an owner or admin), one
    * they do not belong to, or an id that names nothing. So the answer never
-   * tells whether a workspace exists.
+   * tells whether a workspace exists. The code is the guard's own, not the
+   * workspace-admin routes' `error.workspace.not_member`: on it the web app
+   * drops its stored choice and loads again without it.
    */
   const requestWorkspace = async (
     request: FastifyRequest,
@@ -162,7 +168,7 @@ export function createAccess(services: AuthServices): Access {
       typeof named === "string"
         ? await openableWorkspace(services.db, orgId, session.user.id, named)
         : undefined;
-    if (!workspace) throw new CoreError("error.workspace.not_member", 403);
+    if (!workspace) throw new CoreError(WORKSPACE_UNAVAILABLE, 403);
     return workspace;
   };
 

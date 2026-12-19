@@ -74,9 +74,14 @@ function faulty(options: {
 
 describe("the states of the core pages", () => {
   it("lists on Home what the person can open, by name", async () => {
-    const on = { ...nothingOn, role: "member" as const, modules: ["notes"] };
+    const on = {
+      ...nothingOn,
+      role: "member" as const,
+      modules: ["notes"],
+      ...inWorkspace(MAIN),
+    };
     const one = sheet((await renderAt("/", on)).html);
-    expect(one).toMatch(/<a[^>]*href="\/notes\/list"[^>]*>.*Notes/s);
+    expect(one).toMatch(/<a[^>]*href="\/w\/0\/notes\/list"[^>]*>.*Notes/s);
     // Not what their permissions leave out.
     expect(one).not.toContain("Note settings");
     expect(one).not.toContain("empty-state");
@@ -109,13 +114,34 @@ describe("the states of the core pages", () => {
   });
 
   it("tells a member who can turn modules on, and offers nothing to press", async () => {
-    const member = { ...nothingOn, role: "member" as const };
+    const member = {
+      ...nothingOn,
+      role: "member" as const,
+      ...inWorkspace(MAIN),
+    };
     const html = sheet((await renderAt("/", member)).html);
     expect(html).toContain("An owner or admin of this organization decides");
     expect(html).not.toContain("<a ");
     expect(html).not.toContain("<button");
     const arabic = sheet((await renderAt("/", member, [notes], "ar")).html);
     expect(arabic).toMatch(/<h2[^>]*>لا شيء لفتحه بعد<\/h2>/);
+    expect(arabic).not.toContain("<a ");
+  });
+
+  it("tells a member in no workspace so on Home, in place of which modules are on", async () => {
+    const member = {
+      ...nothingOn,
+      role: "member" as const,
+      modules: ["notes"],
+      ...inWorkspace(null),
+    };
+    const html = sheet((await renderAt("/", member)).html);
+    expect(html).toMatch(/<h1[^>]*>Home<\/h1>/);
+    expect(html).toMatch(/<h2[^>]*>You are not in a workspace yet<\/h2>/);
+    expect(html).not.toContain("decides which modules are on");
+    expect(html).not.toContain("<a ");
+    const arabic = sheet((await renderAt("/", member, [notes], "ar")).html);
+    expect(arabic).toContain("لم تُضَف إلى مساحة عمل بعد");
     expect(arabic).not.toContain("<a ");
   });
 

@@ -95,6 +95,8 @@ describe("validateManifest", () => {
       // Core's own pages in the web app.
       "inbox",
       "account",
+      // The first part of workspace-level pages, `/w/<number>/...`.
+      "w",
     ];
     for (const id of invalid) {
       it(`rejects ${JSON.stringify(id)}`, () => {
