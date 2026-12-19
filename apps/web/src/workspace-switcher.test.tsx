@@ -65,6 +65,7 @@ const member = (
   permissions: [ITEM_PERMISSIONS.read],
   emailSettings: false,
   manageMembersIn: [],
+  severalWorkspaces: false,
   ...workspaces,
 });
 

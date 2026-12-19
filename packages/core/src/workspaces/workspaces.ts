@@ -165,6 +165,26 @@ export interface InvitedWorkspace {
 }
 
 /**
+ * Whether the organization has more than one open (not archived) workspace,
+ * read in `tx` acting for the whole organization, so a member who can open
+ * only some of them gets the same answer. Only the answer leaves this
+ * function: no count, name or id.
+ */
+export async function hasSeveralOpenWorkspaces(
+  tx: Transaction,
+  orgId: string,
+): Promise<boolean> {
+  return asWholeOrganization(tx, async () => {
+    const open = await tx
+      .select({ id: workspaces.id })
+      .from(workspaces)
+      .where(and(eq(workspaces.orgId, orgId), isNull(workspaces.archivedAt)))
+      .limit(2);
+    return open.length > 1;
+  });
+}
+
+/**
  * Whether the workspace and the role `invited` names are both still open,
  * read in `tx` acting for the whole organization.
  */

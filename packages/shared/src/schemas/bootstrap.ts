@@ -37,6 +37,12 @@ export const bootstrapResponse = z.object({
    * `workspace.members.manage`.
    */
   manageMembersIn: z.array(z.number().int().min(0)).max(10_000),
+  /**
+   * Whether the organization has more than one open (not archived)
+   * workspace, for every member, including one who can open only some of
+   * them. Nothing else about the workspaces they cannot open is given.
+   */
+  severalWorkspaces: z.boolean(),
   /** Whether the user sees the install's email status (#104). */
   emailSettings: z.boolean(),
 });

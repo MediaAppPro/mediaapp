@@ -5,6 +5,7 @@
 // without a session.
 import {
   type Bootstrap,
+  LOCALES,
   type Role,
   type RouteBody,
   type SessionUser,
@@ -13,6 +14,7 @@ import {
   accountRoutes,
   bootstrapRoutes,
   sessionRoutes,
+  timeZone,
 } from "@mediaapp/shared";
 import { type Api, ApiError } from "./api.ts";
 import {
@@ -302,6 +304,24 @@ export async function signIn(
  */
 export function setupRequest(input: SetupInput): SetupInput {
   return { ...input, token: input.token.trim() };
+}
+
+/**
+ * What setup adds for the new organization (#105, PR 13): the language the
+ * owner is using and the device's time zone. Each is left out when it is
+ * missing or of a shape the request would refuse, so setup never fails
+ * because of it; the server starts the organization at `en` or `UTC`.
+ */
+export function setupPreferences(
+  language: string | undefined,
+  zone: string | undefined,
+): Pick<SetupInput, "timeZone" | "defaultLanguage"> {
+  const defaultLanguage = LOCALES.find((one) => one === language);
+  const fits = zone !== undefined && timeZone.safeParse(zone).success;
+  return {
+    ...(defaultLanguage ? { defaultLanguage } : {}),
+    ...(fits ? { timeZone: zone } : {}),
+  };
 }
 
 /**

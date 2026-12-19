@@ -7,6 +7,7 @@ import {
   listVisibleWorkspaces,
   workspaceGrantsIn,
 } from "../workspaces/access.ts";
+import { hasSeveralOpenWorkspaces } from "../workspaces/workspaces.ts";
 import { CORE_PERMISSIONS } from "./core-permissions.ts";
 import type {
   ModuleUser,
@@ -22,7 +23,9 @@ import type { ModuleRegistry } from "./registry.ts";
  * organization-scoped ones from the role and the workspace-scoped ones in
  * `workspace`, as `ctx.can()` resolves them; and the workspaces the user can
  * open, with those whose members they may manage (for the switcher's
- * "Manage members"). A disabled module's permissions grant nothing.
+ * "Manage members"); and whether the organization has more than one open
+ * workspace, for every member, telling nothing else about the workspaces
+ * they cannot open. A disabled module's permissions grant nothing.
  * `workspace` is the one the request's header named, already checked by
  * the guard.
  */
@@ -33,13 +36,17 @@ export async function loadBootstrap(
   user: ModuleUser,
   workspace?: ModuleWorkspace,
 ): Promise<
-  Pick<Bootstrap, "modules" | "permissions" | "workspaces" | "manageMembersIn">
+  Pick<
+    Bootstrap,
+    | "modules"
+    | "permissions"
+    | "workspaces"
+    | "manageMembersIn"
+    | "severalWorkspaces"
+  >
 > {
-  const { rows, workspaces, grantsIn } = await asWorkspaceUser(
-    services.db,
-    orgId,
-    user.id,
-    async (tx) => {
+  const { rows, workspaces, grantsIn, severalWorkspaces } =
+    await asWorkspaceUser(services.db, orgId, user.id, async (tx) => {
       const visible = await listVisibleWorkspaces(tx, orgId);
       return {
         rows: await tx
@@ -57,9 +64,9 @@ export async function loadBootstrap(
           orgId,
           visible.map(({ id }) => id),
         ),
+        severalWorkspaces: await hasSeveralOpenWorkspaces(tx, orgId),
       };
-    },
-  );
+    });
   const grants = workspace ? grantsIn.get(workspace.id) : undefined;
   const enabled = new Set(rows.map((row) => row.moduleId));
   const modules = registry.modules.filter(({ id }) => enabled.has(id));
@@ -90,5 +97,6 @@ export async function loadBootstrap(
         );
       })
       .map(({ number }) => number),
+    severalWorkspaces,
   };
 }

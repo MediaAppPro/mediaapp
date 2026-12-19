@@ -36,7 +36,12 @@ import { createI18n } from "./i18n.ts";
 import { moveTargets, showsHome } from "./items/data.ts";
 import { firstInvitedRole, invitationRequest } from "./member-admin.ts";
 import { InvitationForm } from "./pages/members.tsx";
-import { matchingZones, timeZones, zoneLabel } from "./pages/organization.tsx";
+import {
+  deviceChoice,
+  matchingZones,
+  timeZones,
+  zoneLabel,
+} from "./pages/organization.tsx";
 import { createAppRouter } from "./router.tsx";
 
 const ORG = "0198f2c4-7b8e-7a51-9b3c-2f4d6e8a0c12";
@@ -130,6 +135,7 @@ async function load(
     emailSettings: false,
     ...inWorkspace(MAIN, [MAIN, NEWS, SPORT, ARCHIVED]),
     manageMembersIn: [],
+    severalWorkspaces: false,
     ...bootstrap,
   };
   const i18n = await createI18n(options.locale ?? "en", []);
@@ -173,6 +179,9 @@ describe("the item's home workspace", () => {
     expect(showsHome(item(), [NEWS])).toBe(true);
     const hidden = item({ homeWorkspace: null, homeWorkspaceHidden: true });
     expect(showsHome(hidden, [MAIN])).toBe(true);
+    // A member of workspace 0 alone learns it from the bootstrap.
+    expect(showsHome(home0, [MAIN], true)).toBe(true);
+    expect(showsHome(home0, [MAIN], false)).toBe(false);
   });
 
   it("moves only for owners and admins, into another open workspace", () => {
@@ -204,6 +213,26 @@ describe("the item's home workspace", () => {
       locale: "ar",
     });
     expect(arabic).toContain("مساحة عمل أخرى");
+  });
+
+  it("names the home to a member of workspace 0 alone while there are several", async () => {
+    const home0 = item({
+      homeWorkspace: { number: 0, key: "default", name: null },
+    });
+    const member = { role: "member" as const, ...inWorkspace(MAIN) };
+    const several = await renderAt(
+      itemPath,
+      { ...member, severalWorkspaces: true },
+      { item: home0 },
+    );
+    expect(several).toContain(">Workspace<");
+    expect(several).not.toContain(MOVE);
+    const one = await renderAt(
+      itemPath,
+      { ...member, severalWorkspaces: false },
+      { item: home0 },
+    );
+    expect(one).not.toContain(">Workspace<");
   });
 
   it("draws nothing about workspaces while there is one", async () => {
@@ -262,6 +291,18 @@ describe("Settings → Organization", () => {
     expect(zoneLabel("America/Argentina/Buenos_Aires")).toBe(
       "America/Argentina/Buenos Aires",
     );
+  });
+
+  it("offers the device's time zone first, only when it is listed and not chosen", async () => {
+    const zones = ["UTC", "Asia/Riyadh", "Europe/London"];
+    expect(deviceChoice(zones, "UTC", "Asia/Riyadh")).toBe("Asia/Riyadh");
+    expect(deviceChoice(zones, "Asia/Riyadh", "Asia/Riyadh")).toBeUndefined();
+    expect(deviceChoice(zones, "UTC", "Mars/Olympus_Mons")).toBeUndefined();
+    expect(deviceChoice(zones, "UTC", undefined)).toBeUndefined();
+    const said = async (locale: Locale) =>
+      (await createI18n(locale, [])).t("app.organization.time_zone.device");
+    expect(await said("en")).toBe("Use this device's time zone");
+    expect(await said("ar")).toBe("استخدم المنطقة الزمنية لهذا الجهاز");
   });
 
   it("explains a refused time zone or language in both languages", async () => {

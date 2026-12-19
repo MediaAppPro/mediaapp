@@ -323,11 +323,13 @@ const owner = (modules: string[]): Bootstrap => ({
   emailSettings: true,
   ...inWorkspace(layoutWorkspaces(true)),
   manageMembersIn: [],
+  severalWorkspaces: false,
 });
 
 /** An owner working in workspace 1 of several, with a long name. */
 const several: Bootstrap = {
   ...owner(["studio", "notes"]),
+  severalWorkspaces: true,
   ...inWorkspace(layoutWorkspaces(false), layoutWorkspaces(false)[1]),
 };
 
@@ -337,15 +339,23 @@ const workspaceOne = layoutWorkspaces(false)[1]?.name ?? null;
 /** A member of workspace 2 only, in an organization with several. */
 const memberOfOne: Bootstrap = {
   ...owner(["studio", "notes"]),
+  severalWorkspaces: true,
   role: "member",
   emailSettings: false,
   permissions: [ITEM_PERMISSIONS.read, ITEM_PERMISSIONS.update],
   ...inWorkspace(layoutWorkspaces(false).filter((one) => one.number === 2)),
 };
 
+/** A member of workspace 0 only, in an organization with several. */
+const memberOfMain: Bootstrap = {
+  ...memberOfOne,
+  ...inWorkspace(layoutWorkspaces(false).filter((one) => one.number === 0)),
+};
+
 /** A member in no workspace (#105, section 7). */
 const nowhere: Bootstrap = {
   ...owner(["studio", "notes"]),
+  severalWorkspaces: true,
   role: "member",
   emailSettings: false,
   ...inWorkspace([]),
@@ -356,6 +366,7 @@ const ALL = ["studio", "notes"];
 /** A member who manages the members of workspace 2, and nothing else. */
 const manager: Bootstrap = {
   ...owner(ALL),
+  severalWorkspaces: true,
   role: "member",
   emailSettings: false,
   permissions: [...owner(ALL).permissions, WORKSPACE_PERMISSIONS.manageMembers],
@@ -493,6 +504,13 @@ const inside: Partial<Record<LayoutPage, Inside>> = {
   "item-hidden": {
     path: `/items/${item.id}`,
     bootstrap: memberOfOne,
+    api: "answer",
+  },
+  // At home in workspace 0, for a member of that workspace alone: the
+  // bootstrap says there are others, so its home is named.
+  "item-main-only": {
+    path: `/items/${item.id}`,
+    bootstrap: memberOfMain,
     api: "answer",
   },
   programmes: {

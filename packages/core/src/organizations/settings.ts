@@ -51,6 +51,27 @@ export function timeZoneName(name: string): string | undefined {
   }
 }
 
+/**
+ * The settings a new organization starts with during setup (#105, PR 13):
+ * the time zone and language the owner's browser offered, each checked as
+ * the settings route checks it. One the settings route would refuse, or
+ * none, gives `UTC` or `en`: setup never fails because of these two.
+ */
+export function startingSettings(offered: {
+  timeZone?: string | undefined;
+  defaultLanguage?: string | undefined;
+}): OrganizationSettings {
+  const timeZone =
+    offered.timeZone === undefined ? undefined : timeZoneName(offered.timeZone);
+  const defaultLanguage = LOCALES.find(
+    (locale) => locale === offered.defaultLanguage,
+  );
+  return {
+    timeZone: timeZone ?? "UTC",
+    defaultLanguage: defaultLanguage ?? "en",
+  };
+}
+
 const SETTINGS = {
   timeZone: organization.timeZone,
   defaultLanguage: organization.defaultLanguage,

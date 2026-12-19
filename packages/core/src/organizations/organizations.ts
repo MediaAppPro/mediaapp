@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { and, eq, inArray, or, sql } from "drizzle-orm";
+import type { OrganizationSettings } from "@mediaapp/shared";
 import { hashSecret } from "../auth/secret.ts";
 import type { Cache, CacheErrorReporter } from "../cache.ts";
 import {
@@ -20,6 +21,7 @@ import { insertItemDefaults } from "../items/catalog.ts";
 import { CORE_PERMISSIONS } from "../modules/core-permissions.ts";
 import type { PermissionDeclaration } from "../modules/manifest.ts";
 import { writePermissionDefaults } from "../workspaces/roles.ts";
+import { startingSettings } from "./settings.ts";
 import {
   insertWorkspaceDefaults,
   recordWorkspaceDepartures,
@@ -66,6 +68,8 @@ function organizationError(error: unknown): unknown {
  * Inserts an organization and its owner inside `tx`, scoped to the new id,
  * with workspace 0, the owner as its contributor, and the default grants of
  * the declared workspace-scoped `permissions` in the starting roles.
+ * `settings`, when given, are its time zone and default language; otherwise
+ * the database's defaults apply.
  */
 async function insertOrganization(
   tx: Transaction,
@@ -73,8 +77,11 @@ async function insertOrganization(
   ownerId: string,
   { name, slug }: OrganizationInput,
   permissions: readonly PermissionDeclaration[],
+  settings?: OrganizationSettings,
 ): Promise<void> {
-  await tx.insert(organization).values({ orgId, name: name.trim(), slug });
+  await tx
+    .insert(organization)
+    .values({ orgId, name: name.trim(), slug, ...settings });
   await tx.insert(membership).values({ orgId, userId: ownerId, role: "owner" });
   await insertItemDefaults(tx, orgId);
   await insertWorkspaceDefaults(tx, orgId, ownerId);
@@ -86,6 +93,8 @@ async function insertOrganization(
  * the same transaction, so two concurrent setups cannot both succeed.
  * `permissions` are those of core and the installed modules; the defaults
  * of the workspace-scoped ones are written into the starting roles.
+ * `offered` is the time zone and language the owner's browser offered; one
+ * that is not valid gives `UTC` or `en` (`startingSettings`), never an error.
  */
 export async function createFirstOrganization(
   db: Database,
@@ -93,8 +102,13 @@ export async function createFirstOrganization(
   ownerId: string,
   input: OrganizationInput,
   permissions: readonly PermissionDeclaration[] = CORE_PERMISSIONS,
+  offered: {
+    timeZone?: string | undefined;
+    defaultLanguage?: string | undefined;
+  } = {},
 ): Promise<string> {
   checkInput(input);
+  const settings = startingSettings(offered);
   const orgId = randomUUID();
   try {
     await withOrgContext(db, orgId, async (tx) => {
@@ -108,7 +122,14 @@ export async function createFirstOrganization(
       if (used.length === 0) {
         throw new CoreError("error.setup.token_invalid", 403);
       }
-      await insertOrganization(tx, orgId, ownerId, input, permissions);
+      await insertOrganization(
+        tx,
+        orgId,
+        ownerId,
+        input,
+        permissions,
+        settings,
+      );
     });
   } catch (error) {
     throw organizationError(error);

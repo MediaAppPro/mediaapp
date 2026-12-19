@@ -204,6 +204,7 @@ describe("workspaces on notifications and invitations", () => {
     return response.json() as {
       workspaces: { id: string; number: number }[];
       manageMembersIn: number[];
+      severalWorkspaces: boolean;
     };
   };
 
@@ -565,6 +566,10 @@ describe("workspaces on notifications and invitations", () => {
       const cyd = await bootstrapOf("Cyd");
       expect(cyd.workspaces.map(({ number }) => number)).toEqual([0]);
       expect(cyd.manageMembersIn).toEqual([]);
+    });
+
+    it("tells a member of workspace 0 alone that there are several", async () => {
+      expect((await bootstrapOf("Cyd")).severalWorkspaces).toBe(true);
     });
   });
 });

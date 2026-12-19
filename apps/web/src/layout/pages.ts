@@ -35,6 +35,7 @@ export const LAYOUT_PAGES = [
   "item-workspaces",
   "item-move",
   "item-hidden",
+  "item-main-only",
   "programmes",
   "programme",
   "trash",

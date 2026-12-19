@@ -235,6 +235,7 @@ export {
 export {
   readOrganizationSettings,
   renderLanguage,
+  startingSettings,
   timeZoneName,
   updateOrganizationSettings,
 } from "./organizations/settings.ts";

@@ -186,6 +186,11 @@ interface AppContext {
   /** The numbers of those whose members the user may manage. */
   manageMembersIn: readonly number[];
   /**
+   * Whether the organization has more than one open workspace, including
+   * ones the user cannot open.
+   */
+  severalWorkspaces: boolean;
+  /**
    * The workspace the app works in, which every request names. Absent for
    * a member in no workspace.
    */
@@ -704,7 +709,11 @@ export function createAppRouter(options: {
     Partial<
       Pick<
         Bootstrap,
-        "emailSettings" | "workspaces" | "workspace" | "manageMembersIn"
+        | "emailSettings"
+        | "workspaces"
+        | "workspace"
+        | "manageMembersIn"
+        | "severalWorkspaces"
       >
     >;
   user?: SessionUser;
@@ -781,6 +790,7 @@ export function createAppRouter(options: {
       emailSettings: bootstrap.emailSettings ?? false,
       workspaces,
       manageMembersIn: bootstrap.manageMembersIn ?? [],
+      severalWorkspaces: bootstrap.severalWorkspaces ?? false,
       ...(workspace ? { workspace } : {}),
       ...(switchWorkspace ? { switchWorkspace } : {}),
       ...(user ? { user } : {}),

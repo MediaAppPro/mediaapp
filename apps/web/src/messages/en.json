@@ -514,6 +514,7 @@
   "app.organization.time_zone.choose": "Type part of a city or region to find it.",
   "app.organization.time_zone.search": "Search time zones",
   "app.organization.time_zone.none": "No time zone has that name.",
+  "app.organization.time_zone.device": "Use this device's time zone",
   "app.organization.language": "Default language",
   "app.organization.language.help": "For people who have not chosen a language in their profile: the emails, notifications and invitations sent to them.",
   "app.organization.saved": "Saved.",
