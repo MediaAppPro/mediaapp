@@ -7,7 +7,8 @@ import { CORE_ID } from "../modules/core-permissions.ts";
 
 /**
  * `team_no_lead`: an active team has lost its last lead, whatever the
- * reason; sent to owners and admins, with the team's id in `params.teamId`.
+ * reason; sent to owners and admins, with the team's id in `params.teamId`
+ * and its name, as it was then, in `params.team`.
  */
 export const CORE_NOTIFICATIONS: Readonly<
   Record<string, NotificationTypeDeclaration>

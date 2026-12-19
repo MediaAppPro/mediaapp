@@ -26,7 +26,7 @@ import {
   insertWorkspaceDefaults,
   recordWorkspaceDepartures,
 } from "../workspaces/workspaces.ts";
-import { recordTeamDepartures } from "../teams/teams.ts";
+import { lockTeamsOf, recordTeamDepartures } from "../teams/teams.ts";
 
 export interface OrganizationInput {
   name: string;
@@ -444,6 +444,8 @@ export async function removeMember(
   await holdRole(services, key);
   try {
     await withOrgContext(services.db, orgId, async (tx) => {
+      // The person's teams first, then the membership rows (#103).
+      await lockTeamsOf(tx, orgId, userId);
       // Locked in user-id order, as `changeMemberRole` locks, so a removal
       // and a role change touching the same people cannot deadlock.
       const rows = await tx

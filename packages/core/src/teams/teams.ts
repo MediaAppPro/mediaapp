@@ -188,8 +188,8 @@ async function reportTeamsWithoutLead(
   teamIds: readonly string[],
 ): Promise<void> {
   if (teamIds.length === 0) return;
-  const { rows: leaderless } = await tx.execute<{ id: string }>(
-    sql`select t.id from core.team t
+  const { rows: leaderless } = await tx.execute<{ id: string; name: string }>(
+    sql`select t.id, t.name from core.team t
          where t.org_id = ${orgId} and t.archived_at is null
            and t.id in (${sql.join(
              teamIds.map((id) => sql`${id}::uuid`),
@@ -209,10 +209,11 @@ async function reportTeamsWithoutLead(
         inArray(membership.role, ["owner", "admin"]),
       ),
     );
-  for (const { id } of leaderless) {
+  for (const { id, name } of leaderless) {
     await writeCoreNotification(tx, orgId, actorId, "team_no_lead", {
       to: managers.map(({ userId }) => userId),
-      params: { teamId: id },
+      // The name as it was when sent, for the inbox line.
+      params: { teamId: id, team: name },
       groupKey: `core.team:${id}`,
     });
   }
@@ -689,6 +690,29 @@ export function removeTeamMember(
       }
     }),
   );
+}
+
+/**
+ * Takes, in `tx`, the lock of every team `userId` is in. Removing them from
+ * the organization calls this before it locks their membership row: adding
+ * someone to a team holds the team's lock and then waits on that row for
+ * its foreign key, so the other order could deadlock.
+ */
+export async function lockTeamsOf(
+  tx: Transaction,
+  orgId: string,
+  userId: string,
+): Promise<void> {
+  const rows = await tx
+    .select({ teamId: teamMember.teamId })
+    .from(teamMember)
+    .where(and(eq(teamMember.orgId, orgId), eq(teamMember.userId, userId)))
+    .orderBy(teamMember.teamId);
+  for (const { teamId } of rows) {
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtextextended(${`core.team:${teamId}`}, 0))`,
+    );
+  }
 }
 
 /**
