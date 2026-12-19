@@ -67,7 +67,9 @@ Before a handler runs, core checks, in this order:
 1. that a request which changes something comes from a trusted origin;
 2. that the user is signed in;
 3. that they have chosen an organization they belong to;
-4. that the organization has the module turned on.
+4. that the organization has the module turned on;
+5. that the workspace the request names, if any, is one the user can open
+   (see [Workspaces](#workspaces)).
 
 The handler then gets the request's context with `moduleContext(request)`
 from `@mediaapp/core`:
@@ -78,6 +80,7 @@ from `@mediaapp/core`:
 | `ctx.user`             | The user's `id` and their `role` in the organization                 |
 | `ctx.log`              | A logger tagged with the module, organization and user               |
 | `ctx.db.tx(work)`      | Runs `work` in a transaction that sees only this organization's rows |
+| `ctx.workspace`        | The workspace the request works in, `{ id, number }`, or `undefined` |
 | `ctx.can(permission)`  | Whether the user holds a permission a module declares                |
 | `ctx.events.emit`      | Publishes one of the module's events (see below)                     |
 | `ctx.queue(name).add`  | Queues one of the module's own jobs (see below)                      |
@@ -89,9 +92,41 @@ permission, `ctx.can` grants an owner every permission, and any other role
 holds it when the role is in the permission's `defaultRoles`. A
 workspace-scoped permission names starting workspace roles (`manager`,
 `contributor`, `reviewer`) in `defaultRoles`; core writes those grants once
-per organization, and from then on the roles' stored permissions decide.
-Until requests carry a workspace, `ctx.can` answers `false` for it. A
-permission of a module that is off in the organization grants nothing.
+per organization, and from then on the roles' stored permissions decide (see
+[Workspaces](#workspaces)). A permission of a module that is off in the
+organization grants nothing.
+
+## Workspaces
+
+An organization is divided into workspaces (module contract, section 20; see
+[Workspaces and roles](/docs/workspaces-and-roles) for how people use them).
+Modules stay on or off for the whole organization, never per workspace.
+
+- **The request's workspace.** The web app names the current workspace by its
+  id in the `x-mediaapp-workspace` header of every request. Core checks that
+  the user can open it, and otherwise refuses with
+  `error.workspace.unavailable`, the same answer whatever the reason. A request
+  without the header has no workspace, as from a member who belongs to none.
+- **Workspace-level routes** carry `config: { workspace: "required" }`. Core
+  refuses them without a workspace with `error.workspace.required`.
+- **`ctx.workspace`** is that workspace, `{ id, number }`, or `undefined`. The
+  number is for addresses; store and compare the id.
+- **`ctx.can(permission, { workspace })`** checks a workspace-scoped
+  permission in the workspace with that id, by default `ctx.workspace`. With
+  no workspace it answers `false`. Owners and admins hold every
+  workspace-scoped permission in every workspace; anyone else holds the
+  permissions of their role there. When acting on an existing record, check
+  in the record's own workspace, not in `ctx.workspace`.
+- **Events and jobs** carry the workspace they were created in: an event's
+  `workspaceId`, and the handler's or job's `ctx.workspace`.
+- **Notifications** of a workspace-scoped type are sent with the workspace's
+  id, and reach only recipients who can open that workspace.
+- **Workspace-level tables** have a `workspace_id` column holding the
+  workspace's id, with no foreign key, and a policy with
+  `workspace_id = any ((select core.visible_workspaces())::uuid[])` next to
+  the `org_id` test. A member sees only the rows of the open workspaces they
+  belong to; owners, admins, event handlers and jobs see every workspace's.
+- A module never reads core's workspace or role tables. It asks `ctx.can`.
 
 ## Capabilities
 
@@ -230,7 +265,9 @@ order. Several instances starting at once take turns.
 - Each module's pending migrations run in one transaction: if one fails, none
   of them is applied.
 - After a module's migrations, the API checks that every table in its schema
-  has an `org_id` column and Row-Level Security enabled and forced.
+  has an `org_id` column and Row-Level Security enabled and forced, and that
+  every table with a `workspace_id` column has the workspace test in its
+  policy (see [Workspaces](#workspaces)).
 - A failed migration or check stops the API with a message naming the module.
 - There are no down migrations. A fix is a new migration.
 
@@ -267,7 +304,10 @@ export default defineWebModule({
 
 Add the manifest to the web app's installed list in `apps/web/src/modules.ts`.
 
-- **Routes** hang under `/<id>`. Keep the route definitions small and load each
+- **Routes** hang under `/w/<number>/<id>`: a module's pages are
+  workspace-level, and the address carries the workspace's number. A link
+  without it, such as `/<id>/list`, opens the page in the current workspace.
+  Navigation paths are written without it. Keep the route definitions small and load each
   page with `lazyRouteComponent`, so its code stays out of the main bundle.
 - **Navigation** keys and permissions start with the module's id. An entry with
   a permission is shown only to users who have it. Each entry is one icon in
