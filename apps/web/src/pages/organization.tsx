@@ -32,6 +32,7 @@ import { useTranslation } from "react-i18next";
 import type { Api } from "../api.ts";
 import { errorMessage } from "../explain.ts";
 import { autoDirection } from "../items/labels.ts";
+import { deviceTimeZone } from "../time-zone.ts";
 import { Failure } from "./entry.tsx";
 import { SettingsHeader } from "./settings-nav.tsx";
 import { Failed, Loading } from "./states.tsx";
@@ -73,6 +74,20 @@ export function timeZones(
   return [...new Set(["UTC", saved, ...names])].sort((a, b) =>
     a === "UTC" ? -1 : b === "UTC" ? 1 : a.localeCompare(b),
   );
+}
+
+/**
+ * The device's time zone to offer at the top of the list, or undefined:
+ * it is offered only while it is in the list and is not the one chosen.
+ */
+export function deviceChoice(
+  zones: readonly string[],
+  chosen: string,
+  device: string | undefined,
+): string | undefined {
+  return device !== undefined && device !== chosen && zones.includes(device)
+    ? device
+    : undefined;
 }
 
 /** A time zone as people read it: `America/New York`. */
@@ -152,6 +167,8 @@ function TimeZoneChoice(props: {
   labelledBy: string;
   value: string;
   disabled: boolean;
+  /** The device's time zone, offered first (see `deviceChoice`). */
+  device: string | undefined;
   onChange: (zone: string) => void;
 }) {
   const { t } = useTranslation();
@@ -160,7 +177,16 @@ function TimeZoneChoice(props: {
   const [query, setQuery] = useState("");
   const zones = useMemo(() => timeZones(props.value), [props.value]);
   const shown = open ? matchingZones(zones, query) : [];
+  // Offered above the list while nothing is searched.
+  const device =
+    query.trim() === ""
+      ? deviceChoice(zones, props.value, props.device)
+      : undefined;
   const offset = (zone: string) => offsetOf(locale, zone);
+  const choose = (zone: string) => {
+    setOpen(false);
+    if (zone !== props.value) props.onChange(zone);
+  };
   return (
     <Dialog
       open={open}
@@ -205,6 +231,24 @@ function TimeZoneChoice(props: {
           onChange={(event) => setQuery(event.currentTarget.value)}
         />
         <div className="-mx-2 max-block-80 overflow-y-auto">
+          {device === undefined ? null : (
+            <button
+              type="button"
+              data-device-time-zone
+              className="flex min-block-11 inline-full items-center gap-3 rounded-2xl px-4 py-1.5 text-start text-sm transition-colors duration-base ease-out hover:bg-tint focus-visible:bg-tint focus-visible:outline-none"
+              onClick={() => choose(device)}
+            >
+              <span className="flex min-inline-0 flex-1 flex-col">
+                <span className="font-medium">
+                  {t("app.organization.time_zone.device")}
+                </span>
+                <span className="truncate text-muted-foreground">
+                  <bdi>{zoneLabel(device)}</bdi>
+                </span>
+              </span>
+              <bdi className="text-muted-foreground">{offset(device)}</bdi>
+            </button>
+          )}
           {shown.length === 0 ? (
             <p
               role="status"
@@ -225,10 +269,7 @@ function TimeZoneChoice(props: {
                       type="button"
                       aria-current={current ? "true" : undefined}
                       className="flex min-block-11 inline-full items-center gap-3 rounded-2xl px-4 text-start text-sm transition-colors duration-base ease-out hover:bg-tint focus-visible:bg-tint focus-visible:outline-none aria-[current=true]:font-medium"
-                      onClick={() => {
-                        setOpen(false);
-                        if (!current) props.onChange(zone);
-                      }}
+                      onClick={() => choose(zone)}
                     >
                       {/* Aligned with the page, as names in Latin are. */}
                       <span className="min-inline-0 flex-1 truncate">
@@ -261,6 +302,8 @@ function TimeZoneChoice(props: {
 export function OrganizationView(props: {
   settings: OrganizationSettings;
   save: (patch: OrganizationPatch) => Promise<OrganizationSettings>;
+  /** The device's time zone; by default the browser's. */
+  device?: string | undefined;
 }) {
   const { t } = useTranslation();
   const zoneId = useId();
@@ -301,6 +344,7 @@ export function OrganizationView(props: {
           labelledBy={zoneId}
           value={settings.timeZone}
           disabled={busy}
+          device={"device" in props ? props.device : deviceTimeZone()}
           onChange={(timeZone) => save({ timeZone })}
         />
       </Part>

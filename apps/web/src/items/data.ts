@@ -389,14 +389,17 @@ export function offered<T extends { archivedAt: string | null; id: string }>(
 /**
  * Whether the item page names the item's home workspace (#105, section 7):
  * only while the organization has several. The viewer knows it from the
- * workspaces they can open, from a home they cannot open, or from a home
- * other than workspace 0, which every organization keeps.
+ * bootstrap's `severalWorkspaces` (so a member of workspace 0 alone sees
+ * it too), from the workspaces they can open, from a home they cannot open,
+ * or from a home other than workspace 0, which every organization keeps.
  */
 export function showsHome(
   item: Pick<Item, "homeWorkspace" | "homeWorkspaceHidden">,
   workspaces: readonly VisibleWorkspace[],
+  severalWorkspaces = false,
 ): boolean {
   return (
+    severalWorkspaces ||
     workspaces.length > 1 ||
     item.homeWorkspaceHidden ||
     (item.homeWorkspace !== null && item.homeWorkspace.number !== 0)

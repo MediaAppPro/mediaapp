@@ -155,13 +155,17 @@ Each organization has two settings. Every member can read them; owners and
 admins change them on the **Organization** page under **Settings**. Each is
 saved as soon as it is chosen.
 
-- **Time zone**: an IANA name such as `Asia/Riyadh`, `UTC` until it is
-  changed. It is the time zone for the days and times the organization
+- **Time zone**: an IANA name such as `Asia/Riyadh`. First-run setup sets it
+  to the time zone of the device used for setup, or `UTC` when the server
+  does not know that zone. It is the time zone for the days and times the organization
   shares, such as the day a deadline falls on. On the page, type part of a
   city or region to find it; each zone shows its current offset from UTC.
+  **Use this device's time zone**, at the top of the list, picks the zone of
+  the device you are using.
   Times are stored in UTC. A name the server does not know, or an offset such
   as `+03:00`, is refused with `error.organization.time_zone_invalid`.
-- **Default language**: `en` or `ar`, `en` until it is changed. It is used
+- **Default language**: `en` or `ar`. First-run setup sets it to the
+  language the setup page was shown in. It is used
   for anyone who has not chosen a language on their profile: the emails the
   server writes, such as invitations and the test email, are in this
   language for them.

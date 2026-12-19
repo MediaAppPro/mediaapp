@@ -307,6 +307,7 @@ export function registerAuth(
     ...trustedOrigin,
     async handler(request, reply) {
       const { token, email, name, password, organization } = request.body;
+      const { timeZone, defaultLanguage } = request.body;
       if (!(await isSetupOpen(db))) {
         throw new CoreError("error.setup.completed", 409);
       }
@@ -326,6 +327,7 @@ export function registerAuth(
           userId,
           organization,
           permissions,
+          { timeZone, defaultLanguage },
         );
       } catch (error) {
         await deleteAccount(auth, userId);

@@ -12,6 +12,8 @@ import {
   slug,
   timestamp,
 } from "./common.ts";
+import { timeZone } from "./organization.ts";
+import { locale } from "./profile.ts";
 import { defineRoutes } from "./routes.ts";
 
 const organizationInput = z.strictObject({ name: displayName, slug });
@@ -66,6 +68,13 @@ export const accountRoutes = defineRoutes({
         name: personName,
         password,
         organization: organizationInput,
+        /**
+         * The time zone and language the owner's browser offers for the
+         * organization. One the server does not know gives `UTC` or `en`;
+         * setup goes on.
+         */
+        timeZone: timeZone.optional(),
+        defaultLanguage: locale.optional(),
       }),
       response: { 201: z.object({ orgId: id, userId: id }) },
     },

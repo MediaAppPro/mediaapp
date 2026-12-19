@@ -598,6 +598,7 @@
   "app.organization.time_zone.choose": "اكتب جزءًا من اسم مدينة أو منطقة للعثور عليها.",
   "app.organization.time_zone.search": "ابحث في المناطق الزمنية",
   "app.organization.time_zone.none": "لا توجد منطقة زمنية بهذا الاسم.",
+  "app.organization.time_zone.device": "استخدم المنطقة الزمنية لهذا الجهاز",
   "app.organization.language": "اللغة الافتراضية",
   "app.organization.language.help": "لمن لم يختر لغة في ملفه الشخصي: الرسائل والإشعارات والدعوات التي تُرسل إليه.",
   "app.organization.saved": "تم الحفظ.",

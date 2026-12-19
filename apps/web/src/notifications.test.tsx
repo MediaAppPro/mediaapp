@@ -67,6 +67,7 @@ const member: Bootstrap = {
   workspaces: [],
   workspace: null,
   manageMembersIn: [],
+  severalWorkspaces: false,
 };
 
 const id = (n: number) =>

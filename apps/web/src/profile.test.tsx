@@ -40,6 +40,7 @@ const member: Bootstrap = {
   workspaces: [],
   workspace: null,
   manageMembersIn: [],
+  severalWorkspaces: false,
 };
 
 function memoryStore(initial: Record<string, string> = {}) {

@@ -139,6 +139,7 @@ describe("bootstrap response", () => {
       ],
       workspace: null,
       manageMembersIn: [0],
+      severalWorkspaces: false,
       emailSettings: true,
     });
     expect((await get(member)).json()).toMatchObject({
@@ -175,6 +176,38 @@ describe("bootstrap response", () => {
       modules: ["billing", "tasks"],
       permissions: [...CORE_MEMBER, "billing.invoice.read"],
     });
+  });
+
+  it("says whether the organization has several open workspaces, and nothing more", async () => {
+    const workspacesUrl = "/api/organizations/current/workspaces";
+    const created = await app.inject({
+      method: "POST",
+      url: workspacesUrl,
+      headers: { ...ORIGIN, cookie: owner },
+      payload: { name: "Desk" },
+    });
+    expect(created.statusCode).toBe(201);
+    // The member is in workspace 0 only and still learns there are several,
+    // and nothing else about the one they cannot open.
+    const several = (await get(member)).json();
+    expect(several.severalWorkspaces).toBe(true);
+    expect(
+      several.workspaces.map(({ number }: { number: number }) => number),
+    ).toEqual([0]);
+    expect(JSON.stringify(several)).not.toContain("Desk");
+    expect(JSON.stringify(several)).not.toContain(created.json().id);
+    expect((await get(owner)).json().severalWorkspaces).toBe(true);
+
+    // An archived workspace does not count.
+    const archived = await app.inject({
+      method: "PATCH",
+      url: `${workspacesUrl}/${created.json().number}`,
+      headers: { ...ORIGIN, cookie: owner },
+      payload: { archived: true },
+    });
+    expect(archived.statusCode).toBe(200);
+    expect((await get(member)).json().severalWorkspaces).toBe(false);
+    expect((await get(owner)).json().severalWorkspaces).toBe(false);
   });
 
   it("needs a session", async () => {

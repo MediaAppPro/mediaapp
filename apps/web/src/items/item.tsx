@@ -820,6 +820,8 @@ export function ItemView(props: {
   api?: Api;
   /** The workspaces the viewer can open, as the bootstrap lists them. */
   workspaces?: readonly VisibleWorkspace[];
+  /** Whether the organization has more than one open workspace. */
+  severalWorkspaces?: boolean;
   onUpdate: (patch: ItemPatch) => Promise<void>;
   /** Moves the item to another workspace, by its id. */
   onMove?: (workspaceId: string) => Promise<void>;
@@ -945,7 +947,7 @@ export function ItemView(props: {
         data={data}
         editable={editable}
         home={
-          showsHome(item, workspaces) ? (
+          showsHome(item, workspaces, props.severalWorkspaces) ? (
             <HomeWorkspace
               item={item}
               workspaces={workspaces}
@@ -1046,8 +1048,16 @@ export function ItemView(props: {
 /** The page at `/items/$itemId`, with its changes sent to the server. */
 export function ItemPage() {
   const data = route.useLoaderData();
-  const { api, permissions, role, user, itemPanels, workspace, workspaces } =
-    route.useRouteContext();
+  const {
+    api,
+    permissions,
+    role,
+    user,
+    itemPanels,
+    workspace,
+    workspaces,
+    severalWorkspaces,
+  } = route.useRouteContext();
   const router = useRouter();
   if (!api) return null;
   const itemId = data.lineage.item.id;
@@ -1068,6 +1078,7 @@ export function ItemPage() {
       viewer={{ role, ...(user ? { userId: user.id } : {}) }}
       panels={itemPanels}
       workspaces={workspaces}
+      severalWorkspaces={severalWorkspaces}
       onUpdate={async (patch) => {
         await api(itemRoutes.updateItem, { params: { itemId }, body: patch });
         await router.invalidate();

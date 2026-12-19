@@ -5,7 +5,8 @@ import { type ReactNode, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError } from "../api.ts";
 import { checkForm, errorMessage } from "../explain.ts";
-import { type SetupInput, setupRequest } from "../session.ts";
+import { type SetupInput, setupPreferences, setupRequest } from "../session.ts";
+import { deviceTimeZone } from "../time-zone.ts";
 import { EntryPage, Failure } from "./entry.tsx";
 import { TextField, focusField, focusFirstRefused } from "./text-field.tsx";
 
@@ -83,7 +84,7 @@ export function Setup(props: {
   /** Leaves for the sign-in page, when setup was finished elsewhere. */
   onSignIn: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [failure, setFailure] = useState<unknown>(null);
   const element = useRef<HTMLFormElement>(null);
   // The short name follows the organization's name until it is edited.
@@ -107,7 +108,11 @@ export function Setup(props: {
     onSubmit: async ({ value }) => {
       setFailure(null);
       try {
-        await props.onSetUp(value);
+        // The organization starts in the owner's language and time zone.
+        await props.onSetUp({
+          ...value,
+          ...setupPreferences(i18n.language, deviceTimeZone()),
+        });
       } catch (error) {
         setFailure(error);
         if (error instanceof ApiError && error.code === TOKEN_INVALID) {

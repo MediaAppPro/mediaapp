@@ -65,6 +65,7 @@ import {
   setModuleEnabled,
 } from "./module-admin.ts";
 import { suggestSlug } from "./pages/setup.tsx";
+import { deviceTimeZone } from "./time-zone.ts";
 import { createI18n } from "./i18n.ts";
 import {
   type Invitation,
@@ -81,6 +82,7 @@ import {
   loadSession,
   rereadSession,
   setUp,
+  setupPreferences,
   setupRequest,
   signIn,
   signInToAccept,
@@ -121,6 +123,7 @@ const bootstrap: Bootstrap = {
   workspaces: [],
   workspace: null,
   manageMembersIn: [],
+  severalWorkspaces: false,
 };
 
 const link: InvitationLink = { org: north.orgId, token: "one-time-secret" };
@@ -410,6 +413,44 @@ describe("where a person stands", () => {
     ).toEqual({
       fields: { token: expect.objectContaining({ code: "missing" }) },
     });
+  });
+
+  it("sends the owner's language and the device's time zone, when they fit", async () => {
+    expect(setupPreferences("ar", "Asia/Riyadh")).toEqual({
+      defaultLanguage: "ar",
+      timeZone: "Asia/Riyadh",
+    });
+    // What the request would refuse is left out; the server starts the
+    // organization at English and UTC.
+    expect(setupPreferences("fr", "")).toEqual({});
+    expect(setupPreferences(undefined, "Zone/" + "x".repeat(80))).toEqual({});
+    expect(setupPreferences("en", undefined)).toEqual({
+      defaultLanguage: "en",
+    });
+    const input = {
+      token: "t",
+      name: "Zainab M.",
+      email: user.email,
+      password: "correct horse",
+      organization: { name: "North Studio", slug: "north-studio" },
+    };
+    expect(
+      checkForm(accountRoutes.setup.schema.body, {
+        ...input,
+        ...setupPreferences("ar", "Mars/Olympus_Mons"),
+      }),
+    ).toBeUndefined();
+  });
+
+  it("reads the device's time zone, or none", () => {
+    expect(deviceTimeZone(() => "Asia/Riyadh")).toBe("Asia/Riyadh");
+    expect(deviceTimeZone(() => undefined)).toBeUndefined();
+    expect(deviceTimeZone(() => "")).toBeUndefined();
+    expect(
+      deviceTimeZone(() => {
+        throw new RangeError("no time zone");
+      }),
+    ).toBeUndefined();
   });
 
   it("does not blame a setup that went through for what fails after it", async () => {
