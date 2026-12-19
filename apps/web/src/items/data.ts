@@ -11,6 +11,7 @@ import {
   type Programme,
   type ProgrammeSeason,
   type Role,
+  type VisibleWorkspace,
   accountRoutes,
   itemRoutes,
   itemTypeRoutes,
@@ -382,5 +383,39 @@ export function offered<T extends { archivedAt: string | null; id: string }>(
 ): T[] {
   return entries.filter(
     (entry) => entry.archivedAt === null || entry.id === current,
+  );
+}
+
+/**
+ * Whether the item page names the item's home workspace (#105, section 7):
+ * only while the organization has several. The viewer knows it from the
+ * workspaces they can open, from a home they cannot open, or from a home
+ * other than workspace 0, which every organization keeps.
+ */
+export function showsHome(
+  item: Pick<Item, "homeWorkspace" | "homeWorkspaceHidden">,
+  workspaces: readonly VisibleWorkspace[],
+): boolean {
+  return (
+    workspaces.length > 1 ||
+    item.homeWorkspaceHidden ||
+    (item.homeWorkspace !== null && item.homeWorkspace.number !== 0)
+  );
+}
+
+/**
+ * Where an owner or admin may move the item (#105, decision 10): every
+ * open workspace but its home. Nobody else moves an item, and an item in
+ * the trash is not moved.
+ */
+export function moveTargets(
+  item: Pick<Item, "homeWorkspace" | "trashedAt">,
+  workspaces: readonly VisibleWorkspace[],
+  role: Role,
+): VisibleWorkspace[] {
+  if (!isAdmin(role) || item.trashedAt !== null) return [];
+  return workspaces.filter(
+    (workspace) =>
+      !workspace.archived && workspace.number !== item.homeWorkspace?.number,
   );
 }

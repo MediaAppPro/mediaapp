@@ -103,6 +103,12 @@ import {
   WorkspacesPage,
 } from "./pages/workspaces.tsx";
 import { RolesFailed, RolesLoading, RolesPage } from "./pages/roles.tsx";
+import {
+  OrganizationFailed,
+  OrganizationLoading,
+  OrganizationPage,
+  readOrganizationSettings,
+} from "./pages/organization.tsx";
 import { NoWorkspace } from "./pages/no-workspace.tsx";
 import { WorkspaceArea } from "./shell/workspace-switcher.tsx";
 import {
@@ -355,15 +361,45 @@ function createRouteTree(moduleRoutes: {
     loader: async ({ context }) => {
       const { api } = context;
       if (!api) throw notFound();
-      const [members, invitations] = await Promise.all([
+      // With several open workspaces an invitation may name one and a role
+      // there (#105, decision 9).
+      const open = openWorkspaces(context.workspaces);
+      const [members, invitations, roles] = await Promise.all([
         listMembers(api),
         listInvitations(api),
+        open.length > 1 ? listRoles(api) : undefined,
       ]);
-      return { members, invitations };
+      return {
+        members,
+        invitations,
+        places: roles
+          ? {
+              workspaces: open,
+              roles: roles.roles.filter((role) => !role.archived),
+            }
+          : undefined,
+      };
     },
     component: MembersPage,
     pendingComponent: MembersLoading,
     errorComponent: MembersFailed,
+  });
+  // The organization's time zone and default language (#105).
+  const organization = createRoute({
+    getParentRoute: () => root,
+    path: "settings/organization",
+    beforeLoad: ({ context }) => {
+      if (!isAdmin(context.role)) throw notFound();
+    },
+    // Read afresh on every visit, as the profile is.
+    gcTime: 0,
+    loader: ({ context }) => {
+      if (!context.api) throw notFound();
+      return readOrganizationSettings(context.api);
+    },
+    component: OrganizationPage,
+    pendingComponent: OrganizationLoading,
+    errorComponent: OrganizationFailed,
   });
   const modules = createRoute({
     getParentRoute: () => root,
@@ -636,6 +672,7 @@ function createRouteTree(moduleRoutes: {
     profile,
     settings,
     members,
+    organization,
     modules,
     workspaces,
     workspace,

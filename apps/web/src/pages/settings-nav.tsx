@@ -20,6 +20,9 @@ export function SettingsNav() {
   const { emailSettings } = useRouteContext({ from: "__root__" });
   const links = (className: string) => (
     <>
+      <Link to="/settings/organization" className={className}>
+        <span className="truncate">{t("app.organization.title")}</span>
+      </Link>
       <Link to="/settings/members" className={className}>
         <span className="truncate">{t("app.members.title")}</span>
       </Link>
