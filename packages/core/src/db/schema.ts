@@ -1227,10 +1227,44 @@ export const team = coreSchema
   .enableRLS();
 
 /**
+ * The policies of `core.team_member` (#103). Reading: rows of the
+ * organization in `app.org_id`, for every member. Writing: owners, admins
+ * and core (as for `core.workspaces`), or a lead of the team, and then only
+ * a row whose `is_lead` is false before and after, so a lead adds, moves
+ * and removes ordinary members of their own team and never sets or changes
+ * a lead flag. A lead may also delete their own row: leaving the team
+ * (decision 1). `core.leads_team()` reads this table from inside its own
+ * policies without calling itself again.
+ */
+const teamMemberPolicies = (table: {
+  orgId: AnyPgColumn;
+  teamId: AnyPgColumn;
+  userId: AnyPgColumn;
+  isLead: AnyPgColumn;
+}) => {
+  const current = sql`${table.orgId} = ${currentOrg}`;
+  const seesAll = sql`(select core.sees_all_workspaces())`;
+  const leadsTeam = sql`core.leads_team(${table.teamId})`;
+  const writable = sql`${current} and (${seesAll} or (${table.isLead} = false and ${leadsTeam}))`;
+  const removable = sql`${current} and (${seesAll} or (${leadsTeam} and (${table.isLead} = false or ${table.userId} = ${currentUser})))`;
+  return [
+    pgPolicy("team_member_read", { for: "select", using: current }),
+    pgPolicy("team_member_insert", { for: "insert", withCheck: writable }),
+    pgPolicy("team_member_update", {
+      for: "update",
+      using: writable,
+      withCheck: writable,
+    }),
+    pgPolicy("team_member_delete", { for: "delete", using: removable }),
+  ];
+};
+
+/**
  * The members of each team, at most one row per person and team, with the
  * lead flag (#103). Leaving the organization ends every team membership
  * (the membership key cascades). Organization-level: every member reads
- * them; owners, admins and the team's leads change them, which core checks.
+ * them; owners, admins and the team's leads change them, as its policies
+ * enforce.
  */
 export const teamMember = coreSchema
   .table(
@@ -1259,7 +1293,7 @@ export const teamMember = coreSchema
         foreignColumns: [membership.orgId, membership.userId],
       }).onDelete("cascade"),
       index("team_member_user_idx").on(table.orgId, table.userId),
-      orgPolicy("team_member_current", table.orgId),
+      ...teamMemberPolicies(table),
     ],
   )
   .enableRLS();

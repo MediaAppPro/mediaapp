@@ -315,6 +315,176 @@ describe("team tables", () => {
     });
   });
 
+  describe("who may change a team's members", () => {
+    /** Another member of the organization, in no team. */
+    const addOrgMember = async (orgId: string, name: string) => {
+      const userId = await addUser(name);
+      await inOrg(
+        orgId,
+        sql`insert into core.membership (org_id, user_id, role) values (${orgId}, ${userId}, 'member')`,
+      );
+      return userId;
+    };
+
+    const membersOf = (orgId: string, teamId: string) =>
+      inOrg<{ user_id: string; is_lead: boolean }>(
+        orgId,
+        sql`select user_id, is_lead from core.team_member
+             where team_id = ${teamId} order by is_lead desc, user_id`,
+      );
+
+    const as = (userId: string) => ({ userId });
+
+    it("lets a plain member add nobody, themselves included", async () => {
+      const org = await newOrganization();
+      const other = await addOrgMember(org.orgId, "Other");
+      const teamId = await addTeam(org.orgId, "Editors");
+      for (const userId of [org.member, other]) {
+        expect(
+          await refusal(
+            inOrg(
+              org.orgId,
+              sql`insert into core.team_member (org_id, team_id, user_id)
+                  values (${org.orgId}, ${teamId}, ${userId})`,
+              as(org.member),
+            ),
+          ),
+        ).toBe("42501");
+      }
+      expect(await membersOf(org.orgId, teamId)).toEqual([]);
+    });
+
+    it("lets a lead add and remove ordinary members of their own team only", async () => {
+      const org = await newOrganization();
+      const other = await addOrgMember(org.orgId, "Other");
+      const teamId = await addTeam(org.orgId, "Editors");
+      const elsewhere = await addTeam(org.orgId, "Social");
+      await addTeamMember(org.orgId, teamId, org.member, true);
+
+      await inOrg(
+        org.orgId,
+        sql`insert into core.team_member (org_id, team_id, user_id)
+            values (${org.orgId}, ${teamId}, ${other})`,
+        as(org.member),
+      );
+      expect(await membersOf(org.orgId, teamId)).toHaveLength(2);
+      await inOrg(
+        org.orgId,
+        sql`delete from core.team_member where team_id = ${teamId} and user_id = ${other}`,
+        as(org.member),
+      );
+      expect(await membersOf(org.orgId, teamId)).toEqual([
+        { user_id: org.member, is_lead: true },
+      ]);
+
+      expect(
+        await refusal(
+          inOrg(
+            org.orgId,
+            sql`insert into core.team_member (org_id, team_id, user_id)
+                values (${org.orgId}, ${elsewhere}, ${other})`,
+            as(org.member),
+          ),
+        ),
+      ).toBe("42501");
+      await addTeamMember(org.orgId, elsewhere, other);
+      const removed = await inOrg(
+        org.orgId,
+        sql`delete from core.team_member where team_id = ${elsewhere} returning user_id`,
+        as(org.member),
+      );
+      expect(removed).toEqual([]);
+    });
+
+    it("lets a lead set no lead flag, their own included", async () => {
+      const org = await newOrganization();
+      const other = await addOrgMember(org.orgId, "Other");
+      const second = await addOrgMember(org.orgId, "Second lead");
+      const teamId = await addTeam(org.orgId, "Editors");
+      await addTeamMember(org.orgId, teamId, org.member, true);
+      await addTeamMember(org.orgId, teamId, other);
+      await addTeamMember(org.orgId, teamId, second, true);
+
+      expect(
+        await refusal(
+          inOrg(
+            org.orgId,
+            sql`update core.team_member set is_lead = true
+                 where team_id = ${teamId} and user_id = ${other}`,
+            as(org.member),
+          ),
+        ),
+      ).toBe("42501");
+      const third = await addOrgMember(org.orgId, "Third");
+      expect(
+        await refusal(
+          inOrg(
+            org.orgId,
+            sql`insert into core.team_member (org_id, team_id, user_id, is_lead)
+                values (${org.orgId}, ${teamId}, ${third}, true)`,
+            as(org.member),
+          ),
+        ),
+      ).toBe("42501");
+      // A lead's row is out of a lead's reach: their own and another lead's.
+      for (const userId of [org.member, second]) {
+        const changed = await inOrg(
+          org.orgId,
+          sql`update core.team_member set is_lead = false
+               where team_id = ${teamId} and user_id = ${userId} returning user_id`,
+          as(org.member),
+        );
+        expect(changed).toEqual([]);
+      }
+      const removedLead = await inOrg(
+        org.orgId,
+        sql`delete from core.team_member
+             where team_id = ${teamId} and user_id = ${second} returning user_id`,
+        as(org.member),
+      );
+      expect(removedLead).toEqual([]);
+      expect(await membersOf(org.orgId, teamId)).toHaveLength(3);
+    });
+
+    it("lets a lead leave their team", async () => {
+      const org = await newOrganization();
+      const teamId = await addTeam(org.orgId, "Editors");
+      await addTeamMember(org.orgId, teamId, org.member, true);
+      await inOrg(
+        org.orgId,
+        sql`delete from core.team_member where team_id = ${teamId} and user_id = ${org.member}`,
+        as(org.member),
+      );
+      expect(await membersOf(org.orgId, teamId)).toEqual([]);
+    });
+
+    it("lets an owner add, remove and set lead flags on any team", async () => {
+      const org = await newOrganization();
+      const teamId = await addTeam(org.orgId, "Editors");
+      await inOrg(
+        org.orgId,
+        sql`insert into core.team_member (org_id, team_id, user_id, is_lead)
+            values (${org.orgId}, ${teamId}, ${org.member}, true)`,
+        as(org.owner),
+      );
+      await inOrg(
+        org.orgId,
+        sql`update core.team_member set is_lead = false
+             where team_id = ${teamId} and user_id = ${org.member}`,
+        as(org.owner),
+      );
+      expect(await membersOf(org.orgId, teamId)).toEqual([
+        { user_id: org.member, is_lead: false },
+      ]);
+      await inOrg(
+        org.orgId,
+        sql`delete from core.team_member where team_id = ${teamId}`,
+        as(org.owner),
+      );
+      expect(await membersOf(org.orgId, teamId)).toEqual([]);
+    });
+  });
+
   describe("teams in workspaces", () => {
     it("shows a team's workspace only to those who can open that workspace", async () => {
       const org = await newOrganization();
