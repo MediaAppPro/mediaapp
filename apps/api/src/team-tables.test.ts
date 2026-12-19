@@ -369,7 +369,7 @@ describe("team tables", () => {
       ).toBe("team_workspace_org_id_team_id_workspace_id_pk");
     });
 
-    it("never gives an archived team a workspace or a new role there", async () => {
+    it("never gives an archived team a workspace, moves it to another, or gives it a new role there", async () => {
       const org = await newOrganization();
       const archived = await addTeam(org.orgId, "Old", true);
       expect(
@@ -389,6 +389,15 @@ describe("team tables", () => {
           inOrg(
             org.orgId,
             sql`update core.team_workspace set role_id = ${org.roles.manager}
+                 where team_id = ${teamId}`,
+          ),
+        ),
+      ).toBe("team_workspace_team_open");
+      expect(
+        await refusal(
+          inOrg(
+            org.orgId,
+            sql`update core.team_workspace set workspace_id = ${org.desk}
                  where team_id = ${teamId}`,
           ),
         ),

@@ -39,7 +39,7 @@ BEGIN
 END
 $$;--> statement-breakpoint
 CREATE TRIGGER "team_workspace_open"
-BEFORE INSERT OR UPDATE OF "team_id", "role_id" ON "core"."team_workspace"
+BEFORE INSERT OR UPDATE OF "team_id", "workspace_id", "role_id" ON "core"."team_workspace"
 FOR EACH ROW EXECUTE FUNCTION "core"."give_open_team_workspace"();--> statement-breakpoint
 
 -- Archiving a team takes the same lock, so a workspace being given to it at
