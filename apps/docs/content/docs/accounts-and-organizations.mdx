@@ -3,13 +3,6 @@ title: Accounts and organizations
 description: First-run setup, signing in, organizations, members and invitations.
 ---
 
-<Callout>
-  First-run setup, signing in, choosing an organization, signing out and
-  accepting an invitation have their web pages. The pages for inviting people
-  and managing members are not built yet; until they are, those steps are
-  available through the API routes listed at the end of this page.
-</Callout>
-
 ## First-run setup
 
 A new installation has no accounts and no organization. While that is true,
@@ -101,8 +94,8 @@ Every member has one role in an organization:
 | `admin`  | Invite members and admins, and remove members.         |
 | `member` | Use the organization's modules.                        |
 
-Owners and admins manage members on the **Members** page, the first page
-under **Settings** in the rail. Other members do not see the entry.
+Owners and admins manage members on the **Members** page under **Settings**
+in the rail. Other members do not see the entry.
 
 - The page lists every member with their role and the day they joined. Your
   own row is marked.
@@ -159,12 +152,15 @@ sure an old role cannot stay in the cache. Try again once Valkey is back.
 ### Organization settings
 
 Each organization has two settings. Every member can read them; owners and
-admins change them.
+admins change them on the **Organization** page under **Settings**. Each is
+saved as soon as it is chosen.
 
 - **Time zone**: an IANA name such as `Asia/Riyadh`, `UTC` until it is
-  changed. Times are stored in UTC. A name the server does not know, or an
-  offset such as `+03:00`, is refused with
-  `error.organization.time_zone_invalid`.
+  changed. It is the time zone for the days and times the organization
+  shares, such as the day a deadline falls on. On the page, type part of a
+  city or region to find it; each zone shows its current offset from UTC.
+  Times are stored in UTC. A name the server does not know, or an offset such
+  as `+03:00`, is refused with `error.organization.time_zone_invalid`.
 - **Default language**: `en` or `ar`, `en` until it is changed. It is used
   for anyone who has not chosen a language on their profile: the emails the
   server writes, such as invitations and the test email, are in this
@@ -173,7 +169,9 @@ admins change them.
 ## Invitations
 
 Owners and admins invite people by email address and role, with **Invite** on
-the Members page. A role above your own is not offered.
+the Members page. A role above your own is not offered. With several open
+workspaces the form also offers a workspace and a role there, both optional
+(see [Workspaces and roles](/docs/workspaces-and-roles#invitations)).
 
 When email is not set up, the form says so before you invite, and the
 invitation's link is shown once, with a button that copies it, to send any
@@ -256,91 +254,37 @@ An invitation:
 
 ## Workspaces
 
-A workspace is a division of the organization, for example one per client,
-channel or office. Every organization starts with one, workspace 0, and
-everyone belongs to it. Items, programmes and the archive belong to the whole
-organization; each workspace has its own members, each with one workspace
-role: **Manager**, **Contributor** or **Reviewer** to start with.
-
-**Workspaces**, under **Settings**, is for owners and admins. It lists every
-workspace with its number, archived ones too.
-
-- **Create workspace** adds one with the next number. Numbers are never
-  reused, so a link to a workspace never leads to another.
-- **Rename** keeps the number. Workspace 0 shows as "Workspace" until it is
-  renamed.
-- **Archive** asks first. Its members lose its pages; everything in it is
-  kept, its number too, and **Restore** opens it again. Workspace 0 has no
-  archive action: it can never be archived.
-- With one workspace the page shows it, a sentence on what workspaces are
-  for, and **Create workspace**. Everyone belongs to the only workspace and
-  cannot be removed from it.
-
-A workspace's row opens its members and its history. Owners, admins and
-members whose role there holds `workspace.members.manage` can open it.
-
-- **Add member** adds someone from the organization with a role.
-- A member's role is changed from the menu on the role, and applies at once.
-  **Remove** asks first; on your own row the button is **Leave**.
-- Owners and admins show **Owner** or **Admin** instead of their workspace
-  role: their organization role gives them every right in every workspace.
-- A member who manages the workspace without being an owner or admin cannot
-  change their own role, may give only a role whose permissions they all hold
-  there, and may change or remove only someone whose role is within their own
-  permissions. What they cannot do is shown turned off, with the reason next
-  to it; nothing is hidden. The server checks the same rules
-  (`error.workspace.own_role`, `error.workspace.role_not_allowed`).
-- **History** lists who added, removed or changed the role of whom in this
-  workspace, and when, newest first.
-
-An invitation may name a workspace and a role there (`workspaceId` and
-`workspaceRoleId`, both or neither); the person joins it with that role when
-they accept. Without one, they join the only workspace as contributor, or no
-workspace while there are several, until someone adds them. The server refuses
-another organization's workspace (`error.workspace.not_member`), an archived
-one (`error.workspace.archived`), and a role the inviter could not give when
-adding a member. A renewed invitation keeps its workspace and role while both
-are open; when either was archived since, it is renewed, and accepted, as one
-that names none.
-
-**Access history**, under **Settings**, is for owners and admins: every change
-to workspaces, their members and workspace roles, newest first, narrowed to
-one workspace or one role if you like.
+An organization is divided into workspaces, each with its own members and
+workspace roles. Every organization starts with one, workspace 0, and everyone
+belongs to it. Owners and admins manage them under **Settings**:
+**Workspaces**, **Roles** and **Access history**. See
+[Workspaces and roles](/docs/workspaces-and-roles).
 
 ## API routes
 
-| Route                                                              | Purpose                                                                  |
-| ------------------------------------------------------------------ | ------------------------------------------------------------------------ |
-| `GET /api/setup`                                                   | Whether first-run setup is open                                          |
-| `POST /api/setup`                                                  | Create the owner and the organization with the setup token               |
-| `GET /api/auth/get-session`                                        | Who is signed in, or `null`                                              |
-| `GET /api/profile`                                                 | Your name, email, language and appearance                                |
-| `PATCH /api/profile`                                               | Change your `name`, `locale` or `colorScheme`                            |
-| `POST /api/auth/sign-in/email`                                     | Sign in                                                                  |
-| `POST /api/auth/sign-out`                                          | Sign out                                                                 |
-| `GET /api/organizations`                                           | Your organizations and your role in each                                 |
-| `POST /api/session/organization`                                   | Choose the organization to work in                                       |
-| `GET /api/organizations/current`                                   | The chosen organization and your role                                    |
-| `POST /api/organizations/current/invitations`                      | Invite someone                                                           |
-| `GET /api/organizations/current/invitations`                       | The pending invitations, for owners and admins                           |
-| `POST /api/organizations/current/invitations/:id/renew`            | Resend with `{ "by": "email" }`, or a new link with `{ "by": "link" }`   |
-| `GET /api/organizations/current/members`                           | The members, for owners and admins                                       |
-| `GET /api/organizations/current/member-names`                      | The members' ids and names, for every member                             |
-| `PATCH /api/organizations/current/members/:id`                     | Change a member's role with `{ "role": "admin" }`                        |
-| `DELETE /api/organizations/current/members/:id`                    | Remove a member, or leave                                                |
-| `GET /api/organizations/current/settings`                          | The time zone and default language, for every member                     |
-| `PATCH /api/organizations/current/settings`                        | Change `timeZone` or `defaultLanguage`, for owners and admins            |
-| `POST /api/invitations/preview`                                    | What an invitation offers, for `{ "org": …, "token": … }`                |
-| `POST /api/invitations/accept`                                     | Accept an invitation                                                     |
-| `GET /api/organizations/current/workspaces`                        | Every workspace, for owners and admins                                   |
-| `POST /api/organizations/current/workspaces`                       | Create a workspace with `{ "name": … }`                                  |
-| `PATCH /api/organizations/current/workspaces/:number`              | Rename with `{ "name": … }`, archive or restore with `{ "archived": … }` |
-| `GET /api/organizations/current/workspaces/:number/members`        | A workspace's members, its roles and the roles you may give              |
-| `POST /api/organizations/current/workspaces/:number/members`       | Add a member with `{ "userId": …, "roleId": … }`                         |
-| `PATCH /api/organizations/current/workspaces/:number/members/:id`  | Change a member's role with `{ "roleId": … }`                            |
-| `DELETE /api/organizations/current/workspaces/:number/members/:id` | Remove a member, or leave                                                |
-| `GET /api/organizations/current/workspaces/:number/history`        | A workspace's access history                                             |
-| `GET /api/organizations/current/access-history`                    | Every access change, for owners and admins                               |
+| Route                                                   | Purpose                                                                |
+| ------------------------------------------------------- | ---------------------------------------------------------------------- |
+| `GET /api/setup`                                        | Whether first-run setup is open                                        |
+| `POST /api/setup`                                       | Create the owner and the organization with the setup token             |
+| `GET /api/auth/get-session`                             | Who is signed in, or `null`                                            |
+| `GET /api/profile`                                      | Your name, email, language and appearance                              |
+| `PATCH /api/profile`                                    | Change your `name`, `locale` or `colorScheme`                          |
+| `POST /api/auth/sign-in/email`                          | Sign in                                                                |
+| `POST /api/auth/sign-out`                               | Sign out                                                               |
+| `GET /api/organizations`                                | Your organizations and your role in each                               |
+| `POST /api/session/organization`                        | Choose the organization to work in                                     |
+| `GET /api/organizations/current`                        | The chosen organization and your role                                  |
+| `POST /api/organizations/current/invitations`           | Invite someone                                                         |
+| `GET /api/organizations/current/invitations`            | The pending invitations, for owners and admins                         |
+| `POST /api/organizations/current/invitations/:id/renew` | Resend with `{ "by": "email" }`, or a new link with `{ "by": "link" }` |
+| `GET /api/organizations/current/members`                | The members, for owners and admins                                     |
+| `GET /api/organizations/current/member-names`           | The members' ids and names, for every member                           |
+| `PATCH /api/organizations/current/members/:id`          | Change a member's role with `{ "role": "admin" }`                      |
+| `DELETE /api/organizations/current/members/:id`         | Remove a member, or leave                                              |
+| `GET /api/organizations/current/settings`               | The time zone and default language, for every member                   |
+| `PATCH /api/organizations/current/settings`             | Change `timeZone` or `defaultLanguage`, for owners and admins          |
+| `POST /api/invitations/preview`                         | What an invitation offers, for `{ "org": …, "token": … }`              |
+| `POST /api/invitations/accept`                          | Accept an invitation                                                   |
 
 A name is changed only through `PATCH /api/profile`, which checks it:
 `POST /api/auth/update-user` answers `error.route.not_found`. In the profile,

@@ -1,0 +1,253 @@
+---
+title: Workspaces and roles
+description: Dividing an organization into workspaces, workspace roles and their permissions, and who can do what.
+---
+
+## What a workspace is
+
+A **workspace** is a division of your organization that you define yourself:
+one per client, per channel, per production office, or just one for a small
+team. MediaApp does not ask what kind it is.
+
+- **Shared by the whole organization:** members, items, programmes and the
+  archive.
+- **Kept in one workspace:** the data a module marks as workspace-level, such
+  as a workspace's projects and tasks once such a module is installed, and the
+  workspace's own members.
+
+A person can belong to several workspaces, with one **workspace role** in
+each. Modules are turned on and off for the whole organization, never for one
+workspace.
+
+While an organization has one workspace, none of this shows: there is no
+switcher and no choice to make. Workspaces appear in the app once a second one
+is created.
+
+## Workspace 0
+
+Every organization starts with one workspace, **workspace 0**, the main
+workspace. It shows as "Workspace" until it is renamed.
+
+- It can be renamed, but it can never be archived or deleted, so every
+  organization always keeps one open workspace.
+- While it is the only open workspace, everyone in the organization belongs to
+  it and nobody can be removed from it.
+
+Workspaces are numbered in the order they are created: 0, 1, 2 and so on. A
+number is never given to another workspace, even after archiving, so a link to
+a workspace never leads to a different one.
+
+## Who can do what
+
+Organization roles stay **owner**, **admin** and **member** (see
+[Accounts and organizations](/docs/accounts-and-organizations#organizations-and-roles)).
+Owners and admins hold every workspace permission in every workspace, without
+being added to it. Everyone else holds, in each workspace, the permissions of
+the role they have there.
+
+| Action                                    | Owners and admins | Holders of `workspace.members.manage` | Other members |
+| ----------------------------------------- | ----------------- | ------------------------------------- | ------------- |
+| Create, rename, archive workspaces        | Yes               | No                                    | No            |
+| Create roles and change their permissions | Yes               | No                                    | No            |
+| Add and remove a workspace's members      | Every workspace   | Where they hold it, within limits     | No            |
+| Read a workspace's history                | Every workspace   | Where they hold it                    | No            |
+| Read the whole access history             | Yes               | No                                    | No            |
+| Move an item to another workspace         | Yes               | No                                    | No            |
+| Open an archived workspace                | Yes               | No                                    | No            |
+
+A workspace role and an organization role are separate. Changing someone's
+organization role never changes their workspace roles.
+
+## Settings → Workspaces
+
+**Workspaces**, under **Settings**, is for owners and admins. It lists every
+workspace with its number, archived ones too.
+
+- **Create workspace** adds one with the next number. Add its members once it
+  is created.
+- **Rename** keeps the number. Two workspaces cannot have the same name.
+- **Archive** asks first. Its members lose its pages and get no notifications
+  about it. Everything in it is kept, its number too, and its items keep it as
+  their home. **Restore** opens it again. Only owners and admins can open an
+  archived workspace.
+- Workspace 0 has no **Archive**.
+- With one workspace, the page shows it, a sentence on what workspaces are
+  for, and **Create workspace**.
+
+When archiving leaves one open workspace, everyone in the organization who is
+not yet in it is added to it as **Contributor**.
+
+## A workspace's members
+
+A workspace's row opens its members and its history. Owners and admins reach
+it from Settings → Workspaces. A member who holds
+`workspace.members.manage` in a workspace reaches it with **Manage members**
+in the workspace switcher, which offers it for each workspace where they hold
+it, or in the account menu when there is no switcher.
+
+- **Add member** adds someone from the organization with a role.
+- A member's role is changed from the menu on the role, and applies at once.
+- **Remove** asks first; on your own row the button is **Leave**. The person
+  stays in the organization.
+- Owners and admins show **Owner** or **Admin** instead of a workspace role:
+  their organization role gives them every right in every workspace.
+- **History** lists who added, removed or changed the role of whom in this
+  workspace, and when, newest first.
+
+A member who manages a workspace without being an owner or admin is held to
+three rules:
+
+1. They cannot change their own role there. They can still leave.
+2. They can give only a role whose permissions they all hold there.
+3. They can change or remove only someone whose role is within their own
+   permissions there.
+
+What they cannot do is shown turned off, with the reason next to it.
+
+Removing someone from the organization removes them from every workspace.
+
+## Roles
+
+A workspace role is a set of permissions. The organization has one list of
+roles, used in every workspace. Every organization starts with three:
+
+| Role            | Starts with                                                                         |
+| --------------- | ----------------------------------------------------------------------------------- |
+| **Manager**     | `workspace.members.manage`, and what each module gives managers                     |
+| **Contributor** | What each module gives contributors. New members get it in the only open workspace. |
+| **Reviewer**    | What each module gives reviewers                                                    |
+
+A module's permissions start on the roles the module names for them. From then
+on, only the changes made on the Roles page count.
+
+**Roles**, under **Settings**, is for owners and admins only, also with one
+workspace. It lists the roles and how many people hold each.
+
+- **New role** starts as a copy of an existing role.
+- **Rename** keeps the role's holders and permissions.
+- **Permissions:** from 768px wide, a grid with the permissions as rows,
+  grouped by module, and the roles as columns. On a smaller screen, choose a
+  role, then switch its permissions on or off. Turning a permission on applies
+  at once. Turning one off asks first when people hold the role, and says how
+  many lose it.
+- Permissions of modules that are turned off are not shown, and are kept.
+- **Archive** stops anyone from being given the role; its permissions are
+  kept and **Restore** brings it back. A role that anyone holds cannot be
+  archived, and **Contributor** never can. Roles are never deleted.
+
+A person holds at most one role in a workspace. Grants only add: there are no
+denials.
+
+## Switching workspace
+
+From 1024px wide, a square button with the workspace's initials sits at the
+top of the rail, under the logo; its tooltip gives the full name. It opens the
+list of your workspaces, and, for owners and admins, **Manage workspaces**.
+Below 1024px, a workspace's pages show its name above the page title; tap it
+for the list. The **More** sheet starts with the same list.
+
+You see only the workspaces you belong to. Owners and admins see every open
+one. The switcher is hidden when you can open one workspace only.
+
+- Workspace pages carry the workspace's number in their address, such as
+  `/w/2/…`. A link without a number opens the page in your current workspace.
+- Switching on a workspace page opens the same module's page in the other
+  workspace. Items, Inbox and Settings belong to the whole organization and
+  stay as they are.
+- When the workspace a tab works in can no longer be opened, for example
+  after it is archived, the app loads again in another workspace you can open,
+  if there is one.
+- Each browser tab keeps its own workspace, so two tabs can work in two
+  workspaces. The last one you used opens the next time you sign in on that
+  device.
+
+## No workspace yet
+
+When an organization has several workspaces, a new member may belong to none
+of them until someone adds them. They see "You are not in a workspace yet" on
+Home and on workspace pages. Items (to read; **New item** is hidden, since a
+new item needs a workspace), the inbox and their profile work as usual.
+
+## Items and workspaces
+
+Every item has a **home workspace**: the one it was created in. Every member
+still sees every item, whatever its home workspace. Only owners and admins move
+an item to another workspace. See [Items](/docs/items#workspaces).
+
+## Notifications
+
+A notification about something in a workspace reaches only the people who can
+open that workspace. With several workspaces, the inbox shows the workspace's
+name under the notification, and opening it switches to that workspace first.
+Where you cannot open that workspace, it reads "Another workspace" and opening
+it does not switch.
+
+## Invitations
+
+With several open workspaces, the invitation form offers an optional workspace
+and a role there. The person joins that workspace with that role when they
+accept. Without one, they join the only workspace as Contributor, or, while
+there are several, no workspace until someone adds them. See
+[Invitations](/docs/accounts-and-organizations#invitations).
+
+Through the API, an invitation names them as `workspaceId` and
+`workspaceRoleId`, both or neither. The server refuses a workspace you cannot
+manage (`error.workspace.not_member`), an archived one
+(`error.workspace.archived`), and a role you could not give when adding a
+member. A renewed invitation keeps its workspace and role while both are
+open; when either was archived since, it is renewed, and accepted, as one that
+names none.
+
+## Access history
+
+**Access history**, under **Settings**, is for owners and admins: every change
+to workspaces, their members and workspace roles, with who made it and when,
+newest first. It can be narrowed to one workspace or one role.
+
+## Not available yet
+
+- **Teams** cannot be members of a workspace yet. Every workspace member is
+  added one by one.
+- **Restricting items** to the people of their home workspace is not
+  available yet.
+
+## API routes
+
+A request names its workspace by the workspace's id in the
+`x-mediaapp-workspace` header. Addresses name a workspace by its number.
+
+| Route                                                                  | Purpose                                                                  |
+| ---------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| `GET /api/organizations/current/workspaces`                            | Every workspace, for owners and admins                                   |
+| `POST /api/organizations/current/workspaces`                           | Create a workspace with `{ "name": … }`                                  |
+| `PATCH /api/organizations/current/workspaces/:number`                  | Rename with `{ "name": … }`, archive or restore with `{ "archived": … }` |
+| `GET /api/organizations/current/workspaces/:number/members`            | A workspace's members, its roles and the roles you may give              |
+| `POST /api/organizations/current/workspaces/:number/members`           | Add a member with `{ "userId": …, "roleId": … }`                         |
+| `PATCH /api/organizations/current/workspaces/:number/members/:id`      | Change a member's role with `{ "roleId": … }`                            |
+| `DELETE /api/organizations/current/workspaces/:number/members/:id`     | Remove a member, or leave                                                |
+| `GET /api/organizations/current/workspaces/:number/history`            | A workspace's access history                                             |
+| `GET /api/organizations/current/workspace-roles`                       | The roles and the workspace permissions, for owners and admins           |
+| `POST /api/organizations/current/workspace-roles`                      | Create a role with `{ "name": … }`, copying `copyFrom` if given          |
+| `PATCH /api/organizations/current/workspace-roles/:roleId`             | Rename with `{ "name": … }`, archive or restore with `{ "archived": … }` |
+| `PATCH /api/organizations/current/workspace-roles/:roleId/permissions` | Change permissions with `{ "grant": […], "revoke": […] }`                |
+| `GET /api/organizations/current/access-history`                        | Every access change, for owners and admins; `workspace` or `role` narrow |
+
+| Code                                      | When                                                                   |
+| ----------------------------------------- | ---------------------------------------------------------------------- |
+| `error.workspace.unavailable`             | The request's workspace cannot be opened, whatever the reason          |
+| `error.workspace.not_member`              | You cannot manage that workspace, whatever the reason                  |
+| `error.workspace.required`                | A workspace-level route was called without a workspace                 |
+| `error.workspace.archived`                | The workspace is archived                                              |
+| `error.workspace.main_kept`               | Workspace 0 cannot be archived                                         |
+| `error.workspace.name_taken`              | Another workspace has this name                                        |
+| `error.workspace.only_workspace`          | Nobody can be removed from the only open workspace                     |
+| `error.workspace.member_exists`           | The person is already in the workspace                                 |
+| `error.workspace.member_not_found`        | The person is not in the workspace                                     |
+| `error.workspace.own_role`                | You cannot change your own role there                                  |
+| `error.workspace.role_not_allowed`        | That role, or the member's role, has permissions you do not hold there |
+| `error.workspace_role.not_found`          | No such role                                                           |
+| `error.workspace_role.archived`           | The role is archived                                                   |
+| `error.workspace_role.in_use`             | People hold the role, so it cannot be archived                         |
+| `error.workspace_role.required`           | Contributor cannot be archived                                         |
+| `error.workspace_role.name_taken`         | Another role has this name                                             |
+| `error.workspace_role.permission_unknown` | The permission is not a declared workspace permission                  |

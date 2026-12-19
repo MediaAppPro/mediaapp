@@ -24,7 +24,8 @@ most recently changed come first; **Load more** brings the next page. Below
   it at every depth, with the depth shown. That filter is set from an item's
   page.
 - **New item:** type a title above the list and press **Add item**. Everything
-  else is set on the item's page.
+  else is set on the item's page. The new item's home is your current
+  workspace. A member who belongs to no workspace does not see the form.
 
 Next to the list are **Programmes** and **Trash**.
 
@@ -38,8 +39,11 @@ Next to the list are **Programmes** and **Trash**.
 - **Made from this:** every item made from it, grouped by kind, each with what
   was made from it in turn. **Make a new item from this** creates one with the
   link already set.
+- **Workspace:** the item's home workspace (see [Workspaces](#workspaces)),
+  and, for owners and admins, **Move to another workspace**.
 - A panel for each module that is on and adds one, such as a project's steps.
-- **History:** who changed what, and when.
+- **History:** who changed what, and when, including moves between
+  workspaces.
 
 A taken episode number is refused, naming the number and linking to the item
 that holds it.
@@ -73,7 +77,8 @@ a reel, a promo, a podcast. Core keeps a small record for each one:
 - a **title** (required, up to 500 characters);
 - a **type**, such as episode or clip;
 - a **programme**, with an optional **season** and **episode** number;
-- what it was **made from**, and how.
+- what it was **made from**, and how;
+- its **home workspace**.
 
 Modules attach their own data to an item by its id. Every item belongs to one
 organization and is never shown to another.
@@ -186,6 +191,27 @@ in the same way as programme names (`error.item_type.name_taken`,
 they have. An archived entry cannot be given to an item
 (`error.item.type_archived`, `error.item.kind_archived`).
 
+## Workspaces
+
+Every item has a **home workspace**: the workspace it was created in (see
+[Workspaces and roles](/docs/workspaces-and-roles)). Items still belong to the
+whole organization: every member sees every item, whatever its home workspace.
+Restricting items to the people of their home workspace is not available yet.
+
+- The item page shows the home workspace once you can open more than one
+  workspace, or when the item's home is not workspace 0.
+- To someone who cannot open the home workspace, it reads "Another
+  workspace", and the API gives neither its name nor its number.
+- Only owners and admins move an item to another workspace, with **Move to
+  another workspace**. An archived workspace cannot be chosen, and an item in
+  the trash cannot be moved. The move is recorded in the item's history.
+- An archived workspace stays the home of its items.
+
+Through the API, a new item's home is the workspace the request names in its
+`x-mediaapp-workspace` header, or workspace 0 when it names none. Items name
+their home as `homeWorkspace: { number, key, name }`; where the viewer cannot
+open it, `homeWorkspace` is `null` and `homeWorkspaceHidden` is `true`.
+
 ## Permissions
 
 | Permission     | Allows                                          | Roles                |
@@ -260,6 +286,7 @@ and the rules for modules.
 | `GET /api/items/:itemId/history`                      | The item's changes, newest first                                |
 | `POST /api/items/:itemId/trash`                       | Move an item to the trash                                       |
 | `POST /api/items/:itemId/restore`                     | Restore an item from the trash                                  |
+| `POST /api/items/:itemId/move`                        | Move an item to the workspace `{ "workspaceId": … }`            |
 | `DELETE /api/items/:itemId`                           | Remove an item in the trash for good                            |
 | `GET /api/items/trash`                                | Items in the trash, most recently trashed first                 |
 | `GET /api/items/programmes`                           | Every programme, archived ones too, by name                     |
