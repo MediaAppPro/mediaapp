@@ -192,7 +192,8 @@ refreshes the graph, but it does not typecheck or check formatting.
 - Every table that holds organization data has an `org_id` column and a
   PostgreSQL Row-Level Security policy, including join tables.
 - A workspace-level table also has a `workspace_id` column holding the
-  workspace's id as a plain value (never its number, no foreign key), and
+  workspace's id as a plain value (never its number; a module's table has no
+  foreign key to it), and
   its policy has `workspace_id = any ((select core.visible_workspaces())::uuid[])`
   next to the `org_id` test. The scalar subquery runs once per statement (an
   InitPlan), never once per row. Core checks every table with a
