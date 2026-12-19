@@ -1,6 +1,11 @@
-import { ITEMS_CAPABILITY, SEARCH_CAPABILITY } from "@mediaapp/shared";
+import {
+  ITEMS_CAPABILITY,
+  SEARCH_CAPABILITY,
+  TEAMS_CAPABILITY,
+} from "@mediaapp/shared";
 import { createItemsCapability } from "../items/items.ts";
 import { createPostgresSearch } from "../search/postgres.ts";
+import { createTeamsCapability } from "../teams/capability.ts";
 import {
   CORE_CAPABILITIES,
   type CapabilityFactory,
@@ -30,7 +35,10 @@ export const CORE_REQUIRED_CAPABILITIES: readonly RequiredCapability[] = [
  */
 export const CORE_PROVIDED_CAPABILITIES: Readonly<
   Record<string, CapabilityFactory>
-> = { [ITEMS_CAPABILITY]: createItemsCapability };
+> = {
+  [ITEMS_CAPABILITY]: createItemsCapability,
+  [TEAMS_CAPABILITY]: createTeamsCapability,
+};
 
 /** What core declares to the registry. Defaults to core's own lists. */
 export interface CoreDeclarations {

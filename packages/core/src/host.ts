@@ -185,6 +185,17 @@ export type {
   NotificationTypeSetting,
   Recipient,
 } from "./notifications/inbox.ts";
+export { CORE_NOTIFICATIONS } from "./notifications/core-types.ts";
+export {
+  addTeamMembers,
+  changeTeamMember,
+  createTeam,
+  getTeam,
+  listTeams,
+  removeTeamMember,
+  teamHistory,
+  updateTeam,
+} from "./teams/teams.ts";
 export {
   NOTIFICATION_RETENTION_DAYS,
   deleteExpiredNotifications,

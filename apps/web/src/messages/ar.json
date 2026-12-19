@@ -697,6 +697,8 @@
   "app.permission.items.trash": "نقل العناصر إلى سلة المهملات واستعادتها",
   "app.permission.items.delete": "حذف العناصر من سلة المهملات نهائيًا",
   "app.permission.items.manage": "إدارة أنواع العناصر وأنواع الروابط والبرامج",
+  "app.permission.teams.read": "عرض جميع الفرق وأعضائها",
+  "app.permission.teams.manage": "إنشاء الفرق وتغييرها وأرشفتها واستعادتها وتعيين قادتها",
   "app.permission.workspace.members.manage": "إضافة أعضاء مساحة العمل وإزالتهم وتغيير أدوارهم",
   "app.error.workspace_role.in_use": "هناك من يحمل هذا الدور، لذا لا يمكن أرشفته.",
   "app.error.workspace_role.name_taken": "لدور آخر هذا الاسم بالفعل.",

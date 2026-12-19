@@ -8,8 +8,10 @@ import {
   organizationModule,
 } from "../db/schema.ts";
 import { CoreError } from "../errors.ts";
+import { CORE_ID } from "../modules/core-permissions.ts";
 import type { ModuleRegistry } from "../modules/registry.ts";
 import { workspaceLabels } from "../workspaces/access.ts";
+import { notificationTypesOf } from "./core-types.ts";
 
 /** The signed-in user reading their own inbox in one organization. */
 export interface Recipient {
@@ -53,7 +55,11 @@ async function shownModules(
       ),
     );
   const enabled = new Set(rows.map((row) => row.moduleId));
-  return registry.modules.map(({ id }) => id).filter((id) => enabled.has(id));
+  // Core's own types come first; core is always on.
+  return [
+    CORE_ID,
+    ...registry.modules.map(({ id }) => id).filter((id) => enabled.has(id)),
+  ];
 }
 
 /** The user's rows of the modules shown. */
@@ -242,7 +248,7 @@ export function listNotificationTypes(
       ).map((row) => [row.type, row.enabled]),
     );
     return modules.flatMap((moduleId) =>
-      Object.entries(registry.module(moduleId)?.notifications ?? {}).map(
+      Object.entries(notificationTypesOf(registry, moduleId)).map(
         ([name, declaration]) => {
           const type = `${moduleId}.${name}`;
           return {
@@ -270,8 +276,9 @@ export function setNotificationPreference(
 ): Promise<NotificationTypeSetting> {
   const dot = type.indexOf(".");
   const moduleId = type.slice(0, dot);
-  const declaration =
-    registry.module(moduleId)?.notifications?.[type.slice(dot + 1)];
+  const declaration = notificationTypesOf(registry, moduleId)[
+    type.slice(dot + 1)
+  ];
   return asRecipient(db, recipient, async (tx) => {
     const modules = await shownModules(tx, registry, recipient.orgId);
     if (dot < 1 || !declaration || !modules.includes(moduleId)) {

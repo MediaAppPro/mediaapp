@@ -1,4 +1,8 @@
-import { ITEM_PERMISSIONS, WORKSPACE_PERMISSIONS } from "@mediaapp/shared";
+import {
+  ITEM_PERMISSIONS,
+  TEAM_PERMISSIONS,
+  WORKSPACE_PERMISSIONS,
+} from "@mediaapp/shared";
 import type { ModuleManifest, PermissionDeclaration } from "./manifest.ts";
 
 /**
@@ -12,6 +16,10 @@ import type { ModuleManifest, PermissionDeclaration } from "./manifest.ts";
  * `workspace.members.manage` lets the holder add, remove and change the role
  * of the members of a workspace (#105, decision 3). Owners and admins hold
  * it in every workspace.
+ *
+ * `teams.read` lets every member see all teams and their members;
+ * `teams.manage` is for owners and admins (#103). A lead changes the
+ * ordinary members of their own team without it; core checks the flag.
  */
 export const CORE_PERMISSIONS: readonly PermissionDeclaration[] = [
   {
@@ -41,6 +49,16 @@ export const CORE_PERMISSIONS: readonly PermissionDeclaration[] = [
   },
   {
     key: ITEM_PERMISSIONS.manage,
+    scope: "organization",
+    defaultRoles: ["admin"],
+  },
+  {
+    key: TEAM_PERMISSIONS.read,
+    scope: "organization",
+    defaultRoles: ["admin", "member"],
+  },
+  {
+    key: TEAM_PERMISSIONS.manage,
     scope: "organization",
     defaultRoles: ["admin"],
   },

@@ -10,6 +10,7 @@ import {
   type Role,
   STARTING_WORKSPACE_ROLES,
   type SettingsSchema,
+  TEAMS_CAPABILITY,
   settingsSchemaProblems,
 } from "@mediaapp/shared";
 import type { Transaction } from "../db/client.ts";
@@ -306,7 +307,10 @@ const RESERVED_IDS = RESERVED_MODULE_IDS;
  * Capabilities core itself provides. They are always present, so modules never
  * list them under `uses`, and any module may subscribe to their events.
  */
-export const CORE_CAPABILITIES: readonly string[] = [ITEMS_CAPABILITY];
+export const CORE_CAPABILITIES: readonly string[] = [
+  ITEMS_CAPABILITY,
+  TEAMS_CAPABILITY,
+];
 
 /** `<capability>.<entity>.<past-tense-verb>`, each part lower-case kebab. */
 function isEventName(name: string): boolean {
