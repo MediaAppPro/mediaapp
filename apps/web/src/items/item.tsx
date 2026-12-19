@@ -381,20 +381,20 @@ function MoveDialog(props: {
   const [failure, setFailure] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const missingId = useId();
+  // Every opening starts clean: after a move, the old target is the
+  // item's home and is no longer offered.
+  const show = (next: boolean) => {
+    if (busy) return;
+    setOpen(next);
+    if (next) {
+      setTarget(NONE);
+      setMissing(false);
+      setFailure(null);
+    }
+  };
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        if (busy) return;
-        setOpen(next);
-        if (next) {
-          setTarget(NONE);
-          setMissing(false);
-          setFailure(null);
-        }
-      }}
-    >
-      <Button variant="secondary" data-move-item onClick={() => setOpen(true)}>
+    <Dialog open={open} onOpenChange={show}>
+      <Button variant="secondary" data-move-item onClick={() => show(true)}>
         <LayoutGridIcon aria-hidden="true" />
         {t("app.items.move")}
       </Button>
