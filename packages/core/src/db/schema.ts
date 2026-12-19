@@ -1178,6 +1178,140 @@ export const workspaceMembers = coreSchema
   )
   .enableRLS();
 
+/**
+ * The organization's teams (#103): named groups of its members, used to see
+ * a team's work, to assign and notify a team, and to give every member of a
+ * team a role in a workspace at once. Organization-level: every member reads
+ * every team. Archived, never deleted, so old work keeps its team. The name
+ * is unique per organization whatever its case or Arabic forms (`name_key`,
+ * as for workspace roles), archived teams included. Only owners, admins and
+ * core write them.
+ */
+export const team = coreSchema
+  .table(
+    "team",
+    {
+      id: uuid("id").notNull().defaultRandom(),
+      orgId: uuid("org_id")
+        .notNull()
+        .references(() => organization.orgId, { onDelete: "cascade" }),
+      name: text("name").notNull(),
+      /** `name` after `normalizeSearchText`, so case and Arabic forms do not count. */
+      nameKey: text("name_key").notNull(),
+      description: text("description"),
+      archivedAt: timestamp("archived_at", { withTimezone: true }),
+      createdBy: uuid("created_by").references(() => user.id, {
+        onDelete: "set null",
+      }),
+      createdAt: timestamp("created_at", { withTimezone: true })
+        .notNull()
+        .defaultNow(),
+      updatedAt: timestamp("updated_at", { withTimezone: true })
+        .notNull()
+        .defaultNow(),
+    },
+    (table) => [
+      primaryKey({ columns: [table.orgId, table.id] }),
+      uniqueIndex("team_name_unique").on(table.orgId, table.nameKey),
+      check(
+        "team_name_length",
+        sql`char_length(${table.name}) between 1 and 100`,
+      ),
+      check(
+        "team_description_length",
+        sql`${table.description} is null or char_length(${table.description}) between 1 and 1000`,
+      ),
+      ...accessRulePolicies("team", table.orgId),
+    ],
+  )
+  .enableRLS();
+
+/**
+ * The members of each team, at most one row per person and team, with the
+ * lead flag (#103). Leaving the organization ends every team membership
+ * (the membership key cascades). Organization-level: every member reads
+ * them; owners, admins and the team's leads change them, which core checks.
+ */
+export const teamMember = coreSchema
+  .table(
+    "team_member",
+    {
+      orgId: uuid("org_id")
+        .notNull()
+        .references(() => organization.orgId, { onDelete: "cascade" }),
+      teamId: uuid("team_id").notNull(),
+      userId: uuid("user_id").notNull(),
+      isLead: boolean("is_lead").notNull().default(false),
+      addedAt: timestamp("added_at", { withTimezone: true })
+        .notNull()
+        .defaultNow(),
+    },
+    (table) => [
+      primaryKey({ columns: [table.orgId, table.teamId, table.userId] }),
+      foreignKey({
+        name: "team_member_team_fk",
+        columns: [table.orgId, table.teamId],
+        foreignColumns: [team.orgId, team.id],
+      }),
+      foreignKey({
+        name: "team_member_membership_fk",
+        columns: [table.orgId, table.userId],
+        foreignColumns: [membership.orgId, membership.userId],
+      }).onDelete("cascade"),
+      index("team_member_user_idx").on(table.orgId, table.userId),
+      orgPolicy("team_member_current", table.orgId),
+    ],
+  )
+  .enableRLS();
+
+/**
+ * A team that is a member of a workspace, with one role there (#103): every
+ * member of the team holds that role in that workspace. A workspace-level
+ * table, so a member sees only the rows of workspaces they can open; core
+ * reads the others acting for the whole organization, to name them
+ * "Another workspace" on a team's page. An archived team, or an archived
+ * role, is never given here (a trigger in the custom migration).
+ */
+export const teamWorkspace = coreSchema
+  .table(
+    "team_workspace",
+    {
+      orgId: uuid("org_id")
+        .notNull()
+        .references(() => organization.orgId, { onDelete: "cascade" }),
+      teamId: uuid("team_id").notNull(),
+      workspaceId: uuid("workspace_id").notNull(),
+      roleId: uuid("role_id").notNull(),
+      addedBy: uuid("added_by").references(() => user.id, {
+        onDelete: "set null",
+      }),
+      addedAt: timestamp("added_at", { withTimezone: true })
+        .notNull()
+        .defaultNow(),
+    },
+    (table) => [
+      primaryKey({ columns: [table.orgId, table.teamId, table.workspaceId] }),
+      foreignKey({
+        name: "team_workspace_team_fk",
+        columns: [table.orgId, table.teamId],
+        foreignColumns: [team.orgId, team.id],
+      }),
+      foreignKey({
+        name: "team_workspace_workspace_fk",
+        columns: [table.orgId, table.workspaceId],
+        foreignColumns: [workspaces.orgId, workspaces.id],
+      }),
+      foreignKey({
+        name: "team_workspace_role_fk",
+        columns: [table.orgId, table.roleId],
+        foreignColumns: [workspaceRoles.orgId, workspaceRoles.id],
+      }),
+      index("team_workspace_workspace_idx").on(table.orgId, table.workspaceId),
+      workspacePolicy("team_workspace_current", table.orgId, table.workspaceId),
+    ],
+  )
+  .enableRLS();
+
 // What an access change was made to, declared once in shared.
 export { ACCESS_SUBJECTS, type AccessSubject } from "@mediaapp/shared";
 
