@@ -925,12 +925,21 @@ Every payload carries the team's id (`teamId`); member events add the
 person's id and lead flag, and workspace events the workspace's id and the
 team's role there.
 
+**Leaving the organization.** When a person leaves the organization, their
+team rows go with their membership, and core emits `teams.member.removed`
+for each of those teams in the same transaction. A module's team queue
+therefore never keeps someone who has left. When a team loses its last lead
+this way, core notifies owners and admins, as it does whenever a team loses
+its last lead.
+
 **Permissions.** Core declares two, both organization-scoped:
 `teams.read`, held by every member, and `teams.manage`, held by owners and
 admins, who create, rename, archive and restore teams, set or remove lead
 flags and change the members of any team. A lead adds and removes the
-ordinary members of their own team only. Nobody removes themselves from a
-team; a lead is removed, or loses the flag, only by an owner or admin.
+ordinary members of their own team only. Owners and admins manage the
+members of every team, themselves included. A lead or a plain member never
+removes themselves; a lead is removed, or loses the flag, only by an owner
+or admin.
 Adding a team to a workspace, or changing or removing its role there, needs
 `workspace.members.manage` in that workspace, not the lead flag. A module
 never checks these itself; it reads teams through the capability.

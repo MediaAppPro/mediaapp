@@ -1,5 +1,5 @@
 {
-  "id": "a9cb2f7c-2164-4733-8d49-0270a63ebc72",
+  "id": "e484abec-bcf2-4ec1-bffd-00929001164f",
   "prevId": "3a775aec-2829-4a11-8b77-317613dad43f",
   "version": "7",
   "dialect": "postgresql",
@@ -3393,7 +3393,7 @@
           "to": [
             "public"
           ],
-          "using": "\"core\".\"team_member\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid and ((select core.sees_all_workspaces()) or (\"core\".\"team_member\".\"is_lead\" = false and core.leads_team(\"core\".\"team_member\".\"team_id\"))) and \"core\".\"team_member\".\"user_id\" is distinct from nullif(current_setting('app.user_id', true), '')::uuid"
+          "using": "\"core\".\"team_member\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid and ((select core.sees_all_workspaces()) or (\"core\".\"team_member\".\"is_lead\" = false and core.leads_team(\"core\".\"team_member\".\"team_id\")))"
         }
       },
       "checkConstraints": {},

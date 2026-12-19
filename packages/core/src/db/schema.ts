@@ -1232,10 +1232,11 @@ export const team = coreSchema
  * and core (as for `core.workspaces`), or a lead of the team, and then only
  * a row whose `is_lead` is false before and after, so a lead adds, moves
  * and removes ordinary members of their own team and never sets or changes
- * a lead flag. Only an owner or admin removes a lead or takes the flag
- * away, and nobody removes themselves, owners and admins included
- * (decision 1); core, with no user, and the membership cascade still can. `core.leads_team()` reads this table from inside
- * its own policies without calling itself again.
+ * a lead flag. Owners and admins manage the members of every team,
+ * themselves included; a lead's own row has `is_lead` true, so a lead never
+ * removes themselves, and a plain member writes nothing (decision 1).
+ * `core.leads_team()` reads this table from inside its own policies without
+ * calling itself again.
  */
 const teamMemberPolicies = (table: {
   orgId: AnyPgColumn;
@@ -1247,7 +1248,6 @@ const teamMemberPolicies = (table: {
   const seesAll = sql`(select core.sees_all_workspaces())`;
   const leadsTeam = sql`core.leads_team(${table.teamId})`;
   const writable = sql`${current} and (${seesAll} or (${table.isLead} = false and ${leadsTeam}))`;
-  const removable = sql`${writable} and ${table.userId} is distinct from ${currentUser}`;
   return [
     pgPolicy("team_member_read", { for: "select", using: current }),
     pgPolicy("team_member_insert", { for: "insert", withCheck: writable }),
@@ -1256,7 +1256,7 @@ const teamMemberPolicies = (table: {
       using: writable,
       withCheck: writable,
     }),
-    pgPolicy("team_member_delete", { for: "delete", using: removable }),
+    pgPolicy("team_member_delete", { for: "delete", using: writable }),
   ];
 };
 

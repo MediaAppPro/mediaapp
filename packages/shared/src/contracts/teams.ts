@@ -24,7 +24,8 @@ export const TEAMS_BATCH_MAX = 500;
  * and admins create, rename, archive and restore teams, set or remove lead
  * flags and change the members of any team. A lead of a team adds and
  * removes its ordinary members without `manage`; core checks the lead flag
- * on that team. Nobody removes themselves from a team. Adding a team to a
+ * on that team. Owners and admins manage every team's members, themselves
+ * included; a lead or a plain member never removes themselves. Adding a team to a
  * workspace, or changing or removing its role there, needs
  * `workspace.members.manage` in that workspace.
  */
@@ -167,6 +168,14 @@ export const TEAM_EVENTS = {
   memberAdded: "teams.member.added",
   /** A lead flag set or removed. */
   memberUpdated: "teams.member.updated",
+  /**
+   * A person left a team: removed by an owner, an admin or a lead, or by
+   * leaving the organization. In that last case the cascade removes their
+   * team rows, and core emits this event for each of those teams in the
+   * same transaction, so a module's team queue never keeps someone who has
+   * left. A team that so loses its last lead is reported to owners and
+   * admins, as any team that loses its last lead.
+   */
   memberRemoved: "teams.member.removed",
   workspaceAdded: "teams.workspace.added",
   /** The team's role in the workspace changed. */
