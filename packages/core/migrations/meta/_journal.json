@@ -239,6 +239,13 @@
       "when": 1797694170035,
       "tag": "0033_teams_rls",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1797704284105,
+      "tag": "0034_team_member_delete",
+      "breakpoints": true
     }
   ]
 }

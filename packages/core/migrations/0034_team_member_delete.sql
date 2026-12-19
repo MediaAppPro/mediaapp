@@ -1,0 +1,1 @@
+ALTER POLICY "team_member_delete" ON "core"."team_member" TO public USING ("core"."team_member"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid and ((select core.sees_all_workspaces()) or ("core"."team_member"."is_lead" = false and core.leads_team("core"."team_member"."team_id"))));

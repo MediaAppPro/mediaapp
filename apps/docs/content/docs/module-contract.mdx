@@ -872,3 +872,79 @@ attribute, and search returns it only to people who can open that workspace.
 
 **Enabled state stays per organization.** A module is enabled or disabled for
 the whole organization, never per workspace.
+
+## 21. Teams
+
+A **team** is a named group of members of an organization. Teams belong to
+the organization, like members and items: every member sees all teams and
+their members. A person can be in several teams. A team has zero or more
+leads, and is archived, never deleted, so a module keeps every team id it
+holds. A team can be a member of workspaces, with one workspace role in
+each; every member of an active team holds that role there (section 20).
+
+**Storing a team.** A module stores a team's id as a plain value, the same
+way it stores an item's id. There is no foreign key to core's team tables
+(section 11 gives the reasons). A module shows an archived team as archived
+and does not offer it for new work, and it handles "not found" when it reads
+an id (section 9, rule 1). A team can be given work in a workspace exactly
+when it is a member of that workspace; the module checks this with
+`list({ workspace })`.
+
+**The `teams` capability.** Core declares and provides it. It is always
+present; modules use it without listing it under `uses`. It only reads:
+teams are changed through core's own routes and pages. Every call is
+scoped to the current organization and is open to an event handler or a job
+with no user.
+
+| Call              | Purpose                                                                                    |
+| ----------------- | ------------------------------------------------------------------------------------------ |
+| `get(ids)`        | Up to 500 teams by id, archived or not; missing ids are reported, not thrown               |
+| `list(filter)`    | Teams by part of the name, or by a workspace they are members of; active only unless asked |
+| `members(teamId)` | The user ids of a team's members, with the lead flag; null when there is no such team      |
+| `teamsOf(userId)` | The teams a member belongs to, with the lead flag, to build "my team's work"               |
+
+The schemas and the interface are in `packages/shared/src/contracts/teams.ts`.
+
+**Events.** Core emits, through the outbox, in the same transaction as the
+change:
+
+| Event                     | When                                                          |
+| ------------------------- | ------------------------------------------------------------- |
+| `teams.team.created`      | A team is created                                             |
+| `teams.team.updated`      | Its name or description changes; the payload names the fields |
+| `teams.team.archived`     | A team is archived                                            |
+| `teams.team.restored`     | A team comes back from the archive                            |
+| `teams.member.added`      | A person joins a team                                         |
+| `teams.member.updated`    | A lead flag is set or removed                                 |
+| `teams.member.removed`    | A person leaves a team                                        |
+| `teams.workspace.added`   | A team becomes a member of a workspace                        |
+| `teams.workspace.updated` | A team's role in a workspace changes                          |
+| `teams.workspace.removed` | A team stops being a member of a workspace                    |
+
+Every payload carries the team's id (`teamId`); member events add the
+person's id and lead flag, and workspace events the workspace's id and the
+team's role there.
+
+**Leaving the organization.** When a person leaves the organization, their
+team rows go with their membership, and core emits `teams.member.removed`
+for each of those teams in the same transaction. A module's team queue
+therefore never keeps someone who has left. When a team loses its last lead
+this way, core notifies owners and admins, as it does whenever a team loses
+its last lead.
+
+**Permissions.** Core declares two, both organization-scoped:
+`teams.read`, held by every member, and `teams.manage`, held by owners and
+admins, who create, rename, archive and restore teams, set or remove lead
+flags and change the members of any team. A lead adds and removes the
+ordinary members of their own team only. Owners and admins manage the
+members of every team, themselves included. A lead or a plain member never
+removes themselves; a lead is removed, or loses the flag, only by an owner
+or admin.
+Adding a team to a workspace, or changing or removing its role there, needs
+`workspace.members.manage` in that workspace, not the lead flag. A module
+never checks these itself; it reads teams through the capability.
+
+**Error codes.** `error.team.not_found`, `error.team.name_taken`,
+`error.team.archived`, `error.team.too_many_members` (more than 500
+members), `error.team.member_exists`, `error.team.member_not_found`,
+`error.team.workspace_exists` and `error.team.workspace_not_found`.

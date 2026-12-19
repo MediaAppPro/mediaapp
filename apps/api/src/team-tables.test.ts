@@ -446,14 +446,37 @@ describe("team tables", () => {
       expect(await membersOf(org.orgId, teamId)).toHaveLength(3);
     });
 
-    it("lets a lead leave their team", async () => {
+    it("lets no lead or plain member remove themselves; an owner removes a lead and themselves", async () => {
       const org = await newOrganization();
+      const other = await addOrgMember(org.orgId, "Other");
       const teamId = await addTeam(org.orgId, "Editors");
       await addTeamMember(org.orgId, teamId, org.member, true);
+      await addTeamMember(org.orgId, teamId, other);
+      await addTeamMember(org.orgId, teamId, org.owner);
+      for (const userId of [org.member, other]) {
+        const removed = await inOrg(
+          org.orgId,
+          sql`delete from core.team_member
+               where team_id = ${teamId} and user_id = ${userId} returning user_id`,
+          as(userId),
+        );
+        expect(removed).toEqual([]);
+      }
+      expect(await membersOf(org.orgId, teamId)).toHaveLength(3);
       await inOrg(
         org.orgId,
-        sql`delete from core.team_member where team_id = ${teamId} and user_id = ${org.member}`,
-        as(org.member),
+        sql`delete from core.team_member
+             where team_id = ${teamId} and user_id in (${org.member}, ${other})`,
+        as(org.owner),
+      );
+      expect(await membersOf(org.orgId, teamId)).toEqual([
+        { user_id: org.owner, is_lead: false },
+      ]);
+      // An owner manages every team, their own membership included.
+      await inOrg(
+        org.orgId,
+        sql`delete from core.team_member where team_id = ${teamId} and user_id = ${org.owner}`,
+        as(org.owner),
       );
       expect(await membersOf(org.orgId, teamId)).toEqual([]);
     });
