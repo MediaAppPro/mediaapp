@@ -18,6 +18,7 @@ import {
   linkKindRoutes,
   moduleAdminRoutes,
   notificationRoutes,
+  organizationSettingsRoutes,
   profileRoutes,
   programmeRoutes,
   workspaceRoutes,
@@ -168,6 +169,16 @@ function fakeApi(mode: "answer" | "wait" | "fail"): Api {
     if (route === workspaceRoutes.listWorkspaceRoles) {
       return { roles: workspaceRoles, permissions: rolePermissions };
     }
+    if (
+      route === organizationSettingsRoutes.getOrganizationSettings ||
+      route === organizationSettingsRoutes.updateOrganizationSettings
+    ) {
+      return {
+        timeZone: "America/Argentina/ComodRivadavia",
+        defaultLanguage: "ar",
+        ...input?.body,
+      };
+    }
     if (route === emailRoutes.getEmailStatus) {
       return { status: page === "email-invalid" ? "invalid" : "configured" };
     }
@@ -188,7 +199,24 @@ function fakeApi(mode: "answer" | "wait" | "fail"): Api {
     if (route === itemRoutes.getItems) {
       return { items: [...items, ...trashed], missing: [] };
     }
-    if (route === itemRoutes.getItemLineage) return lineage;
+    if (route === itemRoutes.getItemLineage) {
+      // At home in workspace 1, or in a workspace the viewer cannot open.
+      if (page === "item-workspaces" || page === "item-move") {
+        const homeWorkspace = { number: 1, key: null, name: workspaceOne };
+        return { ...lineage, item: { ...lineage.item, homeWorkspace } };
+      }
+      if (page === "item-hidden") {
+        return {
+          ...lineage,
+          item: {
+            ...lineage.item,
+            homeWorkspace: null,
+            homeWorkspaceHidden: true,
+          },
+        };
+      }
+      return lineage;
+    }
     if (route === itemRoutes.listItemHistory) {
       return { entries: history, nextCursor: null };
     }
@@ -296,6 +324,18 @@ const several: Bootstrap = {
   ...inWorkspace(layoutWorkspaces(false), layoutWorkspaces(false)[1]),
 };
 
+/** Workspace 1's name, long, as `layoutWorkspaces` gives it. */
+const workspaceOne = layoutWorkspaces(false)[1]?.name ?? null;
+
+/** A member of workspace 2 only, in an organization with several. */
+const memberOfOne: Bootstrap = {
+  ...owner(["studio", "notes"]),
+  role: "member",
+  emailSettings: false,
+  permissions: [ITEM_PERMISSIONS.read, ITEM_PERMISSIONS.update],
+  ...inWorkspace(layoutWorkspaces(false).filter((one) => one.number === 2)),
+};
+
 /** A member in no workspace (#105, section 7). */
 const nowhere: Bootstrap = {
   ...owner(["studio", "notes"]),
@@ -331,6 +371,23 @@ const inside: Partial<Record<LayoutPage, Inside>> = {
   members: { path: "/settings/members", bootstrap: owner(ALL), api: "answer" },
   "members-no-email": {
     path: "/settings/members",
+    bootstrap: owner(ALL),
+    api: "answer",
+  },
+  // The invitation form, with a workspace and a role there chosen.
+  "members-invite-workspace": {
+    path: "/settings/members",
+    bootstrap: several,
+    api: "answer",
+  },
+  organization: {
+    path: "/settings/organization",
+    bootstrap: owner(ALL),
+    api: "answer",
+  },
+  // The list of time zones, searched.
+  "organization-time-zone": {
+    path: "/settings/organization",
     bootstrap: owner(ALL),
     api: "answer",
   },
@@ -407,6 +464,23 @@ const inside: Partial<Record<LayoutPage, Inside>> = {
   items: { path: "/items", bootstrap: owner(ALL), api: "answer" },
   "items-empty": { path: "/items", bootstrap: owner(ALL), api: "answer" },
   item: { path: `/items/${item.id}`, bootstrap: owner(ALL), api: "answer" },
+  // With several workspaces: its home for an owner, who may move it, and
+  // the dialog that moves it; "Another workspace" for a member.
+  "item-workspaces": {
+    path: `/items/${item.id}`,
+    bootstrap: several,
+    api: "answer",
+  },
+  "item-move": {
+    path: `/items/${item.id}`,
+    bootstrap: several,
+    api: "answer",
+  },
+  "item-hidden": {
+    path: `/items/${item.id}`,
+    bootstrap: memberOfOne,
+    api: "answer",
+  },
   programmes: {
     path: "/items/programmes",
     bootstrap: owner(ALL),
@@ -493,6 +567,25 @@ if (root && app) {
     press("[data-workspace-switcher]");
   }
   if (page === "more-workspaces") press("[data-more-trigger]");
+  if (page === "item-move") press("[data-move-item]");
+  if (page === "organization-time-zone") {
+    press("[data-time-zone]", () =>
+      typeInto("[data-time-zone-search]", "america"),
+    );
+  }
+  if (page === "members-invite-workspace") {
+    // The form, then its workspace: the second one on offer.
+    press("[data-invite]", () =>
+      press("[data-choice=workspace]", () =>
+        press(
+          () =>
+            document.querySelectorAll<HTMLElement>(
+              '[data-slot="dropdown-menu-radio-item"]',
+            )[2] ?? null,
+        ),
+      ),
+    );
+  }
 } else if (root) {
   const state = before[page] ?? "failed";
   createRoot(root).render(
@@ -519,11 +612,35 @@ if (root && app) {
  * rail, and the page is Home), the workspace switcher, or "More" (from
  * 1024px there is no bottom bar, and the page is as it is).
  */
-function press(selector: string) {
+function press(
+  selector: string | (() => HTMLElement | null),
+  then?: () => void,
+) {
   const attempt = (tries: number) => {
-    const button = document.querySelector<HTMLElement>(selector);
-    if (button) button.click();
-    else if (tries > 0) requestAnimationFrame(() => attempt(tries - 1));
+    const button =
+      typeof selector === "string"
+        ? document.querySelector<HTMLElement>(selector)
+        : selector();
+    if (button) {
+      button.click();
+      then?.();
+    } else if (tries > 0) requestAnimationFrame(() => attempt(tries - 1));
+  };
+  requestAnimationFrame(() => attempt(120));
+}
+
+/** Types `text` into a field once it is there, as a person would. */
+function typeInto(selector: string, text: string) {
+  const attempt = (tries: number) => {
+    const field = document.querySelector<HTMLInputElement>(selector);
+    if (field) {
+      // React follows the value through the element's own setter.
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value",
+      )?.set?.call(field, text);
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    } else if (tries > 0) requestAnimationFrame(() => attempt(tries - 1));
   };
   requestAnimationFrame(() => attempt(120));
 }
