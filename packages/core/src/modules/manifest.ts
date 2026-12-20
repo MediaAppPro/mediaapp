@@ -128,8 +128,10 @@ export interface ModuleContext {
   queue(name: string): { add(data?: unknown): Promise<string> };
   /**
    * Sends one of this module's notification types to users of the
-   * organization, through the outbox. Must be called inside `ctx.db.tx`, so
-   * nothing is sent for a change that rolls back. Core delivers it later:
+   * organization, named in `to` or as members of the teams in `teams`,
+   * through the outbox. Must be called inside `ctx.db.tx`, so nothing is
+   * sent for a change that rolls back. Core delivers it later, expanding
+   * each active team into its members at that moment, once per person:
    * only to members, never to the user who caused it, and not to those who
    * turned the type off or muted the `groupKey`. Returns the source id.
    */
