@@ -676,6 +676,7 @@
   "app.roles.archive.description": "لن يُمنح لأحد بعد الآن. تُحفظ صلاحياته، ويمكنك استعادته.",
   "app.roles.archive.contributor": "يحصل كل عضو جديد على هذا الدور، لذا لا يمكن أرشفته.",
   "app.roles.archive.held": "هناك من يحمل هذا الدور، لذا لا يمكن أرشفته.",
+  "app.roles.archive.teams": "تحمل فرق هذا الدور في مساحات عملها، لذا لا يمكن أرشفته.",
   "app.roles.restore": "استعادة",
   "app.roles.restore.label": "استعادة {{name}}",
   "app.roles.actions.for": "إجراءات {{name}}",
@@ -703,7 +704,7 @@
   "app.permission.teams.read": "عرض جميع الفرق وأعضائها",
   "app.permission.teams.manage": "إنشاء الفرق وتغييرها وأرشفتها واستعادتها وتعيين قادتها",
   "app.permission.workspace.members.manage": "إضافة أعضاء مساحة العمل وإزالتهم وتغيير أدوارهم",
-  "app.error.workspace_role.in_use": "هناك من يحمل هذا الدور، لذا لا يمكن أرشفته.",
+  "app.error.workspace_role.in_use": "يحمل أشخاص أو فرق هذا الدور، لذا لا يمكن أرشفته.",
   "app.error.workspace_role.name_taken": "لدور آخر هذا الاسم بالفعل.",
   "app.error.workspace_role.permission_unknown": "هذه الصلاحية لم تعد موجودة. أعد تحميل الصفحة.",
   "app.error.workspace_role.required": "يحصل كل عضو جديد على هذا الدور، لذا لا يمكن أرشفته."

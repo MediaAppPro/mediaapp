@@ -170,14 +170,42 @@ describe("the roles page's rules", () => {
 
   it("keeps Contributor and held roles from being archived", () => {
     expect(
-      archiveBlock({ key: "contributor", holders: 0, archived: false }),
+      archiveBlock({
+        key: "contributor",
+        holders: 0,
+        archived: false,
+        teamHolders: [],
+      }),
     ).toBe("contributor");
-    expect(archiveBlock({ key: null, holders: 3, archived: false })).toBe(
-      "held",
-    );
-    expect(archiveBlock({ key: "reviewer", holders: 0, archived: false })).toBe(
-      null,
-    );
+    expect(
+      archiveBlock({ key: null, holders: 3, archived: false, teamHolders: [] }),
+    ).toBe("held");
+    expect(
+      archiveBlock({
+        key: "reviewer",
+        holders: 0,
+        archived: false,
+        teamHolders: [],
+      }),
+    ).toBe(null);
+    // Held only by a team: an archived one, or one with no members.
+    expect(
+      archiveBlock({
+        key: null,
+        holders: 0,
+        archived: false,
+        teamHolders: [
+          {
+            teamId: MANAGER,
+            team: "Night desk",
+            teamArchived: true,
+            workspaceId: OLD,
+            workspaceNumber: 2,
+            workspaceArchived: false,
+          },
+        ],
+      }),
+    ).toBe("teams");
   });
 
   it("asks first only before taking a permission from people", () => {
