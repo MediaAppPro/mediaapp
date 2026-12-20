@@ -66,6 +66,7 @@ import {
   type WorkspaceMembers,
   addWorkspaceMember,
   addWorkspaceTeam,
+  afterTeamRemoved,
   changeWorkspaceMember,
   changeWorkspaceTeam,
   defaultRole,
@@ -844,7 +845,16 @@ export function WorkspacePage() {
         await router.invalidate();
       }}
       onRemoveTeam={async (teamId) => {
+        const next = afterTeamRemoved(data.members, user.id, teamId, settings);
         await removeWorkspaceTeam(api, number, teamId).catch(refused);
+        // A team the caller is in gave them some of what the session
+        // holds; without it they may not open the workspace at all.
+        if (next === "leave") {
+          await router.navigate({ to: "/", replace: true });
+          await refresh?.();
+          return;
+        }
+        if (next === "refresh") await refresh?.();
         await router.invalidate();
       }}
       onMoreHistory={(cursor) => workspaceHistory(api, number, cursor)}

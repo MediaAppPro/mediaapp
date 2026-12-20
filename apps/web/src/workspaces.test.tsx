@@ -23,6 +23,7 @@ import { EXPLAINED_ERRORS, errorMessage } from "./explain.ts";
 import { createI18n } from "./i18n.ts";
 import { createAppRouter } from "./router.tsx";
 import {
+  afterTeamRemoved,
   archivable,
   defaultRole,
   describeChange,
@@ -330,6 +331,50 @@ describe("what a workspace's members page offers", () => {
       change: null,
       remove: "only_workspace",
     });
+  });
+
+  it("reads the session again after removing a team the caller is in, and goes home without access", () => {
+    const CREW = "0198f2c4-7b8e-7a51-9b3c-2f4d6e8a0c21";
+    const LEADS = "0198f2c4-7b8e-7a51-9b3c-2f4d6e8a0c22";
+    const [self] = asReviewer.members;
+    if (!self) throw new Error("No row for the caller.");
+    const crew = { teamId: CREW, name: "Crew" };
+    const leads = { teamId: LEADS, name: "Leads" };
+    const as = (row: typeof self) => ({ members: [row] });
+    // In the team, with a direct role too: what the team gave is gone.
+    expect(
+      afterTeamRemoved(as({ ...self, throughTeams: [crew] }), ME, CREW, false),
+    ).toBe("refresh");
+    // Through another team as well: still in the workspace.
+    expect(
+      afterTeamRemoved(
+        as({ ...self, roleId: null, throughTeams: [crew, leads] }),
+        ME,
+        CREW,
+        false,
+      ),
+    ).toBe("refresh");
+    // Only through that team: nothing lets them in any more.
+    expect(
+      afterTeamRemoved(
+        as({ ...self, roleId: null, throughTeams: [crew] }),
+        ME,
+        CREW,
+        false,
+      ),
+    ).toBe("leave");
+    // A team they are not in, or an owner or admin: the page alone.
+    expect(
+      afterTeamRemoved(as({ ...self, throughTeams: [leads] }), ME, CREW, false),
+    ).toBe("reload");
+    expect(
+      afterTeamRemoved(
+        as({ ...self, roleId: null, throughTeams: [crew] }),
+        ME,
+        CREW,
+        true,
+      ),
+    ).toBe("reload");
   });
 
   it("lets an owner or admin do all of it", async () => {

@@ -303,6 +303,32 @@ export function teamOffer(
   };
 }
 
+/**
+ * What follows removing team `teamId` from a workspace, for the caller
+ * `viewerId` (#103). Owners and admins hold every permission anyway, and a
+ * team the caller is not in changes nothing of theirs: the page is read
+ * again (`reload`). Otherwise the caller lost what the team gave them: the
+ * session is read again (`refresh`), and if nothing else lets them into
+ * the workspace, neither a direct role nor another team, they go home
+ * (`leave`), as when leaving it.
+ */
+export function afterTeamRemoved(
+  data: Pick<WorkspaceMembers, "members">,
+  viewerId: string,
+  teamId: string,
+  settings: boolean,
+): "reload" | "refresh" | "leave" {
+  if (settings) return "reload";
+  const self = data.members.find(({ userId }) => userId === viewerId);
+  if (!self?.throughTeams.some((team) => team.teamId === teamId)) {
+    return "reload";
+  }
+  const stays =
+    self.roleId !== null ||
+    self.throughTeams.some((team) => team.teamId !== teamId);
+  return stays ? "refresh" : "leave";
+}
+
 /** A role on offer, and whether the caller may give it. */
 export interface RoleOffer {
   role: RoleSummary;
