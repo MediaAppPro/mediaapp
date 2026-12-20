@@ -6,7 +6,9 @@ import {
   type ModuleRegistry,
   addWorkspace,
   addWorkspaceMember,
+  addWorkspaceTeam,
   changeWorkspaceMember,
+  changeWorkspaceTeam,
   createWorkspaceRole,
   listAccessHistory,
   listWorkspaceMembers,
@@ -14,6 +16,7 @@ import {
   listWorkspaces,
   readWorkspaceRole,
   removeWorkspaceMember,
+  removeWorkspaceTeam,
   setRolePermissions,
   updateWorkspace,
   updateWorkspaceRole,
@@ -28,7 +31,7 @@ import type { Access, AuthServices } from "./auth.ts";
  * history (#105, PR 6). Owners and admins create, rename and archive
  * workspaces, define roles and read the whole history; owners, admins and
  * the holders of `workspace.members.manage` in a workspace manage its
- * members and read its history. A workspace is named by its number.
+ * members and teams and read its history. A workspace is named by its number.
  */
 export function registerWorkspaceAdmin(
   app: FastifyInstance,
@@ -155,6 +158,46 @@ export function registerWorkspaceAdmin(
       const { orgId, actorId } = await actor(request);
       const { number, userId } = request.params;
       await removeWorkspaceMember(db, orgId, actorId, number, userId);
+      return reply.status(204).send();
+    },
+  });
+
+  routes.route({
+    ...s.addWorkspaceTeam,
+    ...trustedOrigin,
+    async handler(request, reply) {
+      const { orgId, actorId } = await actor(request);
+      const added = await addWorkspaceTeam(
+        db,
+        orgId,
+        actorId,
+        request.params.number,
+        request.body,
+      );
+      return reply.status(201).send(added);
+    },
+  });
+
+  routes.route({
+    ...s.changeWorkspaceTeam,
+    ...trustedOrigin,
+    async handler(request) {
+      const { orgId, actorId } = await actor(request);
+      const { number, teamId } = request.params;
+      return changeWorkspaceTeam(db, orgId, actorId, number, {
+        teamId,
+        roleId: request.body.roleId,
+      });
+    },
+  });
+
+  routes.route({
+    ...s.removeWorkspaceTeam,
+    ...trustedOrigin,
+    async handler(request, reply) {
+      const { orgId, actorId } = await actor(request);
+      const { number, teamId } = request.params;
+      await removeWorkspaceTeam(db, orgId, actorId, number, teamId);
       return reply.status(204).send();
     },
   });

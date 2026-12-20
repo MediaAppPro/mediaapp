@@ -2,7 +2,7 @@
 // PR 3). Core writes the default grants of each declared workspace-scoped
 // permission into the starting roles once per organization; from then on
 // the stored grants decide, and only owners, admins and core change them.
-import type { WorkspaceRole } from "@mediaapp/shared";
+import type { RoleTeamHolding, WorkspaceRole } from "@mediaapp/shared";
 import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import {
   type Database,
@@ -246,8 +246,9 @@ function roleError(error: unknown): unknown {
 }
 
 /**
- * The roles of the organization, or only `roleId`, with their permissions
- * and how many people hold each, in one query. Read by an owner or admin,
+ * The roles of the organization, or only `roleId`, with their permissions,
+ * how many people hold each, directly or through an active team, and the
+ * teams that hold it and where (#103, decision 12), in one query. Read by an owner or admin,
  * who sees every workspace's members, archived workspaces too.
  */
 async function readRoles(
@@ -263,6 +264,7 @@ async function readRoles(
     archived: boolean;
     permissions: string[];
     holders: number;
+    teamHolders: RoleTeamHolding[];
   }>(
     sql`select r.id, r.key, r.name, r.position, r.archived_at is not null as archived,
                coalesce(array(
@@ -270,8 +272,32 @@ async function readRoles(
                   where p.org_id = r.org_id and p.role_id = r.id
                   order by p.permission
                ), '{}') as permissions,
-               (select count(distinct m.user_id) from core.workspace_members m
-                 where m.org_id = r.org_id and m.role_id = r.id)::int as holders
+               (select count(*) from (
+                  select m.user_id from core.workspace_members m
+                   where m.org_id = r.org_id and m.role_id = r.id
+                  union
+                  select tm.user_id from core.team_workspace tw
+                    join core.team t
+                      on t.org_id = tw.org_id and t.id = tw.team_id
+                     and t.archived_at is null
+                    join core.team_member tm
+                      on tm.org_id = tw.org_id and tm.team_id = tw.team_id
+                   where tw.org_id = r.org_id and tw.role_id = r.id
+                ) people)::int as holders,
+               coalesce((
+                 select json_agg(json_build_object(
+                          'teamId', t.id,
+                          'team', t.name,
+                          'teamArchived', t.archived_at is not null,
+                          'workspaceId', w.id,
+                          'workspaceNumber', w.number,
+                          'workspaceArchived', w.archived_at is not null
+                        ) order by lower(t.name), t.id, w.number)
+                   from core.team_workspace tw
+                   join core.team t on t.org_id = tw.org_id and t.id = tw.team_id
+                   join core.workspaces w on w.org_id = tw.org_id and w.id = tw.workspace_id
+                  where tw.org_id = r.org_id and tw.role_id = r.id
+               ), '[]'::json) as "teamHolders"
           from core.workspace_roles r
          where r.org_id = ${orgId}
            ${roleId === undefined ? sql`` : sql`and r.id = ${roleId}`}
@@ -426,6 +452,7 @@ export async function updateWorkspaceRole(
         await record({ action: "role.renamed", from: role.name, to: name });
       }
       if (change.archived === true && !role.archivedAt) {
+        await refuseHeldRole(tx, orgId, roleId);
         await tx
           .update(workspaceRoles)
           .set({ archivedAt: sql`now()`, updatedAt: sql`now()` })
@@ -445,6 +472,39 @@ export async function updateWorkspaceRole(
     });
   } catch (error) {
     throw roleError(error);
+  }
+}
+
+/**
+ * Refuses to archive the role `roleId` while anyone holds it directly or
+ * any team holds it in any workspace (#103, decision 12), with
+ * `error.workspace_role.in_use` and, in its parameters, how many people
+ * hold it and which teams hold it where, so the page can say why when
+ * nobody seems to. It takes the role's lock first, the one new holders and
+ * the database's own check take, so nobody becomes a holder in between;
+ * the database refuses the same.
+ */
+async function refuseHeldRole(
+  tx: Transaction,
+  orgId: string,
+  roleId: string,
+): Promise<void> {
+  await tx.execute(
+    sql`select pg_advisory_xact_lock(hashtextextended(${`core.workspace_role:${roleId}`}, 0))`,
+  );
+  const { rows } = await tx.execute<{ direct: boolean }>(
+    sql`select exists (select 1 from core.workspace_members m
+                        where m.org_id = ${orgId} and m.role_id = ${roleId}) as direct`,
+  );
+  const [view] = await readRoles(tx, orgId, roleId);
+  // The contributor role is never archived: the database says so with its
+  // own code.
+  if (!view || view.key === "contributor") return;
+  if (rows[0]?.direct || view.teamHolders.length > 0) {
+    throw new CoreError("error.workspace_role.in_use", 409, {
+      holders: view.holders,
+      teams: view.teamHolders,
+    });
   }
 }
 

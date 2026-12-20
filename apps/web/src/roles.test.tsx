@@ -44,6 +44,7 @@ const role = (
   archived: false,
   permissions: [],
   holders: 0,
+  teamHolders: [],
   ...fields,
 });
 

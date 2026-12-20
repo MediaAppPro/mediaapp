@@ -277,11 +277,14 @@ export type {
 export {
   addWorkspace,
   addWorkspaceMember,
+  addWorkspaceTeam,
   changeWorkspaceMember,
+  changeWorkspaceTeam,
   listAccessHistory,
   listWorkspaceMembers,
   listWorkspaces,
   removeWorkspaceMember,
+  removeWorkspaceTeam,
   updateWorkspace,
   workspaceAccessHistory,
 } from "./workspaces/manage.ts";
@@ -290,7 +293,7 @@ export type {
   WorkspaceChange,
   WorkspaceMembers,
 } from "./workspaces/manage.ts";
-export { openableWorkspace } from "./workspaces/access.ts";
+export { openableWorkspace, usersWhoCanOpen } from "./workspaces/access.ts";
 export type {
   Member,
   MemberName,

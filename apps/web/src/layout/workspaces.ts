@@ -31,6 +31,7 @@ export const workspaceRoles: WorkspaceRole[] = [
       "workspace.members.manage",
     ],
     holders: 2,
+    teamHolders: [],
   },
   {
     id: CONTRIBUTOR,
@@ -38,6 +39,7 @@ export const workspaceRoles: WorkspaceRole[] = [
     name: null,
     permissions: ["studio.task.read"],
     holders: 4,
+    teamHolders: [],
   },
   {
     id: REVIEWER,
@@ -45,6 +47,7 @@ export const workspaceRoles: WorkspaceRole[] = [
     name: null,
     permissions: ["studio.review.approve", "studio.task.read"],
     holders: 1,
+    teamHolders: [],
   },
   {
     id: LEGAL,
@@ -52,6 +55,7 @@ export const workspaceRoles: WorkspaceRole[] = [
     name: "Legal and compliance reviewers for partner channels",
     permissions: ["studio.review.approve"],
     holders: 0,
+    teamHolders: [],
   },
 ].map((role, position) => ({ ...role, position, archived: false }));
 

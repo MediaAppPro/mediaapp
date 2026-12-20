@@ -13,9 +13,11 @@ import {
   type AccessHistoryPage,
   type AccessSubject,
   type Role,
+  TEAM_EVENTS,
   type VisibleWorkspace,
   WORKSPACE_PERMISSIONS,
   type WorkspaceMember,
+  type WorkspaceTeam,
   splitAccessHistoryCursor,
 } from "@mediaapp/shared";
 import { type SQL, and, eq, isNull, sql } from "drizzle-orm";
@@ -24,6 +26,7 @@ import { violatedConstraint } from "../db/errors.ts";
 import {
   accessHistory,
   membership,
+  teamWorkspace,
   workspaceMembers,
   workspaceRolePermissions,
   workspaceRoles,
@@ -31,6 +34,7 @@ import {
 } from "../db/schema.ts";
 import { CoreError } from "../errors.ts";
 import { nameKey } from "../items/catalog.ts";
+import { emitTeamEvents, lockTeam } from "../teams/teams.ts";
 import {
   asAccessAdministrator,
   asWorkspaceUser,
@@ -60,6 +64,14 @@ function workspaceError(error: unknown): unknown {
       return new CoreError("error.organization.member_not_found", 404);
     case "workspace_members_role_fk":
       return new CoreError("error.workspace_role.not_found", 404);
+    case "team_workspace_team_open":
+      return new CoreError("error.team.archived", 409);
+    case "team_workspace_role_open":
+      return new CoreError("error.workspace_role.archived", 409);
+    case "team_workspace_role_fk":
+      return new CoreError("error.workspace_role.not_found", 404);
+    case "team_workspace_team_fk":
+      return new CoreError("error.team.not_found", 404);
     default:
       return error;
   }
@@ -459,6 +471,7 @@ async function readMembers(
 
 export interface WorkspaceMembers {
   members: WorkspaceMember[];
+  teams: WorkspaceTeam[];
   /** The open roles of the organization. */
   roles: { id: string; key: string | null; name: string | null }[];
   /** The open roles the caller may give (rule 2). */
@@ -491,6 +504,7 @@ export function listWorkspaceMembers(
     );
     return {
       members: await readMembers(tx, orgId, managed),
+      teams: await readTeams(tx, orgId, managed),
       roles: roles.map(({ id, key, name }) => ({ id, key, name })),
       assignableRoleIds: roles
         .filter(({ permissions }) => covers(managed, permissions))
@@ -717,6 +731,282 @@ export function removeWorkspaceMember(
       roleId,
     });
   });
+}
+
+// --- A workspace's teams (#103) ------------------------------------------
+//
+// A team in a workspace gives its role there to every member of the team
+// while the team is active. The people who manage the workspace's members
+// manage its teams, under the same rules (#119), applied to the team's role:
+// rule 2 when adding a team or giving it a role, rule 3 when changing or
+// removing one. Rule 1 reaches through a team (decision 11): a manager who
+// is not an owner or admin never changes the role of a team they are in;
+// removing it stays allowed, as removing oneself is, under rule 3. Each
+// change is recorded for the workspace and for the team, and emits a
+// `teams.workspace.*` event.
+
+/**
+ * The teams of a workspace, or only `teamId`, as the members page shows
+ * them, with what the caller may do to each.
+ */
+async function readTeams(
+  tx: Transaction,
+  orgId: string,
+  managed: Managed,
+  teamId?: string,
+): Promise<WorkspaceTeam[]> {
+  const { rows } = await tx.execute<{
+    teamId: string;
+    name: string;
+    archived: boolean;
+    roleId: string;
+    memberCount: number;
+    inTeam: boolean;
+    permissions: string[];
+  }>(
+    sql`select tw.team_id as "teamId", t.name,
+               t.archived_at is not null as archived, tw.role_id as "roleId",
+               (select count(*) from core.team_member tm
+                 where tm.org_id = t.org_id and tm.team_id = t.id)::int as "memberCount",
+               exists (select 1 from core.team_member tm
+                        where tm.org_id = t.org_id and tm.team_id = t.id
+                          and tm.user_id = ${managed.actorId}) as "inTeam",
+               coalesce(array(
+                 select p.permission from core.workspace_role_permissions p
+                  where p.org_id = tw.org_id and p.role_id = tw.role_id
+               ), '{}') as permissions
+          from core.team_workspace tw
+          join core.team t on t.org_id = tw.org_id and t.id = tw.team_id
+         where tw.org_id = ${orgId} and tw.workspace_id = ${managed.workspace.id}
+           ${teamId === undefined ? sql`` : sql`and tw.team_id = ${teamId}`}
+         order by lower(t.name), t.id`,
+  );
+  return rows.map(({ permissions, inTeam, ...row }) => {
+    const within = covers(managed, permissions);
+    return {
+      ...row,
+      memberCount: Number(row.memberCount),
+      canChange: !row.archived && (managed.all || (!inTeam && within)),
+      canRemove: managed.all || within,
+    };
+  });
+}
+
+async function teamView(
+  tx: Transaction,
+  orgId: string,
+  managed: Managed,
+  teamId: string,
+): Promise<WorkspaceTeam> {
+  const [view] = await readTeams(tx, orgId, managed, teamId);
+  if (!view) throw new CoreError("error.team.workspace_not_found", 404);
+  return view;
+}
+
+/** Whether `userId` is a member of the team `teamId`. */
+async function inTeam(
+  tx: Transaction,
+  orgId: string,
+  teamId: string,
+  userId: string,
+): Promise<boolean> {
+  const { rows } = await tx.execute<{ found: boolean }>(
+    sql`select exists (select 1 from core.team_member
+                        where org_id = ${orgId} and team_id = ${teamId}
+                          and user_id = ${userId}) as found`,
+  );
+  return rows[0]?.found === true;
+}
+
+/**
+ * The role the team `teamId` holds in `workspaceId`, under the team's lock
+ * and with its row locked; `error.team.workspace_not_found` when the team
+ * is not a member of the workspace, `error.team.not_found` when there is no
+ * such team.
+ */
+async function lockTeamWorkspace(
+  tx: Transaction,
+  orgId: string,
+  workspaceId: string,
+  teamId: string,
+): Promise<string> {
+  await lockTeam(tx, orgId, teamId);
+  const [row] = await tx
+    .select({ roleId: teamWorkspace.roleId })
+    .from(teamWorkspace)
+    .where(
+      and(
+        eq(teamWorkspace.orgId, orgId),
+        eq(teamWorkspace.workspaceId, workspaceId),
+        eq(teamWorkspace.teamId, teamId),
+      ),
+    )
+    .for("update");
+  if (!row) throw new CoreError("error.team.workspace_not_found", 404);
+  return row.roleId;
+}
+
+/** Records a change of a team's workspace for both, and emits its event. */
+async function recordTeamWorkspace(
+  tx: Transaction,
+  orgId: string,
+  actorId: string,
+  workspaceId: string,
+  teamId: string,
+  event: string,
+  change: { action: string; roleId?: string; from?: string; to?: string },
+  roleId: string,
+): Promise<void> {
+  const { action, ...detail } = change;
+  await recordAccess(tx, orgId, actorId, "workspace", workspaceId, {
+    action: `team.${action}`,
+    teamId,
+    ...detail,
+  });
+  await recordAccess(tx, orgId, actorId, "team", teamId, {
+    action: `workspace.${action}`,
+    workspaceId,
+    ...detail,
+  });
+  await emitTeamEvents(tx, orgId, actorId, [
+    { name: event, payload: { teamId, workspaceId, roleId } },
+  ]);
+}
+
+/**
+ * Makes the team `teamId` a member of the workspace numbered `number` with
+ * a role, as `actorId`, who may manage its members and, unless an owner or
+ * admin, give that role (rule 2). An archived team is refused with
+ * `error.team.archived`.
+ */
+export function addWorkspaceTeam(
+  db: Database,
+  orgId: string,
+  actorId: string,
+  number: number,
+  { teamId, roleId }: { teamId: string; roleId: string },
+): Promise<WorkspaceTeam> {
+  return checked(() =>
+    asWorkspaceUser(db, orgId, actorId, async (tx) => {
+      const managed = await manageableWorkspace(tx, orgId, actorId, number);
+      const locked = await lockTeam(tx, orgId, teamId);
+      if (locked.archivedAt) throw new CoreError("error.team.archived", 409);
+      await requireOpenRole(tx, orgId, roleId);
+      await requireAssignable(tx, orgId, managed, roleId);
+      const workspaceId = managed.workspace.id;
+      const added = await tx
+        .insert(teamWorkspace)
+        .values({ orgId, teamId, workspaceId, roleId, addedBy: actorId })
+        .onConflictDoNothing()
+        .returning({ teamId: teamWorkspace.teamId });
+      if (added.length === 0) {
+        throw new CoreError("error.team.workspace_exists", 409);
+      }
+      await recordTeamWorkspace(
+        tx,
+        orgId,
+        actorId,
+        workspaceId,
+        teamId,
+        TEAM_EVENTS.workspaceAdded,
+        { action: "added", roleId },
+        roleId,
+      );
+      return teamView(tx, orgId, managed, teamId);
+    }),
+  );
+}
+
+/**
+ * Gives the team `teamId` another role in the workspace numbered `number`.
+ * Unless an owner or admin, the caller may not change the role of a team
+ * they are in (decision 11), and both the team's current role and the new
+ * one must be within the caller's permissions there (rules 3 and 2).
+ */
+export function changeWorkspaceTeam(
+  db: Database,
+  orgId: string,
+  actorId: string,
+  number: number,
+  { teamId, roleId }: { teamId: string; roleId: string },
+): Promise<WorkspaceTeam> {
+  return checked(() =>
+    asWorkspaceUser(db, orgId, actorId, async (tx) => {
+      const managed = await manageableWorkspace(tx, orgId, actorId, number);
+      const workspaceId = managed.workspace.id;
+      const from = await lockTeamWorkspace(tx, orgId, workspaceId, teamId);
+      if (!managed.all && (await inTeam(tx, orgId, teamId, actorId))) {
+        throw ownRole();
+      }
+      await requireAssignable(tx, orgId, managed, from);
+      if (from !== roleId) {
+        await requireOpenRole(tx, orgId, roleId);
+        await requireAssignable(tx, orgId, managed, roleId);
+        await tx
+          .update(teamWorkspace)
+          .set({ roleId })
+          .where(
+            and(
+              eq(teamWorkspace.orgId, orgId),
+              eq(teamWorkspace.workspaceId, workspaceId),
+              eq(teamWorkspace.teamId, teamId),
+            ),
+          );
+        await recordTeamWorkspace(
+          tx,
+          orgId,
+          actorId,
+          workspaceId,
+          teamId,
+          TEAM_EVENTS.workspaceUpdated,
+          { action: "role_changed", from, to: roleId },
+          roleId,
+        );
+      }
+      return teamView(tx, orgId, managed, teamId);
+    }),
+  );
+}
+
+/**
+ * Removes the team `teamId` from the workspace numbered `number`. Unless an
+ * owner or admin, the caller removes only a team whose role is within their
+ * permissions there (rule 3), a team they are in included.
+ */
+export function removeWorkspaceTeam(
+  db: Database,
+  orgId: string,
+  actorId: string,
+  number: number,
+  teamId: string,
+): Promise<void> {
+  return checked(() =>
+    asWorkspaceUser(db, orgId, actorId, async (tx) => {
+      const managed = await manageableWorkspace(tx, orgId, actorId, number);
+      const workspaceId = managed.workspace.id;
+      const roleId = await lockTeamWorkspace(tx, orgId, workspaceId, teamId);
+      await requireAssignable(tx, orgId, managed, roleId);
+      await tx
+        .delete(teamWorkspace)
+        .where(
+          and(
+            eq(teamWorkspace.orgId, orgId),
+            eq(teamWorkspace.workspaceId, workspaceId),
+            eq(teamWorkspace.teamId, teamId),
+          ),
+        );
+      await recordTeamWorkspace(
+        tx,
+        orgId,
+        actorId,
+        workspaceId,
+        teamId,
+        TEAM_EVENTS.workspaceRemoved,
+        { action: "removed", roleId },
+        roleId,
+      );
+    }),
+  );
 }
 
 // --- The access history ---------------------------------------------------
