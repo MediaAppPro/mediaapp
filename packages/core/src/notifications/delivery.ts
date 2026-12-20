@@ -203,7 +203,9 @@ async function membersOfTeams(
  * actor, has the type on and has not muted the group key; for a
  * workspace-scoped type, only to those who can open its workspace, with
  * the workspace's id on the row (#105). A recipient who already has a row
- * for the source gets nothing more, so a repeated delivery adds nothing.
+ * for the source gets nothing more, so a repeated delivery adds nothing
+ * for them; it would still reach someone who joined a notified team since
+ * the first run (#65).
  * Returns how many rows it wrote.
  */
 export async function deliverNotification(
