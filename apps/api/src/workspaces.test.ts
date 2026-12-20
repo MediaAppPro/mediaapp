@@ -622,6 +622,43 @@ describe("workspaces", () => {
       expect(plan.lists).toEqual([{ initPlan: true, loops: 1 }]);
       expect(plan.filtersCallingIt).toBe(0);
     }, 30_000);
+
+    // A delete that matches no row, so every row passes the policy.
+    it("lists the workspaces an owner manages once per statement when writing", async () => {
+      let result: { Plan: PlanNode; "Execution Time": number } | undefined;
+      const undo = new Error("undo");
+      await withOrgContext(db(), orgId, async (tx) => {
+        await tx.execute(sql`select set_config('app.user_id', ${owner}, true)`);
+        const { rows } = await tx.execute<{
+          "QUERY PLAN": [{ Plan: PlanNode; "Execution Time": number }];
+        }>(
+          sql`explain (analyze, verbose, format json)
+              delete from core.workspace_members where user_id::text = 'nobody'`,
+        );
+        result = rows[0]?.["QUERY PLAN"][0];
+        throw undo;
+      }).catch((error: unknown) => {
+        if (error !== undo) throw error;
+      });
+      if (!result) throw new Error("No plan.");
+      const nodes = planNodes(result.Plan);
+      const lists = nodes.filter((node) =>
+        node.Output?.some((output) => output.includes("managed_workspaces()")),
+      );
+      expect(
+        lists.map((node) => ({
+          initPlan: node["Subplan Name"]?.startsWith("InitPlan") ?? false,
+          loops: node["Actual Loops"],
+        })),
+      ).toEqual([{ initPlan: true, loops: 1 }]);
+      expect(
+        nodes.filter((node) => node.Filter?.includes("managed_workspaces"))
+          .length,
+      ).toBe(0);
+      if (process.env["PLAN_REPORT"]) {
+        console.log(JSON.stringify(result, null, 1));
+      }
+    }, 30_000);
   });
 
   describe("Row-Level Security", () => {
@@ -847,6 +884,234 @@ describe("workspaces", () => {
           sql`insert into core.workspaces (org_id, name, name_key, number) values (${orgA}, 'Intruder', 'intruder', 50)`,
         ),
       ).rejects.toThrow();
+    });
+  });
+
+  // Who is in a workspace is written only by those who may manage it (#103):
+  // `core.managed_workspaces()` lists the workspaces where the transaction
+  // holds `workspace.members.manage`, through a direct role or a team's, and
+  // every one for owners, admins and core. Reading stays as it was.
+  describe("who may write who is in a workspace", () => {
+    let orgId: string;
+    let desk: string;
+    const roles: Record<string, string> = {};
+    const people: Record<string, string> = {};
+    const teamIds: Record<string, string> = {};
+
+    /** The rows `query` returns as `userId`, or "refused"; always undone. */
+    const attempt = async (
+      userId: string,
+      query: ReturnType<typeof sql>,
+    ): Promise<number | "refused"> => {
+      const undo = new Error("undo");
+      let count = 0;
+      try {
+        await withOrgContext(db(), orgId, async (tx) => {
+          await tx.execute(
+            sql`select set_config('app.user_id', ${userId}, true)`,
+          );
+          count = (await tx.execute(query)).rows.length;
+          throw undo;
+        });
+      } catch (error) {
+        if (error === undo) return count;
+        let current: unknown = error;
+        while (current && typeof current === "object") {
+          const { message, cause } = current as {
+            message?: unknown;
+            cause?: unknown;
+          };
+          if (
+            typeof message === "string" &&
+            message.includes("violates row-level security policy")
+          ) {
+            return "refused";
+          }
+          current = cause;
+        }
+        throw error;
+      }
+      return count;
+    };
+
+    const writes = (userId: string) => ({
+      addMember: attempt(
+        userId,
+        sql`insert into core.workspace_members (org_id, workspace_id, user_id, role_id)
+            values (${orgId}, ${desk}, ${people["outsider"]}, ${roles["manager"]}) returning 1`,
+      ),
+      changeMember: attempt(
+        userId,
+        sql`update core.workspace_members set role_id = ${roles["manager"]}
+             where workspace_id = ${desk} and user_id = ${people["plain"]} returning 1`,
+      ),
+      removeMember: attempt(
+        userId,
+        sql`delete from core.workspace_members
+             where workspace_id = ${desk} and user_id = ${people["plain"]} returning 1`,
+      ),
+      addTeam: attempt(
+        userId,
+        sql`insert into core.team_workspace (org_id, team_id, workspace_id, role_id)
+            values (${orgId}, ${teamIds["spare"]}, ${desk}, ${roles["manager"]}) returning 1`,
+      ),
+      changeTeam: attempt(
+        userId,
+        sql`update core.team_workspace set role_id = ${roles["manager"]}
+             where workspace_id = ${desk} and team_id = ${teamIds["crew"]} returning 1`,
+      ),
+      removeTeam: attempt(
+        userId,
+        sql`delete from core.team_workspace
+             where workspace_id = ${desk} and team_id = ${teamIds["crew"]} returning 1`,
+      ),
+    });
+
+    const outcome = async (userId: string) => {
+      const pending = writes(userId);
+      return {
+        addMember: await pending.addMember,
+        changeMember: await pending.changeMember,
+        removeMember: await pending.removeMember,
+        addTeam: await pending.addTeam,
+        changeTeam: await pending.changeTeam,
+        removeTeam: await pending.removeTeam,
+      };
+    };
+
+    beforeAll(async () => {
+      people["owner"] = await addUser("Owner");
+      orgId = await newOrganization(people["owner"]);
+      desk = (await createWorkspace(db(), orgId, "Desk")).id;
+      for (const name of [
+        "plain",
+        "teamPlain",
+        "manager",
+        "teamManager",
+        "outsider",
+      ]) {
+        people[name] = await addUser(name);
+        await inOrg(
+          orgId,
+          sql`insert into core.membership (org_id, user_id, role)
+              values (${orgId}, ${people[name]}, 'member')`,
+        );
+      }
+      for (const row of await inOrg<{ id: string; key: string }>(
+        orgId,
+        sql`select id, key from core.workspace_roles where org_id = ${orgId} and key is not null`,
+      )) {
+        roles[row.key] = row.id;
+      }
+      await inOrg(
+        orgId,
+        sql`insert into core.workspace_members (org_id, workspace_id, user_id, role_id)
+            values (${orgId}, ${desk}, ${people["plain"]}, ${roles["contributor"]}),
+                   (${orgId}, ${desk}, ${people["manager"]}, ${roles["manager"]})`,
+      );
+      // Crew gives the contributor role in the desk, Leads the manager role;
+      // Spare is in no workspace.
+      for (const [key, member, role] of [
+        ["crew", "teamPlain", "contributor"],
+        ["leads", "teamManager", "manager"],
+        ["spare", undefined, undefined],
+      ] as const) {
+        const [team] = await inOrg<{ id: string }>(
+          orgId,
+          sql`insert into core.team (org_id, name, name_key)
+              values (${orgId}, ${key}, ${key}) returning id`,
+        );
+        teamIds[key] = team?.id ?? "";
+        if (member) {
+          await inOrg(
+            orgId,
+            sql`insert into core.team_member (org_id, team_id, user_id)
+                values (${orgId}, ${teamIds[key]}, ${people[member]})`,
+          );
+        }
+        if (role) {
+          await inOrg(
+            orgId,
+            sql`insert into core.team_workspace (org_id, team_id, workspace_id, role_id)
+                values (${orgId}, ${teamIds[key]}, ${desk}, ${roles[role]})`,
+          );
+        }
+      }
+    });
+
+    it("refuses a plain member and a plain team member, who still read both tables", async () => {
+      const refused = {
+        addMember: "refused",
+        changeMember: 0,
+        removeMember: 0,
+        addTeam: "refused",
+        changeTeam: 0,
+        removeTeam: 0,
+      };
+      for (const name of ["plain", "teamPlain"]) {
+        expect(await outcome(people[name] ?? "")).toEqual(refused);
+        const [seen] = await inOrg<{ members: string; teams: string }>(
+          orgId,
+          sql`select (select count(*) from core.workspace_members where workspace_id = ${desk}) as members,
+                     (select count(*) from core.team_workspace where workspace_id = ${desk}) as teams`,
+          { userId: people[name] ?? "" },
+        );
+        expect(seen).toEqual({ members: "2", teams: "2" });
+      }
+    });
+
+    it("lets a manager, a manager through a team and an owner write both", async () => {
+      const allowed = {
+        addMember: 1,
+        changeMember: 1,
+        removeMember: 1,
+        addTeam: 1,
+        changeTeam: 1,
+        removeTeam: 1,
+      };
+      for (const name of ["manager", "teamManager", "owner"]) {
+        expect(await outcome(people[name] ?? "")).toEqual(allowed);
+      }
+    });
+
+    // An update reads the list once for the rows it may change (USING) and
+    // once for what they become (WITH CHECK): once per statement each.
+    it("lists the workspaces a manager manages once per statement", async () => {
+      let plan: PlanNode | undefined;
+      const undo = new Error("undo");
+      await withOrgContext(db(), orgId, async (tx) => {
+        await tx.execute(
+          sql`select set_config('app.user_id', ${people["manager"]}, true)`,
+        );
+        const { rows } = await tx.execute<{
+          "QUERY PLAN": [{ Plan: PlanNode }];
+        }>(
+          sql`explain (analyze, verbose, format json)
+              update core.workspace_members set role_id = role_id`,
+        );
+        plan = rows[0]?.["QUERY PLAN"][0].Plan;
+        throw undo;
+      }).catch((error: unknown) => {
+        if (error !== undo) throw error;
+      });
+      if (!plan) throw new Error("No plan.");
+      const nodes = planNodes(plan);
+      const lists = nodes.filter((node) =>
+        node.Output?.some((output) => output.includes("managed_workspaces()")),
+      );
+      expect(
+        lists.map((node) => ({
+          initPlan: node["Subplan Name"]?.startsWith("InitPlan") ?? false,
+          loops: node["Actual Loops"],
+        })),
+      ).toEqual([
+        { initPlan: true, loops: 1 },
+        { initPlan: true, loops: 1 },
+      ]);
+      expect(
+        nodes.filter((node) => node.Filter?.includes("managed_workspaces"))
+          .length,
+      ).toBe(0);
     });
   });
 });

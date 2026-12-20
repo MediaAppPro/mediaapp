@@ -536,9 +536,24 @@ describe("team tables", () => {
       ).toEqual([org.main, org.desk].sort());
     });
 
-    it("lets a member write only in a workspace they can open", async () => {
+    it("lets a member write only in a workspace they manage", async () => {
       const org = await newOrganization();
       const teamId = await addTeam(org.orgId, "Editors");
+      // A contributor in workspace 0 may open it but not manage it (#103).
+      for (const workspace of [org.desk, org.main]) {
+        expect(
+          await refusal(
+            addTeamWorkspace(org.orgId, teamId, workspace, org.roles.reviewer, {
+              userId: org.member,
+            }),
+          ),
+        ).toBe("42501");
+      }
+      await inOrg(
+        org.orgId,
+        sql`update core.workspace_members set role_id = ${org.roles.manager}
+             where workspace_id = ${org.main} and user_id = ${org.member}`,
+      );
       expect(
         await refusal(
           addTeamWorkspace(org.orgId, teamId, org.desk, org.roles.reviewer, {
