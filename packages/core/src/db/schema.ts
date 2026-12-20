@@ -630,25 +630,39 @@ const orgPolicy = (name: string, orgId: AnyPgColumn) =>
 const insideVisibleWorkspaces = sql`current_setting('app.workspace_visibility', true) = 'on'`;
 
 /**
- * The policy of a workspace-level table (module contract, section 20): rows
- * of the organization in `app.org_id`, in a workspace the transaction may
- * open. `core.visible_workspaces()` lists those workspaces once per
- * statement (the scalar subquery becomes an InitPlan): every workspace for
- * owners, admins and transactions core marks as acting for the whole
- * organization, the open workspaces they belong to for other members, and
- * none for any other transaction.
+ * The policies of a table of who is in a workspace: `core.workspace_members`
+ * and `core.team_workspace` (#103). Reading: rows of the organization in
+ * `app.org_id`, in a workspace the transaction may open, as for every
+ * workspace-level table (module contract, section 20), with the escape
+ * `core.visible_workspaces()` reads them through. Writing (insert,
+ * update, delete): also only in a workspace `core.managed_workspaces()`
+ * lists, the workspaces where the transaction holds
+ * `workspace.members.manage` (every one for owners, admins and core). Both
+ * lists are computed once per statement. The routes still check the #119
+ * rules; this only keeps a member who may not manage a workspace from
+ * writing who is in it.
  */
-const workspacePolicy = (
+const workspaceAccessPolicies = (
   name: string,
   orgId: AnyPgColumn,
   workspaceId: AnyPgColumn,
 ) => {
   const visible = sql`${orgId} = ${currentOrg} and (${insideVisibleWorkspaces} or ${workspaceId} = any ((select core.visible_workspaces())::uuid[]))`;
-  return pgPolicy(name, { for: "all", using: visible, withCheck: visible });
+  const writable = sql`${orgId} = ${currentOrg} and ${workspaceId} = any ((select core.visible_workspaces())::uuid[]) and ${workspaceId} = any ((select core.managed_workspaces())::uuid[])`;
+  return [
+    pgPolicy(`${name}_read`, { for: "select", using: visible }),
+    pgPolicy(`${name}_insert`, { for: "insert", withCheck: writable }),
+    pgPolicy(`${name}_update`, {
+      for: "update",
+      using: writable,
+      withCheck: writable,
+    }),
+    pgPolicy(`${name}_delete`, { for: "delete", using: writable }),
+  ];
 };
 
 /**
- * The policies of `core.workspaces` itself. Reading: as `workspacePolicy`,
+ * The policies of `core.workspaces` itself. Reading: as `workspaceAccessPolicies`,
  * and every row for a transaction that sees all workspaces. Writing (insert,
  * update, delete): only a transaction that sees all workspaces, that is
  * owners, admins and core acting for the whole organization; a member may
@@ -1169,8 +1183,8 @@ export const workspaceMembers = coreSchema
         foreignColumns: [workspaceRoles.orgId, workspaceRoles.id],
       }),
       index("workspace_members_user_idx").on(table.orgId, table.userId),
-      workspacePolicy(
-        "workspace_members_current",
+      ...workspaceAccessPolicies(
+        "workspace_members",
         table.orgId,
         table.workspaceId,
       ),
@@ -1342,7 +1356,11 @@ export const teamWorkspace = coreSchema
         foreignColumns: [workspaceRoles.orgId, workspaceRoles.id],
       }),
       index("team_workspace_workspace_idx").on(table.orgId, table.workspaceId),
-      workspacePolicy("team_workspace_current", table.orgId, table.workspaceId),
+      ...workspaceAccessPolicies(
+        "team_workspace",
+        table.orgId,
+        table.workspaceId,
+      ),
     ],
   )
   .enableRLS();
