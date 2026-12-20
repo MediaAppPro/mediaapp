@@ -31,7 +31,7 @@ import { nameKey } from "../items/catalog.ts";
 import type { EventEnvelope } from "../modules/manifest.ts";
 import { writeEvents } from "../modules/outbox.ts";
 import { writeCoreNotification } from "../notifications/delivery.ts";
-import { asWorkspaceUser } from "../workspaces/access.ts";
+import { asWorkspaceUser, workspaceLabels } from "../workspaces/access.ts";
 import { asWholeOrganization } from "../workspaces/workspaces.ts";
 
 const notFound = () => new CoreError(TEAM_ERRORS.notFound, 404);
@@ -86,7 +86,7 @@ function toTeam(row: TeamRow): Team {
  * archive state wait for each other, so the member cap and the "last lead"
  * check count what is really there.
  */
-async function lockTeam(
+export async function lockTeam(
   tx: Transaction,
   orgId: string,
   teamId: string,
@@ -156,7 +156,7 @@ function record(
 }
 
 /** Writes `teams.*` events to the outbox in `tx`, caused by `actorId`. */
-function emit(
+export function emitTeamEvents(
   tx: Transaction,
   orgId: string,
   actorId: string | null,
@@ -374,13 +374,33 @@ export function teamHistory(
            limit ${limit + 1}`,
     );
     const page = rows.slice(0, limit);
+    // A workspace the viewer cannot open is never named, not even by id
+    // (#105, decision 11): its id becomes null.
+    const workspaceOf = (change: Record<string, unknown>) =>
+      typeof change["workspaceId"] === "string"
+        ? change["workspaceId"]
+        : undefined;
+    const openable = await workspaceLabels(
+      tx,
+      orgId,
+      page
+        .map(({ change }) => workspaceOf(change))
+        .filter((id) => id !== undefined),
+    );
     return {
-      entries: page.map((entry) => ({
-        id: entry.id,
-        at: new Date(entry.at).toISOString(),
-        actorId: entry.actor_id,
-        change: entry.change as TeamHistoryPage["entries"][number]["change"],
-      })),
+      entries: page.map((entry) => {
+        const workspaceId = workspaceOf(entry.change);
+        const change =
+          workspaceId === undefined || openable.has(workspaceId)
+            ? entry.change
+            : { ...entry.change, workspaceId: null };
+        return {
+          id: entry.id,
+          at: new Date(entry.at).toISOString(),
+          actorId: entry.actor_id,
+          change: change as TeamHistoryPage["entries"][number]["change"],
+        };
+      }),
       nextCursor:
         rows.length > limit ? (page[page.length - 1]?.cursor ?? null) : null,
     };
@@ -416,7 +436,7 @@ export function createTeam(
         action: "team.created",
         name,
       });
-      await emit(tx, orgId, actorId, [
+      await emitTeamEvents(tx, orgId, actorId, [
         { name: TEAM_EVENTS.created, payload: { teamId: row.id } },
       ]);
       return detail(tx, orgId, actorId, row);
@@ -504,7 +524,7 @@ export function updateTeam(
         await record(tx, orgId, actorId, teamId, { action: "team.archived" });
         events.push({ name: TEAM_EVENTS.archived, payload: { teamId } });
       }
-      await emit(tx, orgId, actorId, events);
+      await emitTeamEvents(tx, orgId, actorId, events);
       const [updated] = await tx.select().from(team).where(ofTeam);
       if (!updated) throw notFound();
       return detail(tx, orgId, actorId, updated);
@@ -601,7 +621,7 @@ export function addTeamMembers(
             change: { action: "member.added", userId },
           })),
         );
-        await emit(
+        await emitTeamEvents(
           tx,
           orgId,
           actorId,
@@ -669,7 +689,7 @@ export function changeTeamMember(
           action: isLead ? "member.lead_set" : "member.lead_removed",
           userId,
         });
-        await emit(tx, orgId, actorId, [
+        await emitTeamEvents(tx, orgId, actorId, [
           {
             name: TEAM_EVENTS.memberUpdated,
             payload: { teamId, userId, isLead },
@@ -713,7 +733,7 @@ export function removeTeamMember(
         userId,
         isLead: target.isLead,
       });
-      await emit(tx, orgId, actorId, [
+      await emitTeamEvents(tx, orgId, actorId, [
         {
           name: TEAM_EVENTS.memberRemoved,
           payload: { teamId, userId, isLead: target.isLead },
@@ -783,7 +803,7 @@ export async function recordTeamDepartures(
         change: { action: "member.removed", userId, isLead },
       })),
     );
-    await emit(
+    await emitTeamEvents(
       tx,
       orgId,
       actorId,

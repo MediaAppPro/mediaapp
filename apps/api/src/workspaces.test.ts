@@ -484,10 +484,14 @@ describe("workspaces", () => {
   // once, and no row filter calls a function.
   describe("visibility at scale", () => {
     const WORKSPACES = 100;
-    const PEOPLE = 1_000;
+    // A member sees the open workspaces but workspace 0: 99 × 1,020 =
+    // 100,980 rows.
+    const PEOPLE = 1_020;
     let orgId: string;
     let owner: string;
     let member: string;
+    /** In no workspace directly: every one through a team (#103). */
+    let teamed: string;
 
     beforeAll(async () => {
       owner = await addUser("Owner");
@@ -538,6 +542,28 @@ describe("workspaces", () => {
         sql`select user_id from core.membership where org_id = ${orgId} and role = 'member' limit 1`,
       );
       member = someone?.user_id ?? "";
+      teamed = await addUser("Teamed");
+      await inOrg(
+        orgId,
+        sql`with added as (
+              insert into core.membership (org_id, user_id, role)
+              values (${orgId}, ${teamed}, 'member') returning org_id
+            ), made as (
+              insert into core.team (org_id, name, name_key)
+              select org_id, 'Everyone', 'everyone' from added returning org_id, id
+            ), joined as (
+              insert into core.team_member (org_id, team_id, user_id)
+              select org_id, id, ${teamed} from made returning org_id, team_id
+            )
+            insert into core.team_workspace (org_id, team_id, workspace_id, role_id)
+            select j.org_id, j.team_id, w.id, r.id
+              from joined j
+              join core.workspaces w on w.org_id = j.org_id and w.number > 0
+              join core.workspace_roles r on r.org_id = j.org_id and r.key = 'contributor'`,
+      );
+      await database.client.pool.query(
+        "analyze core.team_member, core.team_workspace",
+      );
     }, 120_000);
 
     const explain = async (userId: string) => {
@@ -579,6 +605,13 @@ describe("workspaces", () => {
     it("lists a member's workspaces once per statement", async () => {
       expect(await count(member)).toBe((WORKSPACES - 1) * PEOPLE);
       const plan = await explain(member);
+      expect(plan.lists).toEqual([{ initPlan: true, loops: 1 }]);
+      expect(plan.filtersCallingIt).toBe(0);
+    }, 30_000);
+
+    it("lists the workspaces of a member who is in them only through a team once per statement", async () => {
+      expect(await count(teamed)).toBe((WORKSPACES - 1) * PEOPLE);
+      const plan = await explain(teamed);
       expect(plan.lists).toEqual([{ initPlan: true, loops: 1 }]);
       expect(plan.filtersCallingIt).toBe(0);
     }, 30_000);

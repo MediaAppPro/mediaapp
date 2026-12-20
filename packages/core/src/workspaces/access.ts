@@ -2,8 +2,8 @@
 // #105, PR 4). Membership is resolved only by `core.visible_workspaces()`,
 // through the Row-Level Security of `core.workspaces`, and workspace-scoped
 // permissions only by `workspaceGrantsIn` below; the header guard, `ctx.can`
-// and the bootstrap response all read these. The teams step (#103) extends
-// exactly these two places.
+// and the bootstrap response all read these. Both count the roles a person
+// holds through their active teams (#103).
 import type { VisibleWorkspace, WorkspaceLabel } from "@mediaapp/shared";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import {
@@ -123,9 +123,10 @@ export async function listVisibleWorkspaces(
  * What the user of `tx` holds in each of `workspaceIds` they can open, by
  * id; a workspace they cannot open is left out. The one place
  * workspace-scoped permissions are resolved: every workspace for owners and
- * admins; otherwise the permissions of the role they hold there directly
- * (at most one). The teams step adds the roles of their teams there. One
- * query for any number of workspaces.
+ * admins; otherwise the union of the permissions of the role they hold
+ * there directly (at most one) and of the roles of their active teams
+ * there (#103), leaving out archived roles. Grants only add. One query for
+ * any number of workspaces.
  */
 export async function workspaceGrantsIn(
   tx: Transaction,
@@ -144,12 +145,29 @@ export async function workspaceGrantsIn(
     sql`select w.id,
                (select core.sees_all_workspaces()) as "all",
                coalesce(array(
-                 select p.permission
-                   from core.workspace_members m
-                   join core.workspace_role_permissions p
-                     on p.org_id = m.org_id and p.role_id = m.role_id
-                  where m.org_id = w.org_id and m.workspace_id = w.id
-                    and m.user_id = nullif(current_setting('app.user_id', true), '')::uuid
+                 select distinct p.permission
+                   from core.workspace_role_permissions p
+                  where p.org_id = w.org_id
+                    and p.role_id in (
+                      select m.role_id
+                        from core.workspace_members m
+                       where m.org_id = w.org_id and m.workspace_id = w.id
+                         and m.user_id = nullif(current_setting('app.user_id', true), '')::uuid
+                      union
+                      select tw.role_id
+                        from core.team_member tm
+                        join core.team t
+                          on t.org_id = tm.org_id and t.id = tm.team_id
+                         and t.archived_at is null
+                        join core.team_workspace tw
+                          on tw.org_id = tm.org_id and tw.team_id = tm.team_id
+                        join core.workspace_roles r
+                          on r.org_id = tw.org_id and r.id = tw.role_id
+                         and r.archived_at is null
+                       where tm.org_id = w.org_id and tw.workspace_id = w.id
+                         and tm.user_id = nullif(current_setting('app.user_id', true), '')::uuid
+                    )
+                  order by p.permission
                ), '{}') as permissions
           from core.workspaces w
          where w.org_id = ${orgId}

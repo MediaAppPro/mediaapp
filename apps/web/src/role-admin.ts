@@ -114,15 +114,18 @@ export function permissionLabel(
 
 /**
  * Why a role cannot be archived, or `null` when it can: Contributor is the
- * role core gives every new member while there is one workspace, and a role
- * anyone holds stays open. The server refuses both too.
+ * role core gives every new member while there is one workspace, a role
+ * anyone holds stays open, and so does a role any team holds in any
+ * workspace, even an archived team or one with no members (#103, decision
+ * 12). The server refuses all three too.
  */
 export function archiveBlock(
-  role: Pick<WorkspaceRole, "key" | "holders" | "archived">,
-): "contributor" | "held" | null {
+  role: Pick<WorkspaceRole, "key" | "holders" | "archived" | "teamHolders">,
+): "contributor" | "held" | "teams" | null {
   if (role.archived) return null;
   if (role.key === "contributor") return "contributor";
-  return role.holders > 0 ? "held" : null;
+  if (role.holders > 0) return "held";
+  return role.teamHolders.length > 0 ? "teams" : null;
 }
 
 /**

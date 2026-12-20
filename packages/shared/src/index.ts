@@ -133,17 +133,21 @@ export {
   WORKSPACE_ROLE_NAME_MAX,
   accessHistoryCursor,
   accessHistoryEntry,
+  roleTeamHolding,
   splitAccessHistoryCursor,
   workspaceMember,
   workspaceRole,
   workspaceRoutes,
+  workspaceTeam,
 } from "./schemas/workspace-routes.ts";
 export type {
   AccessHistoryEntry,
   AccessHistoryPage,
   AccessSubject,
+  RoleTeamHolding,
   WorkspaceMember,
   WorkspaceRole,
+  WorkspaceTeam,
 } from "./schemas/workspace-routes.ts";
 export {
   TEAM_HISTORY_PAGE_MAX,

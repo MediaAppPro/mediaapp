@@ -1,0 +1,4645 @@
+{
+  "id": "87b718c4-6c28-4e55-91cd-e32dc2b3d5c9",
+  "prevId": "e484abec-bcf2-4ec1-bffd-00929001164f",
+  "version": "7",
+  "dialect": "postgresql",
+  "tables": {
+    "core.access_history": {
+      "name": "access_history",
+      "schema": "core",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "at": {
+          "name": "at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "actor_id": {
+          "name": "actor_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "subject_type": {
+          "name": "subject_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "subject_id": {
+          "name": "subject_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "change": {
+          "name": "change",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "access_history_subject_idx": {
+          "name": "access_history_subject_idx",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "subject_type",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "subject_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        },
+        "access_history_at_idx": {
+          "name": "access_history_at_idx",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "access_history_org_id_organization_org_id_fk": {
+          "name": "access_history_org_id_organization_org_id_fk",
+          "tableFrom": "access_history",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "tableTo": "organization",
+          "schemaTo": "core",
+          "columnsTo": [
+            "org_id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        },
+        "access_history_actor_id_user_id_fk": {
+          "name": "access_history_actor_id_user_id_fk",
+          "tableFrom": "access_history",
+          "columnsFrom": [
+            "actor_id"
+          ],
+          "tableTo": "user",
+          "schemaTo": "auth",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "set null"
+        }
+      },
+      "compositePrimaryKeys": {
+        "access_history_org_id_id_pk": {
+          "name": "access_history_org_id_id_pk",
+          "columns": [
+            "org_id",
+            "id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {
+        "access_history_read": {
+          "name": "access_history_read",
+          "as": "PERMISSIVE",
+          "for": "SELECT",
+          "to": [
+            "public"
+          ],
+          "using": "\"core\".\"access_history\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
+        },
+        "access_history_insert": {
+          "name": "access_history_insert",
+          "as": "PERMISSIVE",
+          "for": "INSERT",
+          "to": [
+            "public"
+          ],
+          "withCheck": "\"core\".\"access_history\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
+        }
+      },
+      "checkConstraints": {
+        "access_history_subject_type": {
+          "name": "access_history_subject_type",
+          "value": "\"core\".\"access_history\".\"subject_type\" in ('workspace', 'workspace_role', 'team')"
+        }
+      },
+      "isRLSEnabled": true
+    },
+    "core.email_deliveries": {
+      "name": "email_deliveries",
+      "schema": "core",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "type": {
+          "name": "type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "recipient": {
+          "name": "recipient",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'queued'"
+        },
+        "attempts": {
+          "name": "attempts",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "error_code": {
+          "name": "error_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reply_code": {
+          "name": "reply_code",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "sending_until": {
+          "name": "sending_until",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "sent_at": {
+          "name": "sent_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "failed_at": {
+          "name": "failed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "email_deliveries_org_idx": {
+          "name": "email_deliveries_org_idx",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "email_deliveries_org_id_organization_org_id_fk": {
+          "name": "email_deliveries_org_id_organization_org_id_fk",
+          "tableFrom": "email_deliveries",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "tableTo": "organization",
+          "schemaTo": "core",
+          "columnsTo": [
+            "org_id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {
+        "email_deliveries_read": {
+          "name": "email_deliveries_read",
+          "as": "PERMISSIVE",
+          "for": "SELECT",
+          "to": [
+            "public"
+          ],
+          "using": "\"core\".\"email_deliveries\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
+        },
+        "email_deliveries_insert": {
+          "name": "email_deliveries_insert",
+          "as": "PERMISSIVE",
+          "for": "INSERT",
+          "to": [
+            "public"
+          ],
+          "withCheck": "\"core\".\"email_deliveries\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
+        },
+        "email_deliveries_update": {
+          "name": "email_deliveries_update",
+          "as": "PERMISSIVE",
+          "for": "UPDATE",
+          "to": [
+            "public"
+          ],
+          "using": "\"core\".\"email_deliveries\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
+          "withCheck": "\"core\".\"email_deliveries\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
+        }
+      },
+      "checkConstraints": {
+        "email_deliveries_status": {
+          "name": "email_deliveries_status",
+          "value": "\"core\".\"email_deliveries\".\"status\" in ('queued', 'sent', 'failed')"
+        },
+        "email_deliveries_type": {
+          "name": "email_deliveries_type",
+          "value": "length(\"core\".\"email_deliveries\".\"type\") <= 64"
+        },
+        "email_deliveries_recipient": {
+          "name": "email_deliveries_recipient",
+          "value": "length(\"core\".\"email_deliveries\".\"recipient\") <= 254"
+        },
+        "email_deliveries_error_code": {
+          "name": "email_deliveries_error_code",
+          "value": "length(\"core\".\"email_deliveries\".\"error_code\") <= 128"
+        }
+      },
+      "isRLSEnabled": true
+    },
+    "core.instance": {
+      "name": "instance",
+      "schema": "core",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "boolean",
+          "primaryKey": true,
+          "notNull": true,
+          "default": true
+        },
+        "multi_tenant": {
+          "name": "multi_tenant",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "organization_count": {
+          "name": "organization_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "setup_token_hash": {
+          "name": "setup_token_hash",
+          "type": "bytea",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "instance_single_row": {
+          "name": "instance_single_row",
+          "value": "\"core\".\"instance\".\"id\""
+        },
+        "instance_organization_limit": {
+          "name": "instance_organization_limit",
+          "value": "\"core\".\"instance\".\"multi_tenant\" or \"core\".\"instance\".\"organization_count\" <= 1"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "core.invitation": {
+      "name": "invitation",
+      "schema": "core",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "email": {
+          "name": "email",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "role": {
+          "name": "role",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "token_hash": {
+          "name": "token_hash",
+          "type": "bytea",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "invited_by": {
+          "name": "invited_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "accepted_at": {
+          "name": "accepted_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "revoked_at": {
+          "name": "revoked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "workspace_role_id": {
+          "name": "workspace_role_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "email_delivery_id": {
+          "name": "email_delivery_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "invitation_pending_email": {
+          "name": "invitation_pending_email",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "email",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "with": {},
+          "method": "btree",
+          "where": "\"core\".\"invitation\".\"accepted_at\" is null and \"core\".\"invitation\".\"revoked_at\" is null",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "invitation_org_id_organization_org_id_fk": {
+          "name": "invitation_org_id_organization_org_id_fk",
+          "tableFrom": "invitation",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "tableTo": "organization",
+          "schemaTo": "core",
+          "columnsTo": [
+            "org_id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        },
+        "invitation_invited_by_user_id_fk": {
+          "name": "invitation_invited_by_user_id_fk",
+          "tableFrom": "invitation",
+          "columnsFrom": [
+            "invited_by"
+          ],
+          "tableTo": "user",
+          "schemaTo": "auth",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "set null"
+        },
+        "invitation_email_delivery_id_email_deliveries_id_fk": {
+          "name": "invitation_email_delivery_id_email_deliveries_id_fk",
+          "tableFrom": "invitation",
+          "columnsFrom": [
+            "email_delivery_id"
+          ],
+          "tableTo": "email_deliveries",
+          "schemaTo": "core",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "set null"
+        },
+        "invitation_workspace_fk": {
+          "name": "invitation_workspace_fk",
+          "tableFrom": "invitation",
+          "columnsFrom": [
+            "org_id",
+            "workspace_id"
+          ],
+          "tableTo": "workspaces",
+          "schemaTo": "core",
+          "columnsTo": [
+            "org_id",
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "invitation_workspace_role_fk": {
+          "name": "invitation_workspace_role_fk",
+          "tableFrom": "invitation",
+          "columnsFrom": [
+            "org_id",
+            "workspace_role_id"
+          ],
+          "tableTo": "workspace_roles",
+          "schemaTo": "core",
+          "columnsTo": [
+            "org_id",
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "invitation_token_hash_unique": {
+          "name": "invitation_token_hash_unique",
+          "columns": [
+            "token_hash"
+          ],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {
+        "invitation_current": {
+          "name": "invitation_current",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "public"
+          ],
+          "using": "\"core\".\"invitation\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
+          "withCheck": "\"core\".\"invitation\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
+        }
+      },
+      "checkConstraints": {
+        "invitation_role": {
+          "name": "invitation_role",
+          "value": "\"core\".\"invitation\".\"role\" in ('owner', 'admin', 'member')"
+        },
+        "invitation_workspace_role": {
+          "name": "invitation_workspace_role",
+          "value": "(\"core\".\"invitation\".\"workspace_id\" is null) = (\"core\".\"invitation\".\"workspace_role_id\" is null)"
+        }
+      },
+      "isRLSEnabled": true
+    },
+    "core.item_history": {
+      "name": "item_history",
+      "schema": "core",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "item_id": {
+          "name": "item_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "actor_id": {
+          "name": "actor_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "at": {
+          "name": "at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "changes": {
+          "name": "changes",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "item_history_item_idx": {
+          "name": "item_history_item_idx",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "item_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "item_history_org_id_organization_org_id_fk": {
+          "name": "item_history_org_id_organization_org_id_fk",
+          "tableFrom": "item_history",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "tableTo": "organization",
+          "schemaTo": "core",
+          "columnsTo": [
+            "org_id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        },
+        "item_history_actor_id_user_id_fk": {
+          "name": "item_history_actor_id_user_id_fk",
+          "tableFrom": "item_history",
+          "columnsFrom": [
+            "actor_id"
+          ],
+          "tableTo": "user",
+          "schemaTo": "auth",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "set null"
+        },
+        "item_history_item_fk": {
+          "name": "item_history_item_fk",
+          "tableFrom": "item_history",
+          "columnsFrom": [
+            "org_id",
+            "item_id"
+          ],
+          "tableTo": "items",
+          "schemaTo": "core",
+          "columnsTo": [
+            "org_id",
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        },
+        "item_history_workspace_fk": {
+          "name": "item_history_workspace_fk",
+          "tableFrom": "item_history",
+          "columnsFrom": [
+            "org_id",
+            "workspace_id"
+          ],
+          "tableTo": "workspaces",
+          "schemaTo": "core",
+          "columnsTo": [
+            "org_id",
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "item_history_org_id_id_pk": {
+          "name": "item_history_org_id_id_pk",
+          "columns": [
+            "org_id",
+            "id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {
+        "item_history_current": {
+          "name": "item_history_current",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "public"
+          ],
+          "using": "\"core\".\"item_history\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid and core.item_visible(\"core\".\"item_history\".\"item_id\", \"core\".\"item_history\".\"workspace_id\", (select core.item_scope()))",
+          "withCheck": "\"core\".\"item_history\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
+        }
+      },
+      "checkConstraints": {},
+      "isRLSEnabled": true
+    },
+    "core.item_link_kinds": {
+      "name": "item_link_kinds",
+      "schema": "core",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "key": {
+          "name": "key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "name_key": {
+          "name": "name_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "position": {
+          "name": "position",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "archived_at": {
+          "name": "archived_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "item_link_kinds_key_unique": {
+          "name": "item_link_kinds_key_unique",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "with": {},
+          "method": "btree",
+          "where": "\"core\".\"item_link_kinds\".\"key\" is not null",
+          "concurrently": false
+        },
+        "item_link_kinds_name_unique": {
+          "name": "item_link_kinds_name_unique",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "name_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "with": {},
+          "method": "btree",
+          "where": "\"core\".\"item_link_kinds\".\"name_key\" is not null",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "item_link_kinds_org_id_organization_org_id_fk": {
+          "name": "item_link_kinds_org_id_organization_org_id_fk",
+          "tableFrom": "item_link_kinds",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "tableTo": "organization",
+          "schemaTo": "core",
+          "columnsTo": [
+            "org_id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        }
+      },
+      "compositePrimaryKeys": {
+        "item_link_kinds_org_id_id_pk": {
+          "name": "item_link_kinds_org_id_id_pk",
+          "columns": [
+            "org_id",
+            "id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {
+        "item_link_kinds_current": {
+          "name": "item_link_kinds_current",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "public"
+          ],
+          "using": "\"core\".\"item_link_kinds\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
+          "withCheck": "\"core\".\"item_link_kinds\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
+        }
+      },
+      "checkConstraints": {
+        "item_link_kinds_key_or_name": {
+          "name": "item_link_kinds_key_or_name",
+          "value": "\"core\".\"item_link_kinds\".\"key\" is not null or \"core\".\"item_link_kinds\".\"name\" is not null"
+        },
+        "item_link_kinds_name_length": {
+          "name": "item_link_kinds_name_length",
+          "value": "\"core\".\"item_link_kinds\".\"name\" is null or char_length(\"core\".\"item_link_kinds\".\"name\") between 1 and 100"
+        },
+        "item_link_kinds_name_key": {
+          "name": "item_link_kinds_name_key",
+          "value": "(\"core\".\"item_link_kinds\".\"name\" is null) = (\"core\".\"item_link_kinds\".\"name_key\" is null)"
+        }
+      },
+      "isRLSEnabled": true
+    },
+    "core.item_programmes": {
+      "name": "item_programmes",
+      "schema": "core",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name_key": {
+          "name": "name_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "episode_numbering": {
+          "name": "episode_numbering",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'per_season'"
+        },
+        "archived_at": {
+          "name": "archived_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "item_programmes_name_unique": {
+          "name": "item_programmes_name_unique",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "name_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "item_programmes_org_id_organization_org_id_fk": {
+          "name": "item_programmes_org_id_organization_org_id_fk",
+          "tableFrom": "item_programmes",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "tableTo": "organization",
+          "schemaTo": "core",
+          "columnsTo": [
+            "org_id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        }
+      },
+      "compositePrimaryKeys": {
+        "item_programmes_org_id_id_pk": {
+          "name": "item_programmes_org_id_id_pk",
+          "columns": [
+            "org_id",
+            "id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {
+        "item_programmes_current": {
+          "name": "item_programmes_current",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "public"
+          ],
+          "using": "\"core\".\"item_programmes\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
+          "withCheck": "\"core\".\"item_programmes\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
+        }
+      },
+      "checkConstraints": {
+        "item_programmes_name_length": {
+          "name": "item_programmes_name_length",
+          "value": "char_length(\"core\".\"item_programmes\".\"name\") between 1 and 200"
+        },
+        "item_programmes_episode_numbering": {
+          "name": "item_programmes_episode_numbering",
+          "value": "\"core\".\"item_programmes\".\"episode_numbering\" in ('per_season', 'across_seasons')"
+        }
+      },
+      "isRLSEnabled": true
+    },
+    "core.item_types": {
+      "name": "item_types",
+      "schema": "core",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "key": {
+          "name": "key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "name_key": {
+          "name": "name_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "position": {
+          "name": "position",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "archived_at": {
+          "name": "archived_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "item_types_key_unique": {
+          "name": "item_types_key_unique",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "with": {},
+          "method": "btree",
+          "where": "\"core\".\"item_types\".\"key\" is not null",
+          "concurrently": false
+        },
+        "item_types_name_unique": {
+          "name": "item_types_name_unique",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "name_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "with": {},
+          "method": "btree",
+          "where": "\"core\".\"item_types\".\"name_key\" is not null",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "item_types_org_id_organization_org_id_fk": {
+          "name": "item_types_org_id_organization_org_id_fk",
+          "tableFrom": "item_types",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "tableTo": "organization",
+          "schemaTo": "core",
+          "columnsTo": [
+            "org_id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        }
+      },
+      "compositePrimaryKeys": {
+        "item_types_org_id_id_pk": {
+          "name": "item_types_org_id_id_pk",
+          "columns": [
+            "org_id",
+            "id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {
+        "item_types_current": {
+          "name": "item_types_current",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "public"
+          ],
+          "using": "\"core\".\"item_types\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
+          "withCheck": "\"core\".\"item_types\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
+        }
+      },
+      "checkConstraints": {
+        "item_types_key_or_name": {
+          "name": "item_types_key_or_name",
+          "value": "\"core\".\"item_types\".\"key\" is not null or \"core\".\"item_types\".\"name\" is not null"
+        },
+        "item_types_name_length": {
+          "name": "item_types_name_length",
+          "value": "\"core\".\"item_types\".\"name\" is null or char_length(\"core\".\"item_types\".\"name\") between 1 and 100"
+        },
+        "item_types_name_key": {
+          "name": "item_types_name_key",
+          "value": "(\"core\".\"item_types\".\"name\" is null) = (\"core\".\"item_types\".\"name_key\" is null)"
+        }
+      },
+      "isRLSEnabled": true
+    },
+    "core.items": {
+      "name": "items",
+      "schema": "core",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "title": {
+          "name": "title",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "type_id": {
+          "name": "type_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "programme_id": {
+          "name": "programme_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "season": {
+          "name": "season",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "episode": {
+          "name": "episode",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "episode_scope": {
+          "name": "episode_scope",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "made_from_id": {
+          "name": "made_from_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "made_from_kind_id": {
+          "name": "made_from_kind_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_by": {
+          "name": "created_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "trashed_at": {
+          "name": "trashed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "version": {
+          "name": "version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "items_episode_unique": {
+          "name": "items_episode_unique",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "programme_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "episode_scope",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "episode",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "with": {},
+          "method": "btree",
+          "where": "\"core\".\"items\".\"episode\" is not null and \"core\".\"items\".\"trashed_at\" is null",
+          "concurrently": false
+        },
+        "items_updated_idx": {
+          "name": "items_updated_idx",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "updated_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        },
+        "items_workspace_idx": {
+          "name": "items_workspace_idx",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "updated_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        },
+        "items_made_from_idx": {
+          "name": "items_made_from_idx",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "made_from_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        },
+        "items_programme_idx": {
+          "name": "items_programme_idx",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "programme_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "season",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        },
+        "items_trashed_idx": {
+          "name": "items_trashed_idx",
+          "columns": [
+            {
+              "expression": "trashed_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "where": "\"core\".\"items\".\"trashed_at\" is not null",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "items_org_id_organization_org_id_fk": {
+          "name": "items_org_id_organization_org_id_fk",
+          "tableFrom": "items",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "tableTo": "organization",
+          "schemaTo": "core",
+          "columnsTo": [
+            "org_id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        },
+        "items_created_by_user_id_fk": {
+          "name": "items_created_by_user_id_fk",
+          "tableFrom": "items",
+          "columnsFrom": [
+            "created_by"
+          ],
+          "tableTo": "user",
+          "schemaTo": "auth",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "set null"
+        },
+        "items_workspace_fk": {
+          "name": "items_workspace_fk",
+          "tableFrom": "items",
+          "columnsFrom": [
+            "org_id",
+            "workspace_id"
+          ],
+          "tableTo": "workspaces",
+          "schemaTo": "core",
+          "columnsTo": [
+            "org_id",
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "items_type_fk": {
+          "name": "items_type_fk",
+          "tableFrom": "items",
+          "columnsFrom": [
+            "org_id",
+            "type_id"
+          ],
+          "tableTo": "item_types",
+          "schemaTo": "core",
+          "columnsTo": [
+            "org_id",
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "items_programme_fk": {
+          "name": "items_programme_fk",
+          "tableFrom": "items",
+          "columnsFrom": [
+            "org_id",
+            "programme_id"
+          ],
+          "tableTo": "item_programmes",
+          "schemaTo": "core",
+          "columnsTo": [
+            "org_id",
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "items_made_from_kind_fk": {
+          "name": "items_made_from_kind_fk",
+          "tableFrom": "items",
+          "columnsFrom": [
+            "org_id",
+            "made_from_kind_id"
+          ],
+          "tableTo": "item_link_kinds",
+          "schemaTo": "core",
+          "columnsTo": [
+            "org_id",
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "items_org_id_id_pk": {
+          "name": "items_org_id_id_pk",
+          "columns": [
+            "org_id",
+            "id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {
+        "items_current": {
+          "name": "items_current",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "public"
+          ],
+          "using": "\"core\".\"items\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid and core.item_visible(\"core\".\"items\".\"id\", \"core\".\"items\".\"workspace_id\", (select core.item_scope()))",
+          "withCheck": "\"core\".\"items\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
+        },
+        "items_trash_sweep": {
+          "name": "items_trash_sweep",
+          "as": "PERMISSIVE",
+          "for": "SELECT",
+          "to": [
+            "public"
+          ],
+          "using": "current_setting('app.items_trash_sweep', true) = 'on' and \"core\".\"items\".\"trashed_at\" is not null"
+        }
+      },
+      "checkConstraints": {
+        "items_title_length": {
+          "name": "items_title_length",
+          "value": "char_length(\"core\".\"items\".\"title\") between 1 and 500"
+        },
+        "items_season_range": {
+          "name": "items_season_range",
+          "value": "\"core\".\"items\".\"season\" is null or \"core\".\"items\".\"season\" between 0 and 9999"
+        },
+        "items_episode_range": {
+          "name": "items_episode_range",
+          "value": "\"core\".\"items\".\"episode\" is null or \"core\".\"items\".\"episode\" between 0 and 99999"
+        },
+        "items_numbering": {
+          "name": "items_numbering",
+          "value": "(\"core\".\"items\".\"season\" is null and \"core\".\"items\".\"episode\" is null) or (\"core\".\"items\".\"programme_id\" is not null and \"core\".\"items\".\"made_from_id\" is null)"
+        },
+        "items_episode_scope": {
+          "name": "items_episode_scope",
+          "value": "(\"core\".\"items\".\"episode\" is null) = (\"core\".\"items\".\"episode_scope\" is null)"
+        },
+        "items_made_from_kind": {
+          "name": "items_made_from_kind",
+          "value": "(\"core\".\"items\".\"made_from_id\" is null) = (\"core\".\"items\".\"made_from_kind_id\" is null)"
+        },
+        "items_made_from_self": {
+          "name": "items_made_from_self",
+          "value": "\"core\".\"items\".\"made_from_id\" is null or \"core\".\"items\".\"made_from_id\" <> \"core\".\"items\".\"id\""
+        },
+        "items_version": {
+          "name": "items_version",
+          "value": "\"core\".\"items\".\"version\" >= 1"
+        }
+      },
+      "isRLSEnabled": true
+    },
+    "core.membership": {
+      "name": "membership",
+      "schema": "core",
+      "columns": {
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "role": {
+          "name": "role",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "membership_user_id_idx": {
+          "name": "membership_user_id_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "membership_org_id_organization_org_id_fk": {
+          "name": "membership_org_id_organization_org_id_fk",
+          "tableFrom": "membership",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "tableTo": "organization",
+          "schemaTo": "core",
+          "columnsTo": [
+            "org_id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        },
+        "membership_user_id_user_id_fk": {
+          "name": "membership_user_id_user_id_fk",
+          "tableFrom": "membership",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "tableTo": "user",
+          "schemaTo": "auth",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        }
+      },
+      "compositePrimaryKeys": {
+        "membership_org_id_user_id_pk": {
+          "name": "membership_org_id_user_id_pk",
+          "columns": [
+            "org_id",
+            "user_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {
+        "membership_current": {
+          "name": "membership_current",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "public"
+          ],
+          "using": "\"core\".\"membership\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
+          "withCheck": "\"core\".\"membership\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
+        },
+        "membership_own": {
+          "name": "membership_own",
+          "as": "PERMISSIVE",
+          "for": "SELECT",
+          "to": [
+            "public"
+          ],
+          "using": "nullif(current_setting('app.org_id', true), '')::uuid is null and \"core\".\"membership\".\"user_id\" = nullif(current_setting('app.user_id', true), '')::uuid"
+        }
+      },
+      "checkConstraints": {
+        "membership_role": {
+          "name": "membership_role",
+          "value": "\"core\".\"membership\".\"role\" in ('owner', 'admin', 'member')"
+        }
+      },
+      "isRLSEnabled": true
+    },
+    "core.module_setting": {
+      "name": "module_setting",
+      "schema": "core",
+      "columns": {
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "module_id": {
+          "name": "module_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "values": {
+          "name": "values",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
+        "secrets": {
+          "name": "secrets",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "module_setting_org_id_organization_org_id_fk": {
+          "name": "module_setting_org_id_organization_org_id_fk",
+          "tableFrom": "module_setting",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "tableTo": "organization",
+          "schemaTo": "core",
+          "columnsTo": [
+            "org_id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        }
+      },
+      "compositePrimaryKeys": {
+        "module_setting_org_id_module_id_pk": {
+          "name": "module_setting_org_id_module_id_pk",
+          "columns": [
+            "org_id",
+            "module_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {
+        "module_setting_current": {
+          "name": "module_setting_current",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "public"
+          ],
+          "using": "\"core\".\"module_setting\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
+          "withCheck": "\"core\".\"module_setting\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
+        }
+      },
+      "checkConstraints": {},
+      "isRLSEnabled": true
+    },
+    "core.notification_mutes": {
+      "name": "notification_mutes",
+      "schema": "core",
+      "columns": {
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "group_key": {
+          "name": "group_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "notification_mutes_org_id_organization_org_id_fk": {
+          "name": "notification_mutes_org_id_organization_org_id_fk",
+          "tableFrom": "notification_mutes",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "tableTo": "organization",
+          "schemaTo": "core",
+          "columnsTo": [
+            "org_id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        },
+        "notification_mutes_user_id_user_id_fk": {
+          "name": "notification_mutes_user_id_user_id_fk",
+          "tableFrom": "notification_mutes",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "tableTo": "user",
+          "schemaTo": "auth",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        }
+      },
+      "compositePrimaryKeys": {
+        "notification_mutes_org_id_user_id_group_key_pk": {
+          "name": "notification_mutes_org_id_user_id_group_key_pk",
+          "columns": [
+            "org_id",
+            "user_id",
+            "group_key"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {
+        "notification_mutes_own": {
+          "name": "notification_mutes_own",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "public"
+          ],
+          "using": "\"core\".\"notification_mutes\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid and \"core\".\"notification_mutes\".\"user_id\" = nullif(current_setting('app.user_id', true), '')::uuid",
+          "withCheck": "\"core\".\"notification_mutes\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid and \"core\".\"notification_mutes\".\"user_id\" = nullif(current_setting('app.user_id', true), '')::uuid"
+        },
+        "notification_mutes_deliver": {
+          "name": "notification_mutes_deliver",
+          "as": "PERMISSIVE",
+          "for": "SELECT",
+          "to": [
+            "public"
+          ],
+          "using": "current_setting('app.notification_delivery', true) = 'on' and \"core\".\"notification_mutes\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
+        }
+      },
+      "checkConstraints": {
+        "notification_mutes_group_key": {
+          "name": "notification_mutes_group_key",
+          "value": "length(\"core\".\"notification_mutes\".\"group_key\") <= 200"
+        }
+      },
+      "isRLSEnabled": true
+    },
+    "core.notification_preferences": {
+      "name": "notification_preferences",
+      "schema": "core",
+      "columns": {
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "type": {
+          "name": "type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "enabled": {
+          "name": "enabled",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "notification_preferences_org_id_organization_org_id_fk": {
+          "name": "notification_preferences_org_id_organization_org_id_fk",
+          "tableFrom": "notification_preferences",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "tableTo": "organization",
+          "schemaTo": "core",
+          "columnsTo": [
+            "org_id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        },
+        "notification_preferences_user_id_user_id_fk": {
+          "name": "notification_preferences_user_id_user_id_fk",
+          "tableFrom": "notification_preferences",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "tableTo": "user",
+          "schemaTo": "auth",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        }
+      },
+      "compositePrimaryKeys": {
+        "notification_preferences_org_id_user_id_type_pk": {
+          "name": "notification_preferences_org_id_user_id_type_pk",
+          "columns": [
+            "org_id",
+            "user_id",
+            "type"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {
+        "notification_preferences_own": {
+          "name": "notification_preferences_own",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "public"
+          ],
+          "using": "\"core\".\"notification_preferences\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid and \"core\".\"notification_preferences\".\"user_id\" = nullif(current_setting('app.user_id', true), '')::uuid",
+          "withCheck": "\"core\".\"notification_preferences\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid and \"core\".\"notification_preferences\".\"user_id\" = nullif(current_setting('app.user_id', true), '')::uuid"
+        },
+        "notification_preferences_deliver": {
+          "name": "notification_preferences_deliver",
+          "as": "PERMISSIVE",
+          "for": "SELECT",
+          "to": [
+            "public"
+          ],
+          "using": "current_setting('app.notification_delivery', true) = 'on' and \"core\".\"notification_preferences\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
+        }
+      },
+      "checkConstraints": {
+        "notification_preferences_type": {
+          "name": "notification_preferences_type",
+          "value": "length(\"core\".\"notification_preferences\".\"type\") <= 128"
+        }
+      },
+      "isRLSEnabled": true
+    },
+    "core.notifications": {
+      "name": "notifications",
+      "schema": "core",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "type": {
+          "name": "type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "module_id": {
+          "name": "module_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "actor_id": {
+          "name": "actor_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "params": {
+          "name": "params",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
+        "target": {
+          "name": "target",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "group_key": {
+          "name": "group_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "source_id": {
+          "name": "source_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "read_at": {
+          "name": "read_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "notifications_source_idx": {
+          "name": "notifications_source_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "source_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        },
+        "notifications_inbox_idx": {
+          "name": "notifications_inbox_idx",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        },
+        "notifications_unread_idx": {
+          "name": "notifications_unread_idx",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "module_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "where": "\"core\".\"notifications\".\"read_at\" is null",
+          "concurrently": false
+        },
+        "notifications_created_idx": {
+          "name": "notifications_created_idx",
+          "columns": [
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "notifications_org_id_organization_org_id_fk": {
+          "name": "notifications_org_id_organization_org_id_fk",
+          "tableFrom": "notifications",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "tableTo": "organization",
+          "schemaTo": "core",
+          "columnsTo": [
+            "org_id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        },
+        "notifications_user_id_user_id_fk": {
+          "name": "notifications_user_id_user_id_fk",
+          "tableFrom": "notifications",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "tableTo": "user",
+          "schemaTo": "auth",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        },
+        "notifications_actor_id_user_id_fk": {
+          "name": "notifications_actor_id_user_id_fk",
+          "tableFrom": "notifications",
+          "columnsFrom": [
+            "actor_id"
+          ],
+          "tableTo": "user",
+          "schemaTo": "auth",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "set null"
+        },
+        "notifications_workspace_fk": {
+          "name": "notifications_workspace_fk",
+          "tableFrom": "notifications",
+          "columnsFrom": [
+            "org_id",
+            "workspace_id"
+          ],
+          "tableTo": "workspaces",
+          "schemaTo": "core",
+          "columnsTo": [
+            "org_id",
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {
+        "notifications_read": {
+          "name": "notifications_read",
+          "as": "PERMISSIVE",
+          "for": "SELECT",
+          "to": [
+            "public"
+          ],
+          "using": "\"core\".\"notifications\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid and \"core\".\"notifications\".\"user_id\" = nullif(current_setting('app.user_id', true), '')::uuid"
+        },
+        "notifications_update": {
+          "name": "notifications_update",
+          "as": "PERMISSIVE",
+          "for": "UPDATE",
+          "to": [
+            "public"
+          ],
+          "using": "\"core\".\"notifications\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid and \"core\".\"notifications\".\"user_id\" = nullif(current_setting('app.user_id', true), '')::uuid",
+          "withCheck": "\"core\".\"notifications\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid and \"core\".\"notifications\".\"user_id\" = nullif(current_setting('app.user_id', true), '')::uuid"
+        },
+        "notifications_delete": {
+          "name": "notifications_delete",
+          "as": "PERMISSIVE",
+          "for": "DELETE",
+          "to": [
+            "public"
+          ],
+          "using": "\"core\".\"notifications\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid and \"core\".\"notifications\".\"user_id\" = nullif(current_setting('app.user_id', true), '')::uuid"
+        },
+        "notifications_deliver": {
+          "name": "notifications_deliver",
+          "as": "PERMISSIVE",
+          "for": "INSERT",
+          "to": [
+            "public"
+          ],
+          "withCheck": "current_setting('app.notification_delivery', true) = 'on' and \"core\".\"notifications\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
+        },
+        "notifications_retention_read": {
+          "name": "notifications_retention_read",
+          "as": "PERMISSIVE",
+          "for": "SELECT",
+          "to": [
+            "public"
+          ],
+          "using": "current_setting('app.notification_retention', true) = 'on' and \"core\".\"notifications\".\"created_at\" < now() - make_interval(days => 90)"
+        },
+        "notifications_retention_delete": {
+          "name": "notifications_retention_delete",
+          "as": "PERMISSIVE",
+          "for": "DELETE",
+          "to": [
+            "public"
+          ],
+          "using": "current_setting('app.notification_retention', true) = 'on' and \"core\".\"notifications\".\"created_at\" < now() - make_interval(days => 90)"
+        }
+      },
+      "checkConstraints": {
+        "notifications_type": {
+          "name": "notifications_type",
+          "value": "length(\"core\".\"notifications\".\"type\") <= 128"
+        },
+        "notifications_params": {
+          "name": "notifications_params",
+          "value": "jsonb_typeof(\"core\".\"notifications\".\"params\") = 'object' and octet_length(\"core\".\"notifications\".\"params\"::text) <= 8192"
+        },
+        "notifications_target": {
+          "name": "notifications_target",
+          "value": "\"core\".\"notifications\".\"target\" is null or octet_length(\"core\".\"notifications\".\"target\"::text) <= 2048"
+        },
+        "notifications_group_key": {
+          "name": "notifications_group_key",
+          "value": "length(\"core\".\"notifications\".\"group_key\") <= 200"
+        }
+      },
+      "isRLSEnabled": true
+    },
+    "core.organization": {
+      "name": "organization",
+      "schema": "core",
+      "columns": {
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "slug": {
+          "name": "slug",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "next_workspace_number": {
+          "name": "next_workspace_number",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "time_zone": {
+          "name": "time_zone",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'UTC'"
+        },
+        "default_language": {
+          "name": "default_language",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'en'"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "organization_slug_unique": {
+          "name": "organization_slug_unique",
+          "columns": [
+            "slug"
+          ],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {
+        "organization_current": {
+          "name": "organization_current",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "public"
+          ],
+          "using": "\"core\".\"organization\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
+          "withCheck": "\"core\".\"organization\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
+        },
+        "organization_member": {
+          "name": "organization_member",
+          "as": "PERMISSIVE",
+          "for": "SELECT",
+          "to": [
+            "public"
+          ],
+          "using": "nullif(current_setting('app.org_id', true), '')::uuid is null and exists (select 1 from core.membership m where m.org_id = \"core\".\"organization\".\"org_id\" and m.user_id = nullif(current_setting('app.user_id', true), '')::uuid)"
+        },
+        "organization_permission_defaults": {
+          "name": "organization_permission_defaults",
+          "as": "PERMISSIVE",
+          "for": "SELECT",
+          "to": [
+            "public"
+          ],
+          "using": "current_setting('app.permission_defaults_sweep', true) = 'on'"
+        }
+      },
+      "checkConstraints": {
+        "organization_next_workspace_number": {
+          "name": "organization_next_workspace_number",
+          "value": "\"core\".\"organization\".\"next_workspace_number\" >= 1"
+        },
+        "organization_time_zone": {
+          "name": "organization_time_zone",
+          "value": "char_length(\"core\".\"organization\".\"time_zone\") between 1 and 64"
+        },
+        "organization_default_language": {
+          "name": "organization_default_language",
+          "value": "\"core\".\"organization\".\"default_language\" in ('en', 'ar')"
+        }
+      },
+      "isRLSEnabled": true
+    },
+    "core.organization_module": {
+      "name": "organization_module",
+      "schema": "core",
+      "columns": {
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "module_id": {
+          "name": "module_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "enabled": {
+          "name": "enabled",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "enabled_at": {
+          "name": "enabled_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "organization_module_org_id_organization_org_id_fk": {
+          "name": "organization_module_org_id_organization_org_id_fk",
+          "tableFrom": "organization_module",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "tableTo": "organization",
+          "schemaTo": "core",
+          "columnsTo": [
+            "org_id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        }
+      },
+      "compositePrimaryKeys": {
+        "organization_module_org_id_module_id_pk": {
+          "name": "organization_module_org_id_module_id_pk",
+          "columns": [
+            "org_id",
+            "module_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {
+        "organization_module_current": {
+          "name": "organization_module_current",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "public"
+          ],
+          "using": "\"core\".\"organization_module\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
+          "withCheck": "\"core\".\"organization_module\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
+        }
+      },
+      "checkConstraints": {},
+      "isRLSEnabled": true
+    },
+    "core.outbox": {
+      "name": "outbox",
+      "schema": "core",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "body": {
+          "name": "body",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "available_at": {
+          "name": "available_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "outbox_available_idx": {
+          "name": "outbox_available_idx",
+          "columns": [
+            {
+              "expression": "available_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "outbox_org_id_organization_org_id_fk": {
+          "name": "outbox_org_id_organization_org_id_fk",
+          "tableFrom": "outbox",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "tableTo": "organization",
+          "schemaTo": "core",
+          "columnsTo": [
+            "org_id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {
+        "outbox_current": {
+          "name": "outbox_current",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "public"
+          ],
+          "using": "\"core\".\"outbox\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
+          "withCheck": "\"core\".\"outbox\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
+        },
+        "outbox_relay": {
+          "name": "outbox_relay",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "public"
+          ],
+          "using": "current_setting('app.outbox_relay', true) = 'on'",
+          "withCheck": "current_setting('app.outbox_relay', true) = 'on'"
+        }
+      },
+      "checkConstraints": {
+        "outbox_kind": {
+          "name": "outbox_kind",
+          "value": "\"core\".\"outbox\".\"kind\" in ('event', 'job')"
+        }
+      },
+      "isRLSEnabled": true
+    },
+    "core.parked_job": {
+      "name": "parked_job",
+      "schema": "core",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "module_id": {
+          "name": "module_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "policy": {
+          "name": "policy",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "data": {
+          "name": "data",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "progress": {
+          "name": "progress",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "queued_at": {
+          "name": "queued_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "parked_at": {
+          "name": "parked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "parked_job_module_idx": {
+          "name": "parked_job_module_idx",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "module_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "parked_job_org_id_organization_org_id_fk": {
+          "name": "parked_job_org_id_organization_org_id_fk",
+          "tableFrom": "parked_job",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "tableTo": "organization",
+          "schemaTo": "core",
+          "columnsTo": [
+            "org_id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {
+        "parked_job_current": {
+          "name": "parked_job_current",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "public"
+          ],
+          "using": "\"core\".\"parked_job\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
+          "withCheck": "\"core\".\"parked_job\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
+        }
+      },
+      "checkConstraints": {
+        "parked_job_policy": {
+          "name": "parked_job_policy",
+          "value": "\"core\".\"parked_job\".\"policy\" in ('expire', 'resume', 'hold')"
+        }
+      },
+      "isRLSEnabled": true
+    },
+    "core.permission_defaults": {
+      "name": "permission_defaults",
+      "schema": "core",
+      "columns": {
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "permission": {
+          "name": "permission",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "applied_at": {
+          "name": "applied_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "permission_defaults_org_id_organization_org_id_fk": {
+          "name": "permission_defaults_org_id_organization_org_id_fk",
+          "tableFrom": "permission_defaults",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "tableTo": "organization",
+          "schemaTo": "core",
+          "columnsTo": [
+            "org_id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        }
+      },
+      "compositePrimaryKeys": {
+        "permission_defaults_org_id_permission_pk": {
+          "name": "permission_defaults_org_id_permission_pk",
+          "columns": [
+            "org_id",
+            "permission"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {
+        "permission_defaults_read": {
+          "name": "permission_defaults_read",
+          "as": "PERMISSIVE",
+          "for": "SELECT",
+          "to": [
+            "public"
+          ],
+          "using": "\"core\".\"permission_defaults\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
+        },
+        "permission_defaults_insert": {
+          "name": "permission_defaults_insert",
+          "as": "PERMISSIVE",
+          "for": "INSERT",
+          "to": [
+            "public"
+          ],
+          "withCheck": "\"core\".\"permission_defaults\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid and (select core.sees_all_workspaces())"
+        },
+        "permission_defaults_update": {
+          "name": "permission_defaults_update",
+          "as": "PERMISSIVE",
+          "for": "UPDATE",
+          "to": [
+            "public"
+          ],
+          "using": "\"core\".\"permission_defaults\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid and (select core.sees_all_workspaces())",
+          "withCheck": "\"core\".\"permission_defaults\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid and (select core.sees_all_workspaces())"
+        },
+        "permission_defaults_delete": {
+          "name": "permission_defaults_delete",
+          "as": "PERMISSIVE",
+          "for": "DELETE",
+          "to": [
+            "public"
+          ],
+          "using": "\"core\".\"permission_defaults\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid and (select core.sees_all_workspaces())"
+        },
+        "permission_defaults_sweep": {
+          "name": "permission_defaults_sweep",
+          "as": "PERMISSIVE",
+          "for": "SELECT",
+          "to": [
+            "public"
+          ],
+          "using": "current_setting('app.permission_defaults_sweep', true) = 'on'"
+        }
+      },
+      "checkConstraints": {
+        "permission_defaults_permission": {
+          "name": "permission_defaults_permission",
+          "value": "char_length(\"core\".\"permission_defaults\".\"permission\") between 3 and 200"
+        }
+      },
+      "isRLSEnabled": true
+    },
+    "core.search_documents": {
+      "name": "search_documents",
+      "schema": "core",
+      "columns": {
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source": {
+          "name": "source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "text": {
+          "name": "text",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "tsv": {
+          "name": "tsv",
+          "type": "tsvector",
+          "primaryKey": false,
+          "notNull": true,
+          "generated": {
+            "type": "stored",
+            "as": "to_tsvector('simple'::regconfig, \"core\".\"search_documents\".\"text\")"
+          }
+        },
+        "attributes": {
+          "name": "attributes",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "search_documents_tsv_idx": {
+          "name": "search_documents_tsv_idx",
+          "columns": [
+            {
+              "expression": "tsv",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "gin",
+          "concurrently": false
+        },
+        "search_documents_text_trgm_idx": {
+          "name": "search_documents_text_trgm_idx",
+          "columns": [
+            {
+              "expression": "text",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last",
+              "opclass": "gin_trgm_ops"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "gin",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "search_documents_org_id_organization_org_id_fk": {
+          "name": "search_documents_org_id_organization_org_id_fk",
+          "tableFrom": "search_documents",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "tableTo": "organization",
+          "schemaTo": "core",
+          "columnsTo": [
+            "org_id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        }
+      },
+      "compositePrimaryKeys": {
+        "search_documents_org_id_source_id_pk": {
+          "name": "search_documents_org_id_source_id_pk",
+          "columns": [
+            "org_id",
+            "source",
+            "id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {
+        "search_documents_current": {
+          "name": "search_documents_current",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "public"
+          ],
+          "using": "\"core\".\"search_documents\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
+          "withCheck": "\"core\".\"search_documents\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
+        }
+      },
+      "checkConstraints": {},
+      "isRLSEnabled": true
+    },
+    "core.team": {
+      "name": "team",
+      "schema": "core",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name_key": {
+          "name": "name_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "description": {
+          "name": "description",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "archived_at": {
+          "name": "archived_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_by": {
+          "name": "created_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "team_name_unique": {
+          "name": "team_name_unique",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "name_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "team_org_id_organization_org_id_fk": {
+          "name": "team_org_id_organization_org_id_fk",
+          "tableFrom": "team",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "tableTo": "organization",
+          "schemaTo": "core",
+          "columnsTo": [
+            "org_id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        },
+        "team_created_by_user_id_fk": {
+          "name": "team_created_by_user_id_fk",
+          "tableFrom": "team",
+          "columnsFrom": [
+            "created_by"
+          ],
+          "tableTo": "user",
+          "schemaTo": "auth",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "set null"
+        }
+      },
+      "compositePrimaryKeys": {
+        "team_org_id_id_pk": {
+          "name": "team_org_id_id_pk",
+          "columns": [
+            "org_id",
+            "id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {
+        "team_read": {
+          "name": "team_read",
+          "as": "PERMISSIVE",
+          "for": "SELECT",
+          "to": [
+            "public"
+          ],
+          "using": "\"core\".\"team\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
+        },
+        "team_insert": {
+          "name": "team_insert",
+          "as": "PERMISSIVE",
+          "for": "INSERT",
+          "to": [
+            "public"
+          ],
+          "withCheck": "\"core\".\"team\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid and (select core.sees_all_workspaces())"
+        },
+        "team_update": {
+          "name": "team_update",
+          "as": "PERMISSIVE",
+          "for": "UPDATE",
+          "to": [
+            "public"
+          ],
+          "using": "\"core\".\"team\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid and (select core.sees_all_workspaces())",
+          "withCheck": "\"core\".\"team\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid and (select core.sees_all_workspaces())"
+        },
+        "team_delete": {
+          "name": "team_delete",
+          "as": "PERMISSIVE",
+          "for": "DELETE",
+          "to": [
+            "public"
+          ],
+          "using": "\"core\".\"team\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid and (select core.sees_all_workspaces())"
+        }
+      },
+      "checkConstraints": {
+        "team_name_length": {
+          "name": "team_name_length",
+          "value": "char_length(\"core\".\"team\".\"name\") between 1 and 100"
+        },
+        "team_description_length": {
+          "name": "team_description_length",
+          "value": "\"core\".\"team\".\"description\" is null or char_length(\"core\".\"team\".\"description\") between 1 and 1000"
+        }
+      },
+      "isRLSEnabled": true
+    },
+    "core.team_member": {
+      "name": "team_member",
+      "schema": "core",
+      "columns": {
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "team_id": {
+          "name": "team_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "is_lead": {
+          "name": "is_lead",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "added_at": {
+          "name": "added_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "team_member_user_idx": {
+          "name": "team_member_user_idx",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "team_member_org_id_organization_org_id_fk": {
+          "name": "team_member_org_id_organization_org_id_fk",
+          "tableFrom": "team_member",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "tableTo": "organization",
+          "schemaTo": "core",
+          "columnsTo": [
+            "org_id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        },
+        "team_member_team_fk": {
+          "name": "team_member_team_fk",
+          "tableFrom": "team_member",
+          "columnsFrom": [
+            "org_id",
+            "team_id"
+          ],
+          "tableTo": "team",
+          "schemaTo": "core",
+          "columnsTo": [
+            "org_id",
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "team_member_membership_fk": {
+          "name": "team_member_membership_fk",
+          "tableFrom": "team_member",
+          "columnsFrom": [
+            "org_id",
+            "user_id"
+          ],
+          "tableTo": "membership",
+          "schemaTo": "core",
+          "columnsTo": [
+            "org_id",
+            "user_id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        }
+      },
+      "compositePrimaryKeys": {
+        "team_member_org_id_team_id_user_id_pk": {
+          "name": "team_member_org_id_team_id_user_id_pk",
+          "columns": [
+            "org_id",
+            "team_id",
+            "user_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {
+        "team_member_read": {
+          "name": "team_member_read",
+          "as": "PERMISSIVE",
+          "for": "SELECT",
+          "to": [
+            "public"
+          ],
+          "using": "\"core\".\"team_member\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
+        },
+        "team_member_insert": {
+          "name": "team_member_insert",
+          "as": "PERMISSIVE",
+          "for": "INSERT",
+          "to": [
+            "public"
+          ],
+          "withCheck": "\"core\".\"team_member\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid and ((select core.sees_all_workspaces()) or (\"core\".\"team_member\".\"is_lead\" = false and core.leads_team(\"core\".\"team_member\".\"team_id\")))"
+        },
+        "team_member_update": {
+          "name": "team_member_update",
+          "as": "PERMISSIVE",
+          "for": "UPDATE",
+          "to": [
+            "public"
+          ],
+          "using": "\"core\".\"team_member\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid and ((select core.sees_all_workspaces()) or (\"core\".\"team_member\".\"is_lead\" = false and core.leads_team(\"core\".\"team_member\".\"team_id\")))",
+          "withCheck": "\"core\".\"team_member\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid and ((select core.sees_all_workspaces()) or (\"core\".\"team_member\".\"is_lead\" = false and core.leads_team(\"core\".\"team_member\".\"team_id\")))"
+        },
+        "team_member_delete": {
+          "name": "team_member_delete",
+          "as": "PERMISSIVE",
+          "for": "DELETE",
+          "to": [
+            "public"
+          ],
+          "using": "\"core\".\"team_member\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid and ((select core.sees_all_workspaces()) or (\"core\".\"team_member\".\"is_lead\" = false and core.leads_team(\"core\".\"team_member\".\"team_id\")))"
+        }
+      },
+      "checkConstraints": {},
+      "isRLSEnabled": true
+    },
+    "core.team_workspace": {
+      "name": "team_workspace",
+      "schema": "core",
+      "columns": {
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "team_id": {
+          "name": "team_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "role_id": {
+          "name": "role_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "added_by": {
+          "name": "added_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "added_at": {
+          "name": "added_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "team_workspace_workspace_idx": {
+          "name": "team_workspace_workspace_idx",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "team_workspace_org_id_organization_org_id_fk": {
+          "name": "team_workspace_org_id_organization_org_id_fk",
+          "tableFrom": "team_workspace",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "tableTo": "organization",
+          "schemaTo": "core",
+          "columnsTo": [
+            "org_id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        },
+        "team_workspace_added_by_user_id_fk": {
+          "name": "team_workspace_added_by_user_id_fk",
+          "tableFrom": "team_workspace",
+          "columnsFrom": [
+            "added_by"
+          ],
+          "tableTo": "user",
+          "schemaTo": "auth",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "set null"
+        },
+        "team_workspace_team_fk": {
+          "name": "team_workspace_team_fk",
+          "tableFrom": "team_workspace",
+          "columnsFrom": [
+            "org_id",
+            "team_id"
+          ],
+          "tableTo": "team",
+          "schemaTo": "core",
+          "columnsTo": [
+            "org_id",
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "team_workspace_workspace_fk": {
+          "name": "team_workspace_workspace_fk",
+          "tableFrom": "team_workspace",
+          "columnsFrom": [
+            "org_id",
+            "workspace_id"
+          ],
+          "tableTo": "workspaces",
+          "schemaTo": "core",
+          "columnsTo": [
+            "org_id",
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "team_workspace_role_fk": {
+          "name": "team_workspace_role_fk",
+          "tableFrom": "team_workspace",
+          "columnsFrom": [
+            "org_id",
+            "role_id"
+          ],
+          "tableTo": "workspace_roles",
+          "schemaTo": "core",
+          "columnsTo": [
+            "org_id",
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "team_workspace_org_id_team_id_workspace_id_pk": {
+          "name": "team_workspace_org_id_team_id_workspace_id_pk",
+          "columns": [
+            "org_id",
+            "team_id",
+            "workspace_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {
+        "team_workspace_current": {
+          "name": "team_workspace_current",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "public"
+          ],
+          "using": "\"core\".\"team_workspace\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid and (current_setting('app.workspace_visibility', true) = 'on' or \"core\".\"team_workspace\".\"workspace_id\" = any ((select core.visible_workspaces())::uuid[]))",
+          "withCheck": "\"core\".\"team_workspace\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid and (current_setting('app.workspace_visibility', true) = 'on' or \"core\".\"team_workspace\".\"workspace_id\" = any ((select core.visible_workspaces())::uuid[]))"
+        }
+      },
+      "checkConstraints": {},
+      "isRLSEnabled": true
+    },
+    "core.workspace_members": {
+      "name": "workspace_members",
+      "schema": "core",
+      "columns": {
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "role_id": {
+          "name": "role_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "workspace_members_user_idx": {
+          "name": "workspace_members_user_idx",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "workspace_members_org_id_organization_org_id_fk": {
+          "name": "workspace_members_org_id_organization_org_id_fk",
+          "tableFrom": "workspace_members",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "tableTo": "organization",
+          "schemaTo": "core",
+          "columnsTo": [
+            "org_id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        },
+        "workspace_members_workspace_fk": {
+          "name": "workspace_members_workspace_fk",
+          "tableFrom": "workspace_members",
+          "columnsFrom": [
+            "org_id",
+            "workspace_id"
+          ],
+          "tableTo": "workspaces",
+          "schemaTo": "core",
+          "columnsTo": [
+            "org_id",
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "workspace_members_membership_fk": {
+          "name": "workspace_members_membership_fk",
+          "tableFrom": "workspace_members",
+          "columnsFrom": [
+            "org_id",
+            "user_id"
+          ],
+          "tableTo": "membership",
+          "schemaTo": "core",
+          "columnsTo": [
+            "org_id",
+            "user_id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        },
+        "workspace_members_role_fk": {
+          "name": "workspace_members_role_fk",
+          "tableFrom": "workspace_members",
+          "columnsFrom": [
+            "org_id",
+            "role_id"
+          ],
+          "tableTo": "workspace_roles",
+          "schemaTo": "core",
+          "columnsTo": [
+            "org_id",
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "workspace_members_org_id_workspace_id_user_id_pk": {
+          "name": "workspace_members_org_id_workspace_id_user_id_pk",
+          "columns": [
+            "org_id",
+            "workspace_id",
+            "user_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {
+        "workspace_members_current": {
+          "name": "workspace_members_current",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "public"
+          ],
+          "using": "\"core\".\"workspace_members\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid and (current_setting('app.workspace_visibility', true) = 'on' or \"core\".\"workspace_members\".\"workspace_id\" = any ((select core.visible_workspaces())::uuid[]))",
+          "withCheck": "\"core\".\"workspace_members\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid and (current_setting('app.workspace_visibility', true) = 'on' or \"core\".\"workspace_members\".\"workspace_id\" = any ((select core.visible_workspaces())::uuid[]))"
+        }
+      },
+      "checkConstraints": {},
+      "isRLSEnabled": true
+    },
+    "core.workspace_role_permissions": {
+      "name": "workspace_role_permissions",
+      "schema": "core",
+      "columns": {
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "role_id": {
+          "name": "role_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "permission": {
+          "name": "permission",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "workspace_role_permissions_org_id_organization_org_id_fk": {
+          "name": "workspace_role_permissions_org_id_organization_org_id_fk",
+          "tableFrom": "workspace_role_permissions",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "tableTo": "organization",
+          "schemaTo": "core",
+          "columnsTo": [
+            "org_id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        },
+        "workspace_role_permissions_role_fk": {
+          "name": "workspace_role_permissions_role_fk",
+          "tableFrom": "workspace_role_permissions",
+          "columnsFrom": [
+            "org_id",
+            "role_id"
+          ],
+          "tableTo": "workspace_roles",
+          "schemaTo": "core",
+          "columnsTo": [
+            "org_id",
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        }
+      },
+      "compositePrimaryKeys": {
+        "workspace_role_permissions_org_id_role_id_permission_pk": {
+          "name": "workspace_role_permissions_org_id_role_id_permission_pk",
+          "columns": [
+            "org_id",
+            "role_id",
+            "permission"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {
+        "workspace_role_permissions_read": {
+          "name": "workspace_role_permissions_read",
+          "as": "PERMISSIVE",
+          "for": "SELECT",
+          "to": [
+            "public"
+          ],
+          "using": "\"core\".\"workspace_role_permissions\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
+        },
+        "workspace_role_permissions_insert": {
+          "name": "workspace_role_permissions_insert",
+          "as": "PERMISSIVE",
+          "for": "INSERT",
+          "to": [
+            "public"
+          ],
+          "withCheck": "\"core\".\"workspace_role_permissions\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid and (select core.sees_all_workspaces())"
+        },
+        "workspace_role_permissions_update": {
+          "name": "workspace_role_permissions_update",
+          "as": "PERMISSIVE",
+          "for": "UPDATE",
+          "to": [
+            "public"
+          ],
+          "using": "\"core\".\"workspace_role_permissions\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid and (select core.sees_all_workspaces())",
+          "withCheck": "\"core\".\"workspace_role_permissions\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid and (select core.sees_all_workspaces())"
+        },
+        "workspace_role_permissions_delete": {
+          "name": "workspace_role_permissions_delete",
+          "as": "PERMISSIVE",
+          "for": "DELETE",
+          "to": [
+            "public"
+          ],
+          "using": "\"core\".\"workspace_role_permissions\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid and (select core.sees_all_workspaces())"
+        }
+      },
+      "checkConstraints": {
+        "workspace_role_permissions_permission": {
+          "name": "workspace_role_permissions_permission",
+          "value": "char_length(\"core\".\"workspace_role_permissions\".\"permission\") between 3 and 200"
+        }
+      },
+      "isRLSEnabled": true
+    },
+    "core.workspace_roles": {
+      "name": "workspace_roles",
+      "schema": "core",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "key": {
+          "name": "key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "name_key": {
+          "name": "name_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "position": {
+          "name": "position",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "archived_at": {
+          "name": "archived_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "workspace_roles_key_unique": {
+          "name": "workspace_roles_key_unique",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "with": {},
+          "method": "btree",
+          "where": "\"core\".\"workspace_roles\".\"key\" is not null",
+          "concurrently": false
+        },
+        "workspace_roles_name_unique": {
+          "name": "workspace_roles_name_unique",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "name_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "with": {},
+          "method": "btree",
+          "where": "\"core\".\"workspace_roles\".\"name_key\" is not null",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "workspace_roles_org_id_organization_org_id_fk": {
+          "name": "workspace_roles_org_id_organization_org_id_fk",
+          "tableFrom": "workspace_roles",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "tableTo": "organization",
+          "schemaTo": "core",
+          "columnsTo": [
+            "org_id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        }
+      },
+      "compositePrimaryKeys": {
+        "workspace_roles_org_id_id_pk": {
+          "name": "workspace_roles_org_id_id_pk",
+          "columns": [
+            "org_id",
+            "id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {
+        "workspace_roles_read": {
+          "name": "workspace_roles_read",
+          "as": "PERMISSIVE",
+          "for": "SELECT",
+          "to": [
+            "public"
+          ],
+          "using": "\"core\".\"workspace_roles\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
+        },
+        "workspace_roles_insert": {
+          "name": "workspace_roles_insert",
+          "as": "PERMISSIVE",
+          "for": "INSERT",
+          "to": [
+            "public"
+          ],
+          "withCheck": "\"core\".\"workspace_roles\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid and (select core.sees_all_workspaces())"
+        },
+        "workspace_roles_update": {
+          "name": "workspace_roles_update",
+          "as": "PERMISSIVE",
+          "for": "UPDATE",
+          "to": [
+            "public"
+          ],
+          "using": "\"core\".\"workspace_roles\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid and (select core.sees_all_workspaces())",
+          "withCheck": "\"core\".\"workspace_roles\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid and (select core.sees_all_workspaces())"
+        },
+        "workspace_roles_delete": {
+          "name": "workspace_roles_delete",
+          "as": "PERMISSIVE",
+          "for": "DELETE",
+          "to": [
+            "public"
+          ],
+          "using": "\"core\".\"workspace_roles\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid and (select core.sees_all_workspaces())"
+        }
+      },
+      "checkConstraints": {
+        "workspace_roles_key_or_name": {
+          "name": "workspace_roles_key_or_name",
+          "value": "\"core\".\"workspace_roles\".\"key\" is not null or \"core\".\"workspace_roles\".\"name\" is not null"
+        },
+        "workspace_roles_name_length": {
+          "name": "workspace_roles_name_length",
+          "value": "\"core\".\"workspace_roles\".\"name\" is null or char_length(\"core\".\"workspace_roles\".\"name\") between 1 and 100"
+        },
+        "workspace_roles_name_key": {
+          "name": "workspace_roles_name_key",
+          "value": "(\"core\".\"workspace_roles\".\"name\" is null) = (\"core\".\"workspace_roles\".\"name_key\" is null)"
+        }
+      },
+      "isRLSEnabled": true
+    },
+    "core.workspaces": {
+      "name": "workspaces",
+      "schema": "core",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "key": {
+          "name": "key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "name_key": {
+          "name": "name_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "position": {
+          "name": "position",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "archived_at": {
+          "name": "archived_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "number": {
+          "name": "number",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "workspaces_key_unique": {
+          "name": "workspaces_key_unique",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "with": {},
+          "method": "btree",
+          "where": "\"core\".\"workspaces\".\"key\" is not null",
+          "concurrently": false
+        },
+        "workspaces_name_unique": {
+          "name": "workspaces_name_unique",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "name_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "with": {},
+          "method": "btree",
+          "where": "\"core\".\"workspaces\".\"name_key\" is not null",
+          "concurrently": false
+        },
+        "workspaces_number_unique": {
+          "name": "workspaces_number_unique",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "number",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "workspaces_org_id_organization_org_id_fk": {
+          "name": "workspaces_org_id_organization_org_id_fk",
+          "tableFrom": "workspaces",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "tableTo": "organization",
+          "schemaTo": "core",
+          "columnsTo": [
+            "org_id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        }
+      },
+      "compositePrimaryKeys": {
+        "workspaces_org_id_id_pk": {
+          "name": "workspaces_org_id_id_pk",
+          "columns": [
+            "org_id",
+            "id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {
+        "workspaces_read": {
+          "name": "workspaces_read",
+          "as": "PERMISSIVE",
+          "for": "SELECT",
+          "to": [
+            "public"
+          ],
+          "using": "\"core\".\"workspaces\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid and (current_setting('app.workspace_visibility', true) = 'on' or (select core.sees_all_workspaces()) or \"core\".\"workspaces\".\"id\" = any ((select core.visible_workspaces())::uuid[]))"
+        },
+        "workspaces_insert": {
+          "name": "workspaces_insert",
+          "as": "PERMISSIVE",
+          "for": "INSERT",
+          "to": [
+            "public"
+          ],
+          "withCheck": "\"core\".\"workspaces\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid and (select core.sees_all_workspaces())"
+        },
+        "workspaces_update": {
+          "name": "workspaces_update",
+          "as": "PERMISSIVE",
+          "for": "UPDATE",
+          "to": [
+            "public"
+          ],
+          "using": "\"core\".\"workspaces\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid and (select core.sees_all_workspaces())",
+          "withCheck": "\"core\".\"workspaces\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid and (select core.sees_all_workspaces())"
+        },
+        "workspaces_delete": {
+          "name": "workspaces_delete",
+          "as": "PERMISSIVE",
+          "for": "DELETE",
+          "to": [
+            "public"
+          ],
+          "using": "\"core\".\"workspaces\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid and (select core.sees_all_workspaces())"
+        }
+      },
+      "checkConstraints": {
+        "workspaces_key_or_name": {
+          "name": "workspaces_key_or_name",
+          "value": "\"core\".\"workspaces\".\"key\" is not null or \"core\".\"workspaces\".\"name\" is not null"
+        },
+        "workspaces_name_length": {
+          "name": "workspaces_name_length",
+          "value": "\"core\".\"workspaces\".\"name\" is null or char_length(\"core\".\"workspaces\".\"name\") between 1 and 100"
+        },
+        "workspaces_name_key": {
+          "name": "workspaces_name_key",
+          "value": "(\"core\".\"workspaces\".\"name\" is null) = (\"core\".\"workspaces\".\"name_key\" is null)"
+        },
+        "workspaces_number": {
+          "name": "workspaces_number",
+          "value": "\"core\".\"workspaces\".\"number\" >= 0"
+        },
+        "workspaces_main_open": {
+          "name": "workspaces_main_open",
+          "value": "\"core\".\"workspaces\".\"number\" <> 0 or \"core\".\"workspaces\".\"archived_at\" is null"
+        }
+      },
+      "isRLSEnabled": true
+    },
+    "auth.account": {
+      "name": "account",
+      "schema": "auth",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "account_id": {
+          "name": "account_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "provider_id": {
+          "name": "provider_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "access_token": {
+          "name": "access_token",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "refresh_token": {
+          "name": "refresh_token",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "id_token": {
+          "name": "id_token",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "access_token_expires_at": {
+          "name": "access_token_expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "refresh_token_expires_at": {
+          "name": "refresh_token_expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "scope": {
+          "name": "scope",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "password": {
+          "name": "password",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "account_user_id_idx": {
+          "name": "account_user_id_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "account_user_id_user_id_fk": {
+          "name": "account_user_id_user_id_fk",
+          "tableFrom": "account",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "tableTo": "user",
+          "schemaTo": "auth",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "auth.session": {
+      "name": "session",
+      "schema": "auth",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "token": {
+          "name": "token",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "ip_address": {
+          "name": "ip_address",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "user_agent": {
+          "name": "user_agent",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "active_org_id": {
+          "name": "active_org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "session_user_id_idx": {
+          "name": "session_user_id_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "session_user_id_user_id_fk": {
+          "name": "session_user_id_user_id_fk",
+          "tableFrom": "session",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "tableTo": "user",
+          "schemaTo": "auth",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "session_token_unique": {
+          "name": "session_token_unique",
+          "columns": [
+            "token"
+          ],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "auth.user": {
+      "name": "user",
+      "schema": "auth",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "email": {
+          "name": "email",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "email_verified": {
+          "name": "email_verified",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "image": {
+          "name": "image",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "locale": {
+          "name": "locale",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "color_scheme": {
+          "name": "color_scheme",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "user_email_unique": {
+          "name": "user_email_unique",
+          "columns": [
+            "email"
+          ],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "auth.verification": {
+      "name": "verification",
+      "schema": "auth",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "identifier": {
+          "name": "identifier",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "value": {
+          "name": "value",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "verification_identifier_idx": {
+          "name": "verification_identifier_idx",
+          "columns": [
+            {
+              "expression": "identifier",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    }
+  },
+  "enums": {},
+  "schemas": {
+    "core": "core",
+    "auth": "auth"
+  },
+  "views": {},
+  "sequences": {},
+  "roles": {},
+  "policies": {},
+  "_meta": {
+    "columns": {},
+    "schemas": {},
+    "tables": {}
+  }
+}

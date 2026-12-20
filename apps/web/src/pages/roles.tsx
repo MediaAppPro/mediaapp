@@ -131,6 +131,7 @@ function blockReason(
   const block = archiveBlock(role);
   if (block === "contributor") return t("app.roles.archive.contributor");
   if (block === "held") return t("app.roles.archive.held");
+  if (block === "teams") return t("app.roles.archive.teams");
   return null;
 }
 

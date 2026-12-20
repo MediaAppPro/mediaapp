@@ -35,6 +35,7 @@ const workspaceNumber = z
 
 const workspaceParams = z.strictObject({ number: workspaceNumber });
 const memberParams = z.strictObject({ number: workspaceNumber, userId: id });
+const teamParams = z.strictObject({ number: workspaceNumber, teamId: id });
 const roleParams = z.strictObject({ roleId: id });
 
 const workspaceName = z
@@ -127,6 +128,49 @@ export const workspaceMember = z.object({
 export type WorkspaceMember = z.infer<typeof workspaceMember>;
 
 /**
+ * A team that is a member of a workspace (#103), as those who manage its
+ * members see it: every member of the team holds `roleId` there while the
+ * team is active.
+ */
+export const workspaceTeam = z.object({
+  teamId: id,
+  name: z.string(),
+  /** An archived team gives nothing; its row stays for a restore. */
+  archived: z.boolean(),
+  roleId: id,
+  memberCount: z.number().int().min(0),
+  /**
+   * Whether the caller may give it another role: never while it is
+   * archived; unless the caller is an owner or admin, never a team they
+   * are in, and only when its role is within the caller's permissions
+   * there.
+   */
+  canChange: z.boolean(),
+  /**
+   * Whether the caller may remove it from the workspace: an owner or
+   * admin, or when its role is within the caller's permissions there,
+   * a team they are in included.
+   */
+  canRemove: z.boolean(),
+});
+export type WorkspaceTeam = z.infer<typeof workspaceTeam>;
+
+/**
+ * A team holding a role in a workspace, which keeps the role from being
+ * archived (#103, decision 12), archived teams and archived workspaces
+ * included.
+ */
+export const roleTeamHolding = z.object({
+  teamId: id,
+  team: z.string(),
+  teamArchived: z.boolean(),
+  workspaceId: id,
+  workspaceNumber: z.number().int().min(0),
+  workspaceArchived: z.boolean(),
+});
+export type RoleTeamHolding = z.infer<typeof roleTeamHolding>;
+
+/**
  * A workspace role. A starting role has a `key`, which the web app
  * translates; an added or renamed one has a `name`, shown as written.
  */
@@ -142,10 +186,18 @@ export const workspaceRole = roleSummary.extend({
   /** The permissions it holds, declared or not. */
   permissions: z.array(z.string()),
   /**
-   * How many people hold it directly, in any workspace, archived ones too:
-   * a role anyone holds cannot be archived.
+   * How many people hold it, directly or through an active team, in any
+   * workspace, archived ones too.
    */
   holders: z.number().int().min(0),
+  /**
+   * The teams that hold it and where, archived ones too. A role held
+   * directly or by any team cannot be archived, so `holders` can be 0 while
+   * archiving is refused; this says why. Archiving is refused with
+   * `error.workspace_role.in_use` and the same list as `teams` in its
+   * parameters.
+   */
+  teamHolders: z.array(roleTeamHolding),
 });
 export type WorkspaceRole = z.infer<typeof workspaceRole>;
 
@@ -195,6 +247,7 @@ export const workspaceRoutes = defineRoutes({
       response: {
         200: z.object({
           members: z.array(workspaceMember),
+          teams: z.array(workspaceTeam),
           roles: z.array(roleSummary),
           assignableRoleIds: z.array(id),
         }),
@@ -227,6 +280,37 @@ export const workspaceRoutes = defineRoutes({
     url: "/api/organizations/current/workspaces/:number/members/:userId",
     schema: {
       params: memberParams,
+      response: { 204: z.undefined() },
+    },
+  },
+
+  // Teams in the workspace (#103), for the same people as its members,
+  // under the same rules (#119). A team holds one role per workspace.
+  addWorkspaceTeam: {
+    method: "POST",
+    url: "/api/organizations/current/workspaces/:number/teams",
+    schema: {
+      params: workspaceParams,
+      body: z.strictObject({ teamId: id, roleId: id }),
+      response: { 201: workspaceTeam },
+    },
+  },
+
+  changeWorkspaceTeam: {
+    method: "PATCH",
+    url: "/api/organizations/current/workspaces/:number/teams/:teamId",
+    schema: {
+      params: teamParams,
+      body: z.strictObject({ roleId: id }),
+      response: { 200: workspaceTeam },
+    },
+  },
+
+  removeWorkspaceTeam: {
+    method: "DELETE",
+    url: "/api/organizations/current/workspaces/:number/teams/:teamId",
+    schema: {
+      params: teamParams,
       response: { 204: z.undefined() },
     },
   },
