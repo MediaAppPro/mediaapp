@@ -599,6 +599,7 @@ describe("workspace, member and role routes", () => {
         userId: ids["Admin"],
         name: "Admin",
         roleId: roles["reviewer"],
+        throughTeams: [],
         organizationRole: "admin",
         canChange: true,
         canRemove: true,

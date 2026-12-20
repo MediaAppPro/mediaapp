@@ -20,6 +20,7 @@ import {
   type TeamHistoryPage,
   type TeamMember,
   type TeamSummary,
+  type TeamWorkspaceGrant,
   splitAccessHistoryCursor,
 } from "@mediaapp/shared";
 import { and, eq, inArray, sql } from "drizzle-orm";
@@ -123,6 +124,59 @@ async function membersOf(
   return rows.map((row) => ({ ...row, addedAt: row.addedAt.toISOString() }));
 }
 
+/**
+ * What membership of the team gives: the workspaces it is a member of and
+ * its role in each. The rows are read for the whole organization, since
+ * those of a workspace the viewer cannot open are hidden from them; such a
+ * workspace is then sent as null, never named, numbered or identified
+ * (#105, decision 11). Whether the viewer can open it is decided as the
+ * viewer, as the team's history decides it.
+ */
+async function workspacesOf(
+  tx: Transaction,
+  orgId: string,
+  teamId: string,
+): Promise<TeamWorkspaceGrant[]> {
+  const { rows } = await asWholeOrganization(tx, () =>
+    tx.execute<{
+      workspace_id: string;
+      archived: boolean;
+      role_id: string;
+      role_key: string | null;
+      role_name: string | null;
+    }>(
+      sql`select tw.workspace_id, w.archived_at is not null as archived,
+                 r.id as role_id, r.key as role_key, r.name as role_name
+            from core.team_workspace tw
+            join core.workspaces w
+              on w.org_id = tw.org_id and w.id = tw.workspace_id
+            join core.workspace_roles r
+              on r.org_id = tw.org_id and r.id = tw.role_id
+           where tw.org_id = ${orgId} and tw.team_id = ${teamId}
+           order by w.number, w.id`,
+    ),
+  );
+  const openable = await workspaceLabels(
+    tx,
+    orgId,
+    rows.map(({ workspace_id }) => workspace_id),
+  );
+  const grants = rows.map((row): TeamWorkspaceGrant => {
+    const label = openable.get(row.workspace_id);
+    return {
+      workspace: label
+        ? { id: row.workspace_id, ...label, archived: row.archived }
+        : null,
+      role: { id: row.role_id, key: row.role_key, name: row.role_name },
+    };
+  });
+  // Those the viewer can open first, by number; the others after them.
+  return [
+    ...grants.filter(({ workspace }) => workspace !== null),
+    ...grants.filter(({ workspace }) => workspace === null),
+  ];
+}
+
 async function detail(
   tx: Transaction,
   orgId: string,
@@ -130,6 +184,7 @@ async function detail(
   row: TeamRow,
 ): Promise<TeamDetail> {
   const members = await membersOf(tx, orgId, row.id);
+  const workspaces = await workspacesOf(tx, orgId, row.id);
   const canManage = await managesTeams(tx);
   const leads = members.some(
     (member) => member.userId === actorId && member.isLead,
@@ -137,6 +192,7 @@ async function detail(
   return {
     team: toTeam(row),
     members,
+    workspaces,
     canManage,
     canChangeMembers: row.archivedAt === null && (canManage || leads),
     canReadHistory: canManage || leads,

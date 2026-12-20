@@ -101,12 +101,26 @@ const accessHistoryPage = z.object({
 });
 export type AccessHistoryPage = z.infer<typeof accessHistoryPage>;
 
-/** A person in a workspace, as those who manage its members see them. */
+/** A team through which a person is in a workspace (#103). */
+export const throughTeam = z.object({ teamId: id, name: z.string() });
+
+/**
+ * A person in a workspace, as those who manage its members see them:
+ * members in their own right, and those who are there only through a team.
+ */
 export const workspaceMember = z.object({
   userId: id,
   name: z.string(),
-  /** The workspace role they hold there directly. */
-  roleId: id,
+  /**
+   * The workspace role they hold there directly; null for someone who is
+   * there only through a team, who is removed by changing the team.
+   */
+  roleId: id.nullable(),
+  /**
+   * Their active teams that are members of the workspace, by name: each
+   * gives them its role there.
+   */
+  throughTeams: z.array(throughTeam),
   /**
    * Their organization role: owners and admins hold every workspace
    * permission through it, and the page shows it instead of `roleId`.
@@ -115,13 +129,15 @@ export const workspaceMember = z.object({
   /**
    * Whether the caller may give them another role: never their own row,
    * and only when their role is within the caller's permissions there,
-   * unless the caller is an owner or admin.
+   * unless the caller is an owner or admin. False for someone there only
+   * through a team.
    */
   canChange: z.boolean(),
   /**
    * Whether the caller may remove them: themselves, or as `canChange`.
    * Never in the organization's only open workspace, which everyone
-   * belongs to: then false for every member, the caller included.
+   * belongs to: then false for every member, the caller included. False
+   * for someone there only through a team.
    */
   canRemove: z.boolean(),
 });
@@ -174,7 +190,7 @@ export type RoleTeamHolding = z.infer<typeof roleTeamHolding>;
  * A workspace role. A starting role has a `key`, which the web app
  * translates; an added or renamed one has a `name`, shown as written.
  */
-const roleSummary = z.object({
+export const roleSummary = z.object({
   id,
   key: z.string().nullable(),
   name: z.string().nullable(),

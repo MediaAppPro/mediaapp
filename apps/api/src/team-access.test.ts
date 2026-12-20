@@ -75,6 +75,8 @@ const PEOPLE = [
   "Dan",
   "Eve",
   "Fay",
+  "Gus",
+  "Hal",
 ] as const;
 type Person = "Owner" | "Admin" | (typeof PEOPLE)[number];
 
@@ -769,5 +771,130 @@ describe("teams in workspaces", () => {
       expect.objectContaining({ workspaceId: promo.id }),
       expect.objectContaining({ workspaceId: promo.id }),
     ]);
+  });
+  it("says what a team gives, naming only the workspaces the viewer can open", async () => {
+    const teamId = await newTeam(["Gus"]);
+    expect((await addTeam("Owner", 1, teamId, "reviewer")).statusCode).toBe(
+      201,
+    );
+    expect((await addTeam("Owner", 2, teamId, "contributor")).statusCode).toBe(
+      201,
+    );
+    const reviewer = { id: roles["reviewer"], key: "reviewer", name: null };
+    const contributor = {
+      id: roles["contributor"],
+      key: "contributor",
+      name: null,
+    };
+    const named = [
+      {
+        workspace: {
+          id: studio.id,
+          number: 1,
+          key: null,
+          name: "Studio",
+          archived: false,
+        },
+        role: reviewer,
+      },
+      {
+        workspace: {
+          id: promo.id,
+          number: 2,
+          key: null,
+          name: "Promo",
+          archived: false,
+        },
+        role: contributor,
+      },
+    ];
+    const hidden = [
+      { workspace: null, role: reviewer },
+      { workspace: null, role: contributor },
+    ];
+    const read = async (who: Person) => {
+      const response = await call(who, "GET", `/api/teams/${teamId}`);
+      expect(response.statusCode).toBe(200);
+      return response;
+    };
+    expect((await read("Owner")).json().workspaces).toEqual(named);
+    // Gus opens both through the team itself.
+    expect((await read("Gus")).json().workspaces).toEqual(named);
+    // Hal is in workspace 0 only: neither is named, numbered or identified.
+    expect(await opens("Hal", studio)).toBe(false);
+    expect(await opens("Hal", promo)).toBe(false);
+    const outsider = await read("Hal");
+    expect(outsider.json().workspaces).toEqual(hidden);
+    for (const secret of [studio.id, promo.id, "Studio", "Promo"]) {
+      expect(outsider.body).not.toContain(secret);
+    }
+
+    // An archived team gives nothing, but keeps its rows for a restore.
+    const archive = (archived: boolean) =>
+      call("Owner", "PATCH", `/api/teams/${teamId}`, { archived });
+    expect((await archive(true)).statusCode).toBe(200);
+    expect((await read("Owner")).json().workspaces).toEqual(named);
+    expect((await read("Gus")).json().workspaces).toEqual(hidden);
+    expect((await archive(false)).statusCode).toBe(200);
+    expect((await read("Gus")).json().workspaces).toEqual(named);
+  });
+
+  it("lists those who are there only through a team, with their teams", async () => {
+    const teamId = await newTeam(["Hal"]);
+    const name = (await call("Owner", "GET", `/api/teams/${teamId}`)).json()
+      .team.name as string;
+    expect((await addTeam("Owner", 2, teamId, "reviewer")).statusCode).toBe(
+      201,
+    );
+    const person = async (who: Person) => {
+      const response = await call("Owner", "GET", members(2));
+      expect(response.statusCode).toBe(200);
+      return (
+        response.json().members as {
+          userId: string;
+          throughTeams: unknown[];
+        }[]
+      ).find(({ userId }) => userId === idOf(who));
+    };
+    expect(await person("Hal")).toEqual({
+      userId: idOf("Hal"),
+      name: "Hal",
+      roleId: null,
+      throughTeams: [{ teamId, name }],
+      organizationRole: "member",
+      canChange: false,
+      canRemove: false,
+    });
+    expect((await person("Gus"))?.throughTeams).toHaveLength(1);
+
+    // Added in their own right as well: both, and now theirs to change.
+    const direct = await call("Owner", "POST", members(2), {
+      userId: idOf("Hal"),
+      roleId: roles["contributor"],
+    });
+    expect(direct.statusCode).toBe(201);
+    expect(direct.json()).toEqual(
+      expect.objectContaining({
+        roleId: roles["contributor"],
+        throughTeams: [{ teamId, name }],
+        canChange: true,
+        canRemove: true,
+      }),
+    );
+
+    // An archived team brings no one.
+    expect(
+      (
+        await call("Owner", "PATCH", `/api/teams/${teamId}`, {
+          archived: true,
+        })
+      ).statusCode,
+    ).toBe(200);
+    expect((await person("Hal"))?.throughTeams).toEqual([]);
+    expect(
+      (await call("Owner", "DELETE", `${members(2)}/${idOf("Hal")}`))
+        .statusCode,
+    ).toBe(204);
+    expect(await person("Hal")).toBeUndefined();
   });
 });

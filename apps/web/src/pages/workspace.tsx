@@ -19,8 +19,6 @@ import {
   DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
   Item,
@@ -58,6 +56,7 @@ import { ApiError } from "../api.ts";
 import { errorMessage } from "../explain.ts";
 import { Choice, NONE } from "../items/choice.tsx";
 import { SessionRefresh } from "../refresh.ts";
+import type { TeamSummary } from "../team-admin.ts";
 import {
   type MemberOffer,
   type RoleOffer,
@@ -66,10 +65,14 @@ import {
   type WorkspaceMember,
   type WorkspaceMembers,
   addWorkspaceMember,
+  addWorkspaceTeam,
+  afterTeamRemoved,
   changeWorkspaceMember,
+  changeWorkspaceTeam,
   defaultRole,
   memberOffer,
   removeWorkspaceMember,
+  removeWorkspaceTeam,
   roleName,
   roleOffers,
   shownRole,
@@ -78,7 +81,9 @@ import {
 } from "../workspace-admin.ts";
 import { HistoryList } from "./access-history.tsx";
 import { Failure } from "./entry.tsx";
+import { RoleItems } from "./role-items.tsx";
 import { SettingsHeader } from "./settings-nav.tsx";
+import { WorkspaceTeams } from "./workspace-teams.tsx";
 import { Failed, Loading } from "./states.tsx";
 
 const route = getRouteApi("/settings/workspaces/$number");
@@ -113,6 +118,8 @@ export interface WorkspacePageData {
   members: WorkspaceMembers;
   /** Every member of the organization by id: names only. */
   people: ReadonlyMap<string, string>;
+  /** Every team of the organization, archived ones too. */
+  teams: readonly TeamSummary[];
   history: AccessHistoryPage;
   /**
    * Whether it is the organization's only open workspace, which everyone
@@ -131,50 +138,11 @@ function reasonText(t: TFunction, reason: Unavailable): string {
  * the member's role is beyond the caller's; their own role otherwise.
  */
 function rowReason(offer: MemberOffer, label: boolean): Unavailable | null {
+  if (offer.remove === "through_team") return "through_team";
   if (offer.change === "stronger" || offer.remove === "stronger") {
     return "stronger";
   }
   return offer.change === "own_role" && !label ? "own_role" : null;
-}
-
-/**
- * The roles as a menu: the current one checked, those the caller may not
- * give turned off with the reason under their name.
- */
-function RoleItems(props: {
-  offers: readonly RoleOffer[];
-  value: string;
-  disabled?: boolean;
-  onChoose: (roleId: string) => void;
-}) {
-  const { t } = useTranslation();
-  return (
-    <DropdownMenuRadioGroup
-      value={props.value}
-      disabled={props.disabled ?? false}
-      onValueChange={(value) => {
-        if (value !== props.value) props.onChoose(value as string);
-      }}
-    >
-      {props.offers.map(({ role, allowed }) => (
-        <DropdownMenuRadioItem
-          key={role.id}
-          value={role.id}
-          disabled={!allowed}
-          closeOnClick
-        >
-          <span className="flex min-inline-0 flex-col">
-            <bdi className="truncate">{roleName(t, role)}</bdi>
-            {allowed ? null : (
-              <span className="text-xs text-muted-foreground">
-                {t("app.workspace.role.not_allowed")}
-              </span>
-            )}
-          </span>
-        </DropdownMenuRadioItem>
-      ))}
-    </DropdownMenuRadioGroup>
-  );
 }
 
 /** What a row needs to show a member and act on them. */
@@ -184,6 +152,8 @@ interface RowProps {
   offer: MemberOffer;
   offers: readonly RoleOffer[];
   roles: WorkspaceMembers["roles"];
+  /** The workspace's teams, for the role each gives. */
+  teams: WorkspaceMembers["teams"];
   busy: boolean;
   /** The id of the line that says why no one can be removed. */
   onlyNote: string;
@@ -200,10 +170,44 @@ function roleLabel(
   const label = shownRole(member);
   return label
     ? t(`app.role.${label}`)
-    : roleName(
-        t,
-        roles.find((role) => role.id === member.roleId),
-      );
+    : member.roleId === null
+      ? t("app.workspace.through_only")
+      : roleName(
+          t,
+          roles.find((role) => role.id === member.roleId),
+        );
+}
+
+/**
+ * "Through team <name> · <role>" for each team that gives the member a
+ * role there; with "Direct" before them when they also hold one of their
+ * own and it is shown as a menu.
+ */
+function ThroughTeams(props: {
+  member: WorkspaceMember;
+  roles: WorkspaceMembers["roles"];
+  teams: WorkspaceMembers["teams"];
+}) {
+  const { t } = useTranslation();
+  if (props.member.throughTeams.length === 0) return null;
+  return (
+    <ul className="flex flex-col gap-0.5 text-xs text-muted-foreground">
+      {props.member.throughTeams.map(({ teamId, name }) => {
+        const roleId = props.teams.find((one) => one.teamId === teamId)?.roleId;
+        return (
+          <li key={teamId}>
+            {t("app.workspace.through", {
+              team: `\u2068${name}\u2069`,
+              role: `\u2068${roleName(
+                t,
+                props.roles.find((role) => role.id === roleId),
+              )}\u2069`,
+            })}
+          </li>
+        );
+      })}
+    </ul>
+  );
 }
 
 function MemberRow(props: RowProps) {
@@ -217,7 +221,7 @@ function MemberRow(props: RowProps) {
   const removeReason =
     offer.remove === "only_workspace"
       ? props.onlyNote
-      : offer.remove === "stronger"
+      : offer.remove === "stronger" || offer.remove === "through_team"
         ? reasonId
         : undefined;
   return (
@@ -230,8 +234,17 @@ function MemberRow(props: RowProps) {
       </TableCell>
       <TableCell>
         <div className="flex flex-col items-start gap-1">
-          {label ? (
-            role
+          {member.roleId !== null &&
+          !label &&
+          member.throughTeams.length > 0 ? (
+            <span className="text-xs text-muted-foreground">
+              {t("app.workspace.direct")}
+            </span>
+          ) : null}
+          {label || member.roleId === null ? (
+            label ? (
+              role
+            ) : null
           ) : (
             <DropdownMenu>
               <DropdownMenuTrigger
@@ -260,6 +273,11 @@ function MemberRow(props: RowProps) {
               </DropdownMenuContent>
             </DropdownMenu>
           )}
+          <ThroughTeams
+            member={member}
+            roles={props.roles}
+            teams={props.teams}
+          />
           {reason ? (
             <p id={reasonId} className="text-xs text-muted-foreground">
               {reasonText(t, reason)}
@@ -326,6 +344,7 @@ function MemberItem(props: RowProps) {
             {roleLabel(t, member, props.roles)}
           </bdi>
         </ItemDescription>
+        <ThroughTeams member={member} roles={props.roles} teams={props.teams} />
         {reason ? (
           <p id={reasonId} className="text-xs text-muted-foreground">
             {reasonText(t, reason)}
@@ -355,7 +374,7 @@ function MemberItem(props: RowProps) {
           <EllipsisIcon aria-hidden="true" />
         </DropdownMenuTrigger>
         <DropdownMenuContent aria-label={actions}>
-          {label ? null : (
+          {label || member.roleId === null ? null : (
             <DropdownMenuGroup>
               <DropdownMenuLabel>
                 {offer.change === null
@@ -372,7 +391,7 @@ function MemberItem(props: RowProps) {
               />
             </DropdownMenuGroup>
           )}
-          {label ? null : <DropdownMenuSeparator />}
+          {label || member.roleId === null ? null : <DropdownMenuSeparator />}
           <DropdownMenuItem
             variant="destructive"
             disabled={offer.remove !== null}
@@ -386,7 +405,9 @@ function MemberItem(props: RowProps) {
           </DropdownMenuItem>
           {/* Said once: the role's reason may already cover removing. */}
           {offer.remove === null ||
-          (!label && offer.remove === offer.change) ? null : (
+          (!label &&
+            member.roleId !== null &&
+            offer.remove === offer.change) ? null : (
             <DropdownMenuLabel>{reasonText(t, offer.remove)}</DropdownMenuLabel>
           )}
         </DropdownMenuContent>
@@ -523,6 +544,9 @@ export function WorkspaceMemberList(props: {
   onAdd: (userId: string, roleId: string) => Promise<void>;
   onChangeRole: (userId: string, roleId: string) => Promise<void>;
   onRemove: (userId: string) => Promise<void>;
+  onAddTeam: (teamId: string, roleId: string) => Promise<void>;
+  onChangeTeamRole: (teamId: string, roleId: string) => Promise<void>;
+  onRemoveTeam: (teamId: string) => Promise<void>;
   onMoreHistory: (cursor: string) => Promise<AccessHistoryPage>;
 }) {
   const { t } = useTranslation();
@@ -533,7 +557,13 @@ export function WorkspaceMemberList(props: {
   const { workspace, members, people, only } = props.data;
   const name = workspaceName(t, workspace);
   const offers = roleOffers(members.roles, members.assignableRoleIds);
-  const inside = new Set(members.members.map((member) => member.userId));
+  // Someone there only through a team can still be added in their own
+  // right.
+  const inside = new Set(
+    members.members
+      .filter((member) => member.roleId !== null)
+      .map((member) => member.userId),
+  );
   const candidates = [...people]
     .filter(([userId]) => !inside.has(userId))
     // A blank name still stands for someone who can be added.
@@ -585,6 +615,7 @@ export function WorkspaceMemberList(props: {
     offer,
     offers,
     roles: members.roles,
+    teams: members.teams,
     busy,
     onlyNote,
     onRole: (roleId, from) => {
@@ -668,6 +699,18 @@ export function WorkspaceMemberList(props: {
           </TableBody>
         </Table>
       )}
+      <WorkspaceTeams
+        workspaceName={name}
+        members={members}
+        offers={offers}
+        teams={props.data.teams}
+        busy={busy}
+        opener={opener}
+        run={run}
+        onAdd={props.onAddTeam}
+        onChangeRole={props.onChangeTeamRole}
+        onRemove={props.onRemoveTeam}
+      />
       <section aria-labelledby={historyHeading} className="flex flex-col gap-3">
         <h2 id={historyHeading} className="text-base font-semibold">
           {t("app.workspace.history")}
@@ -678,6 +721,9 @@ export function WorkspaceMemberList(props: {
             people,
             roles: members.roles,
             workspaces: [workspace],
+            teams: new Map(
+              props.data.teams.map(({ id, name: team }) => [id, team] as const),
+            ),
             viewerId: props.viewerId,
           }}
           withSubject={false}
@@ -788,6 +834,27 @@ export function WorkspacePage() {
           await refresh?.();
           return;
         }
+        await router.invalidate();
+      }}
+      onAddTeam={async (teamId, roleId) => {
+        await addWorkspaceTeam(api, number, teamId, roleId).catch(refused);
+        await router.invalidate();
+      }}
+      onChangeTeamRole={async (teamId, roleId) => {
+        await changeWorkspaceTeam(api, number, teamId, roleId).catch(refused);
+        await router.invalidate();
+      }}
+      onRemoveTeam={async (teamId) => {
+        const next = afterTeamRemoved(data.members, user.id, teamId, settings);
+        await removeWorkspaceTeam(api, number, teamId).catch(refused);
+        // A team the caller is in gave them some of what the session
+        // holds; without it they may not open the workspace at all.
+        if (next === "leave") {
+          await router.navigate({ to: "/", replace: true });
+          await refresh?.();
+          return;
+        }
+        if (next === "refresh") await refresh?.();
         await router.invalidate();
       }}
       onMoreHistory={(cursor) => workspaceHistory(api, number, cursor)}

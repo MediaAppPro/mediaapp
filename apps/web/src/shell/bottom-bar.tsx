@@ -40,6 +40,7 @@ import {
   LogOutIcon,
   MessageSquareIcon,
   UsersIcon,
+  UsersRoundIcon,
 } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -513,6 +514,12 @@ export function shellDestinations(input: {
       to: "/account/notifications",
       label: t("app.notifications.settings.title"),
       icon: <BellIcon aria-hidden="true" />,
+    },
+    {
+      key: "teams",
+      to: "/settings/teams",
+      label: t("app.teams.title"),
+      icon: <UsersRoundIcon aria-hidden="true" />,
     },
   ];
   const organization: Destination[] = isAdmin(input.role)
