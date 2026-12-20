@@ -1,7 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { type NotificationTarget, notifyInput } from "@mediaapp/shared";
 import { sql } from "drizzle-orm";
-import type { Database, Transaction } from "../db/client.ts";
+import {
+  type Database,
+  type Transaction,
+  withOrgContext,
+} from "../db/client.ts";
 import { isModuleEnabled } from "../modules/enabled.ts";
 import type { NotificationTypeDeclaration } from "../modules/manifest.ts";
 import { type QueuedJob, writeJob } from "../modules/outbox.ts";
@@ -22,6 +26,11 @@ export interface NotificationDelivery {
   /** The full key, `<module-id>.<type>`. */
   type: string;
   to: string[];
+  /**
+   * Teams whose members receive it too, expanded at delivery (#103). Absent
+   * in a job written before teams could be notified.
+   */
+  teams?: string[];
   actorId: string | null;
   params: Record<string, unknown>;
   target: NotificationTarget | null;
@@ -101,7 +110,7 @@ async function writeDeclared(
       `ctx.notify("${type}") was given invalid input at: ${fields.join(", ")}`,
     );
   }
-  const { to, params, target, groupKey, workspace } = parsed.data;
+  const { to, teams, params, target, groupKey, workspace } = parsed.data;
   const scope = declared[type]?.scope;
   if (scope === "workspace" && workspace === undefined) {
     throw new Error(
@@ -115,13 +124,15 @@ async function writeDeclared(
   }
   const actor = parsed.data.actorId ?? actorId;
   const sourceId = randomUUID();
-  const recipients = [...new Set(to)];
-  if (recipients.length === 0) return sourceId;
+  const recipients = [...new Set(to.map((id) => id.toLowerCase()))];
+  const teamIds = [...new Set(teams.map((id) => id.toLowerCase()))];
+  if (recipients.length === 0 && teamIds.length === 0) return sourceId;
   const delivery: NotificationDelivery = {
     sourceId,
     moduleId,
     type: `${moduleId}.${type}`,
     to: recipients,
+    teams: teamIds,
     actorId: actor,
     params,
     target: target ?? null,
@@ -160,9 +171,35 @@ function asDelivery<T>(
 }
 
 /**
+ * The members of the active teams among `teamIds`, as they are now (#103),
+ * in one query acting for the organization. An archived team, and an id
+ * that names no team of the organization, adds nobody.
+ */
+async function membersOfTeams(
+  db: Database,
+  orgId: string,
+  teamIds: readonly string[],
+): Promise<string[]> {
+  if (teamIds.length === 0) return [];
+  const { rows } = await withOrgContext(db, orgId, (tx) =>
+    tx.execute<{ user_id: string }>(sql`
+      select distinct tm.user_id::text as user_id
+        from core.team_member tm
+        join core.team t
+          on t.org_id = tm.org_id and t.id = tm.team_id
+         and t.archived_at is null
+       where tm.org_id = ${orgId}
+         and tm.team_id = any(${sql.param([...teamIds])}::uuid[])
+       order by 1`),
+  );
+  return rows.map((row) => row.user_id);
+}
+
+/**
  * The delivery job (#92). Writes nothing if the sending module is not
  * installed or is disabled for the organization, or no longer declares the
- * type. Otherwise writes one row per recipient who is a member, is not the
+ * type. Otherwise writes one row per recipient, named directly or a member
+ * of a notified team when it runs (#103), who is a member, is not the
  * actor, has the type on and has not muted the group key; for a
  * workspace-scoped type, only to those who can open its workspace, with
  * the workspace's id on the row (#105). A recipient who already has a row
@@ -189,7 +226,12 @@ export async function deliverNotification(
   }
   const workspaceId = delivery.workspaceId ?? null;
   if ((declaration.scope === "workspace") !== (workspaceId !== null)) return 0;
-  const others = delivery.to.filter((id) => id !== delivery.actorId);
+  const actorId = delivery.actorId?.toLowerCase() ?? null;
+  const listed = new Set([
+    ...delivery.to.map((id) => id.toLowerCase()),
+    ...(await membersOfTeams(services.db, orgId, delivery.teams ?? [])),
+  ]);
+  const others = [...listed].filter((id) => id !== actorId);
   const recipients =
     workspaceId === null
       ? others
@@ -217,10 +259,7 @@ export async function deliverNotification(
              ${delivery.groupKey}, ${workspaceId}::uuid, ${delivery.sourceId}::uuid
       from core.membership m
       where m.org_id = ${orgId}
-        and m.user_id in (${sql.join(
-          recipients.map((id) => sql`${id}::uuid`),
-          sql`, `,
-        )})
+        and m.user_id = any(${sql.param(recipients)}::uuid[])
         and coalesce(
           (select p.enabled from core.notification_preferences p
            where p.org_id = m.org_id and p.user_id = m.user_id

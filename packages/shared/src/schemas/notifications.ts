@@ -21,6 +21,8 @@ export const groupKey = z.string().min(1).max(200);
 
 /** The most recipients one `ctx.notify` call may name. */
 export const NOTIFY_RECIPIENTS_MAX = 500;
+/** The most teams one `ctx.notify` call may name. */
+export const NOTIFY_TEAMS_MAX = 100;
 /** The most bytes `params` and `target` may take as JSON. */
 export const NOTIFY_PARAMS_BYTES = 4096;
 export const NOTIFY_TARGET_BYTES = 1024;
@@ -51,7 +53,15 @@ export const notificationTarget = z.strictObject({
 /** What a module passes to `ctx.notify(type, input)`. */
 export const notifyInput = z.strictObject({
   /** The recipients, user ids. Core keeps only members of the organization. */
-  to: z.array(id).max(NOTIFY_RECIPIENTS_MAX),
+  to: z.array(id).max(NOTIFY_RECIPIENTS_MAX).default([]),
+  /**
+   * Teams whose members are recipients too, team ids. Core expands them
+   * when it delivers, to the members of each active team at that moment;
+   * an archived team, or an id that names no team of the organization,
+   * adds nobody. Someone named directly and through a team, or in two
+   * teams, gets one notification.
+   */
+  teams: z.array(id).max(NOTIFY_TEAMS_MAX).default([]),
   /** The values the message needs, such as a task's title when it was sent. */
   params: boundedObject(NOTIFY_PARAMS_BYTES).default({}),
   target: notificationTarget.optional(),

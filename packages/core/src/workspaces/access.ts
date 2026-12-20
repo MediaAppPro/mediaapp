@@ -226,9 +226,12 @@ export async function workspaceLabels(
 }
 
 /**
- * Those of `userIds` who can open `workspaceId` now, in their order, each
- * decided as the header guard decides it for them (`findWorkspace` as that
- * user), in one transaction of the organization.
+ * Those of `userIds` who can open `workspaceId` now, in their order: the
+ * answer the header guard gives each of them (`core.visible_workspaces()`
+ * as that user), for all of them in one query (#103). Members of the
+ * organization only; owners and admins open every workspace, archived
+ * included; any other member an open workspace they belong to directly or
+ * through an active team whose role there is not archived.
  */
 export function usersWhoCanOpen(
   db: Database,
@@ -236,17 +239,44 @@ export function usersWhoCanOpen(
   userIds: readonly string[],
   workspaceId: string,
 ): Promise<string[]> {
-  if (!isWorkspaceId(workspaceId) || userIds.length === 0) {
+  const ids = [
+    ...new Set(userIds.filter(isWorkspaceId).map((id) => id.toLowerCase())),
+  ];
+  if (!isWorkspaceId(workspaceId) || ids.length === 0) {
     return Promise.resolve([]);
   }
-  return withOrgContext(db, orgId, async (tx) => {
-    const able: string[] = [];
-    for (const userId of userIds) {
-      await tx.execute(sql`select set_config('app.user_id', ${userId}, true)`);
-      if (await findWorkspace(tx, orgId, workspaceId)) able.push(userId);
-    }
-    return able;
-  });
+  return withOrgContext(db, orgId, (tx) =>
+    asWholeOrganization(tx, async () => {
+      const { rows } = await tx.execute<{ user_id: string }>(
+        sql`select m.user_id::text as user_id
+              from core.membership m
+              join core.workspaces w
+                on w.org_id = m.org_id and w.id = ${workspaceId.toLowerCase()}::uuid
+             where m.org_id = ${orgId}
+               and m.user_id = any(${sql.param(ids)}::uuid[])
+               and (m.role in ('owner', 'admin')
+                 or (w.archived_at is null and (
+                   exists (
+                     select 1 from core.workspace_members wm
+                      where wm.org_id = m.org_id and wm.workspace_id = w.id
+                        and wm.user_id = m.user_id)
+                   or exists (
+                     select 1 from core.team_member tm
+                       join core.team t
+                         on t.org_id = tm.org_id and t.id = tm.team_id
+                        and t.archived_at is null
+                       join core.team_workspace tw
+                         on tw.org_id = tm.org_id and tw.team_id = tm.team_id
+                       join core.workspace_roles r
+                         on r.org_id = tw.org_id and r.id = tw.role_id
+                        and r.archived_at is null
+                      where tm.org_id = m.org_id and tm.user_id = m.user_id
+                        and tw.workspace_id = w.id))))`,
+      );
+      const able = new Set(rows.map((row) => row.user_id));
+      return userIds.filter((id) => able.has(id.toLowerCase()));
+    }),
+  );
 }
 
 /**

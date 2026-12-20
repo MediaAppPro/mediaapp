@@ -185,7 +185,7 @@ a cache client or another module directly.
 | `ctx.org`, `ctx.user`                 | Current organization and user                                      |
 | `ctx.workspace`                       | Current workspace, or `undefined` (section 20)                     |
 
-`ctx.notify(type, { to, params, target, groupKey, workspace })` writes one
+`ctx.notify(type, { to, teams, params, target, groupKey, workspace })` writes one
 outbox row in the open transaction and sends nothing itself. Core's delivery
 job then writes one inbox row per recipient: it drops the notification if the
 module is disabled for the organization, keeps only members, leaves out the
@@ -196,6 +196,14 @@ and its parameters (`{ route, params }`), never a URL. A module never reads
 or writes the notification tables. A disabled module's notifications are
 kept, but hidden from the inbox and the unread count until it is enabled
 again.
+
+`to` names users and `teams` names teams, by id, at most 500 users and 100
+teams; either may be left out. Core expands the teams when the delivery job
+runs, into the members each team has at that moment: someone who joins a team
+after delivery gets nothing, and an archived team, or an id that names no team
+of the organization, adds nobody. Someone in two of the teams, or named in
+`to` and in a team, gets one notification. The rules above then apply to
+everyone the same way.
 
 A notification type's `scope` decides whether it belongs to a workspace. A
 `workspace` type is sent with the id of the workspace it is about, in
