@@ -12,7 +12,12 @@ const id = (suffix: string) => `0198f2c4-7b8e-7a51-9b3c-2f4d6e8a${suffix}`;
 
 const HASSAN = id("0c20");
 const ZAINAB = id("0c21");
+const OMAR = id("0c22");
 const NOOR = id("0c23");
+
+/** The teams of `teams.ts`, by the same ids. */
+const NIGHT_DESK = id("0d01");
+const GRAPHICS = id("0d02");
 
 const MANAGER = id("0e01");
 const CONTRIBUTOR = id("0e02");
@@ -39,7 +44,16 @@ export const workspaceRoles: WorkspaceRole[] = [
     name: null,
     permissions: ["studio.task.read"],
     holders: 4,
-    teamHolders: [],
+    teamHolders: [
+      {
+        teamId: NIGHT_DESK,
+        team: "Night desk — Arabic and English bulletins",
+        teamArchived: false,
+        workspaceId: id("0f02"),
+        workspaceNumber: 2,
+        workspaceArchived: false,
+      },
+    ],
   },
   {
     id: REVIEWER,
@@ -55,7 +69,16 @@ export const workspaceRoles: WorkspaceRole[] = [
     name: "Legal and compliance reviewers for partner channels",
     permissions: ["studio.review.approve"],
     holders: 0,
-    teamHolders: [],
+    teamHolders: [
+      {
+        teamId: GRAPHICS,
+        team: "فريق الرسوم المتحركة",
+        teamArchived: true,
+        workspaceId: id("0f03"),
+        workspaceNumber: 3,
+        workspaceArchived: true,
+      },
+    ],
   },
 ].map((role, position) => ({ ...role, position, archived: false }));
 
@@ -99,8 +122,10 @@ export function layoutWorkspaces(one: boolean): VisibleWorkspace[] {
 }
 
 /**
- * Workspace 2's members. As an owner every action is on; as a member who
- * manages it (`asManager`), their own role and a stronger one are off.
+ * Workspace 2's members and teams. As an owner every action is on; as a
+ * member who manages it (`asManager`), their own role and a stronger one
+ * are off, and so is changing the role of the team they are in. Omar is
+ * there only through a team; Noor directly and through it.
  */
 export function workspaceMembers(asManager: boolean, self: string) {
   const members: WorkspaceMember[] = [
@@ -108,14 +133,30 @@ export function workspaceMembers(asManager: boolean, self: string) {
       userId: HASSAN,
       name: "Hassan Abdelrahman Al-Mansouri",
       roleId: CONTRIBUTOR,
+      throughTeams: [],
       organizationRole: "admin",
       canChange: !asManager,
       canRemove: !asManager,
     },
     {
+      userId: OMAR,
+      name: "Omar Saleh",
+      roleId: null,
+      throughTeams: [
+        {
+          teamId: NIGHT_DESK,
+          name: "Night desk — Arabic and English bulletins",
+        },
+      ],
+      organizationRole: "member",
+      canChange: false,
+      canRemove: false,
+    },
+    {
       userId: ZAINAB,
       name: "Zainab Mostafavi",
       roleId: MANAGER,
+      throughTeams: [],
       organizationRole: "member",
       canChange: !asManager,
       canRemove: !asManager,
@@ -124,6 +165,12 @@ export function workspaceMembers(asManager: boolean, self: string) {
       userId: NOOR,
       name: "نور الهدى حسيني",
       roleId: LEGAL,
+      throughTeams: [
+        {
+          teamId: NIGHT_DESK,
+          name: "Night desk — Arabic and English bulletins",
+        },
+      ],
       organizationRole: "member",
       canChange: true,
       canRemove: true,
@@ -132,6 +179,7 @@ export function workspaceMembers(asManager: boolean, self: string) {
       userId: self,
       name: "Sara Karimzadeh-Haddad",
       roleId: asManager ? REVIEWER : CONTRIBUTOR,
+      throughTeams: [],
       organizationRole: asManager ? "member" : "owner",
       canChange: !asManager,
       canRemove: true,
@@ -139,6 +187,26 @@ export function workspaceMembers(asManager: boolean, self: string) {
   ];
   return {
     members,
+    teams: [
+      {
+        teamId: NIGHT_DESK,
+        name: "Night desk — Arabic and English bulletins",
+        archived: false,
+        roleId: CONTRIBUTOR,
+        memberCount: 2,
+        canChange: !asManager,
+        canRemove: true,
+      },
+      {
+        teamId: GRAPHICS,
+        name: "فريق الرسوم المتحركة",
+        archived: true,
+        roleId: MANAGER,
+        memberCount: 0,
+        canChange: false,
+        canRemove: !asManager,
+      },
+    ],
     roles: workspaceRoles.map(({ id: roleId, key, name }) => ({
       id: roleId,
       key,
@@ -188,6 +256,13 @@ export function accessEntries(self: string): AccessHistoryEntry[] {
         from: "Documentaries",
         to: "قسم البرامج الوثائقية والإنتاج المشترك",
       },
+    },
+    {
+      id: id("0a05"),
+      at: at(13),
+      actorId: HASSAN,
+      ...inWorkspace,
+      change: { action: "team.added", teamId: NIGHT_DESK, roleId: CONTRIBUTOR },
     },
     {
       id: id("0a04"),

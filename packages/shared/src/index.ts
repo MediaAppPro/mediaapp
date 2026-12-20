@@ -134,7 +134,9 @@ export {
   accessHistoryCursor,
   accessHistoryEntry,
   roleTeamHolding,
+  roleSummary,
   splitAccessHistoryCursor,
+  throughTeam,
   workspaceMember,
   workspaceRole,
   workspaceRoutes,
@@ -154,9 +156,11 @@ export {
   teamDetail,
   teamRoutes,
   teamSummary,
+  teamWorkspaceGrant,
 } from "./schemas/team-routes.ts";
 export type {
   TeamDetail,
+  TeamWorkspaceGrant,
   TeamHistoryPage,
   TeamSummary,
 } from "./schemas/team-routes.ts";

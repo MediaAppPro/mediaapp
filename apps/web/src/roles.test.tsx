@@ -69,10 +69,23 @@ const permissions = [
   { key: "workspace.members.manage", moduleId: "core" },
 ];
 
-function fakeApi() {
+const workspaces = [
+  {
+    id: "0198f2c4-7b8e-7a51-9b3c-2f4d6e8a0f01",
+    number: 1,
+    key: null,
+    name: "Studio",
+    archived: false,
+  },
+];
+
+function fakeApi(listed: WorkspaceRole[]) {
   return (async (route: unknown) => {
     if (route === workspaceRoutes.listWorkspaceRoles) {
-      return { roles, permissions };
+      return { roles: listed, permissions };
+    }
+    if (route === workspaceRoutes.listWorkspaces) {
+      return { workspaces };
     }
     if (route === moduleAdminRoutes.listModules) {
       return {
@@ -94,13 +107,44 @@ function fakeApi() {
   }) as Api;
 }
 
-async function renderAt(role: Bootstrap["role"], locale: Locale = "en") {
+/** The reviewer role, held by an archived team and by one elsewhere. */
+const heldByTeams = roles.map((one) =>
+  one.id === REVIEWER
+    ? {
+        ...one,
+        teamHolders: [
+          {
+            teamId: MANAGER,
+            team: "Night desk",
+            teamArchived: true,
+            workspaceId: "0198f2c4-7b8e-7a51-9b3c-2f4d6e8a0f01",
+            workspaceNumber: 1,
+            workspaceArchived: false,
+          },
+          {
+            teamId: CONTRIBUTOR,
+            team: "Promo desk",
+            teamArchived: false,
+            workspaceId: "0198f2c4-7b8e-7a51-9b3c-2f4d6e8a0f04",
+            workspaceNumber: 4,
+            workspaceArchived: true,
+          },
+        ],
+      }
+    : one,
+);
+
+async function renderAt(
+  role: Bootstrap["role"],
+  locale: Locale = "en",
+  listed: WorkspaceRole[] = roles,
+) {
   const i18n = await createI18n(locale, []);
   const router = createAppRouter({
     modules: [],
     bootstrap: { role, modules: [], permissions: [], workspaces: [] },
     user,
-    api: fakeApi(),
+    api: fakeApi(listed),
     history: createMemoryHistory({ initialEntries: ["/settings/roles"] }),
   });
   await router.load();
@@ -150,6 +194,19 @@ describe("the roles page", () => {
       /<span[^>]*aria-label="studio.task.read: Reviewer"[^>]*>/,
     )?.[0];
     expect(reviewerReads).toContain('aria-checked="false"');
+  });
+
+  it("names the teams that keep a role from being archived, and where", async () => {
+    const html = await renderAt("admin", "en", heldByTeams);
+    // Names are isolated from the sentence around them.
+    const text = html.replace(/[\u2068\u2069]/g, "");
+    expect(text).toContain(
+      "Teams hold this role in their workspaces, so it cannot be archived.",
+    );
+    expect(text).toContain(
+      "Held by: Night desk (archived) in Studio and Promo desk in Workspace 4 (archived workspace)",
+    );
+    expect(buttonLabelled(html, "Archive Reviewer")).toContain('disabled=""');
   });
 
   it("speaks Arabic", async () => {

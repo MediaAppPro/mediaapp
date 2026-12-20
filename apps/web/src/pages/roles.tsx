@@ -36,6 +36,7 @@ import {
   TableHead,
   TableHeader,
   TableRow,
+  useLocale,
   useSmallScreen,
 } from "@mediaapp/ui";
 import { useForm } from "@tanstack/react-form";
@@ -68,7 +69,7 @@ import {
   setPermission,
   updateRole,
 } from "../role-admin.ts";
-import { roleName } from "../workspace-admin.ts";
+import { type Workspace, roleName, workspaceName } from "../workspace-admin.ts";
 import { Failure } from "./entry.tsx";
 import { SettingsHeader } from "./settings-nav.tsx";
 import { Failed, Loading } from "./states.tsx";
@@ -135,9 +136,50 @@ function blockReason(
   return null;
 }
 
+/**
+ * The teams that hold a role, and where (#103, decision 12): "Night desk in
+ * Studio", archived teams and workspaces marked so. Nothing when none do.
+ */
+function TeamHolders(props: {
+  role: WorkspaceRole;
+  workspaces: readonly Workspace[];
+}) {
+  const { t } = useTranslation();
+  const locale = useLocale();
+  if (props.role.archived || props.role.teamHolders.length === 0) return null;
+  const isolate = (name: string) => `\u2068${name}\u2069`;
+  const holdings = props.role.teamHolders.map((holding) => {
+    const workspace = props.workspaces.find(
+      (one) => one.number === holding.workspaceNumber,
+    );
+    const team = holding.teamArchived
+      ? t("app.roles.teams.archived", { team: isolate(holding.team) })
+      : isolate(holding.team);
+    const where = isolate(
+      workspace
+        ? workspaceName(t, workspace)
+        : t("app.workspaces.number", { number: holding.workspaceNumber }),
+    );
+    return holding.workspaceArchived
+      ? t("app.roles.teams.in_archived", { team, workspace: where })
+      : t("app.roles.teams.in", { team, workspace: where });
+  });
+  return (
+    <span className="block text-xs text-muted-foreground">
+      {t("app.roles.teams", {
+        teams: new Intl.ListFormat(locale, { type: "conjunction" }).format(
+          holdings,
+        ),
+      })}
+    </span>
+  );
+}
+
 /** What a role's row can do. */
 interface RowActions {
   busy: boolean;
+  /** Every workspace, to name those where teams hold a role. */
+  workspaces: readonly Workspace[];
   onRename: (role: WorkspaceRole, from: HTMLElement | null) => void;
   onArchive: (role: WorkspaceRole, from: HTMLElement | null) => void;
   onRestore: (role: WorkspaceRole) => void;
@@ -163,8 +205,11 @@ function RoleRow(props: RowActions & { role: WorkspaceRole }) {
         ) : reason ? (
           <span id={reasonId} className="text-sm text-muted-foreground">
             {reason}
+            <TeamHolders role={role} workspaces={props.workspaces} />
           </span>
-        ) : null}
+        ) : (
+          <TeamHolders role={role} workspaces={props.workspaces} />
+        )}
       </TableCell>
       <TableCell className="text-end">
         <div className="flex justify-end gap-1">
@@ -227,6 +272,7 @@ function RoleItem(props: RowActions & { role: WorkspaceRole }) {
             {reason}
           </ItemDescription>
         ) : null}
+        <TeamHolders role={role} workspaces={props.workspaces} />
       </ItemContent>
       <DropdownMenu
         onOpenChangeComplete={(open) => {
@@ -591,6 +637,8 @@ export function RoleList(props: {
   roles: readonly WorkspaceRole[];
   permissions: readonly DeclaredPermission[];
   enabled: ReadonlySet<string>;
+  /** Every workspace, to name those where teams hold a role. */
+  workspaces?: readonly Workspace[];
   onCreate: (name: string, copyFrom: string | undefined) => Promise<void>;
   onRename: (roleId: string, name: string) => Promise<void>;
   onArchive: (roleId: string, archived: boolean) => Promise<void>;
@@ -627,6 +675,7 @@ export function RoleList(props: {
   };
   const actions: RowActions = {
     busy,
+    workspaces: props.workspaces ?? [],
     onRename: (role, from) => ask({ kind: "rename", role }, from),
     onArchive: (role, from) => ask({ kind: "archive", role }, from),
     onRestore: (role) => run(() => props.onArchive(role.id, false)),
@@ -816,7 +865,7 @@ export function RoleList(props: {
 
 /** The roles page: the list and the grid, with changes sent to the server. */
 export function RolesPage() {
-  const { roles, permissions, enabled } = route.useLoaderData();
+  const { roles, permissions, enabled, workspaces } = route.useLoaderData();
   const { api } = route.useRouteContext();
   const router = useRouter();
   if (!api) return null;
@@ -833,6 +882,7 @@ export function RolesPage() {
       roles={roles}
       permissions={permissions}
       enabled={enabled}
+      workspaces={workspaces}
       onCreate={(name, copyFrom) => after(createRole(api, name, copyFrom))}
       onRename={(roleId, name) => after(updateRole(api, roleId, { name }))}
       onArchive={(roleId, archived) =>

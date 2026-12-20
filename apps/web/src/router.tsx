@@ -103,6 +103,15 @@ import {
   WorkspacesPage,
 } from "./pages/workspaces.tsx";
 import { RolesFailed, RolesLoading, RolesPage } from "./pages/roles.tsx";
+import { TeamFailed, TeamLoading, TeamPage } from "./pages/team.tsx";
+import { TeamsFailed, TeamsLoading, TeamsPage } from "./pages/teams.tsx";
+import {
+  asAccessHistory,
+  getTeam,
+  listTeams,
+  teamHistory,
+  teamNames,
+} from "./team-admin.ts";
 import {
   OrganizationFailed,
   OrganizationLoading,
@@ -451,12 +460,15 @@ function createRouteTree(moduleRoutes: {
       if (!api) throw notFound();
       const number = workspaceNumber(params.number);
       const admin = isAdmin(context.role);
-      const [members, names, history, listed] = await Promise.all([
+      const [members, names, history, listed, teams] = await Promise.all([
         listWorkspaceMembers(api, number),
         // Every member, a blank name too: each can be added.
         api(accountRoutes.listMemberNames),
         workspaceHistory(api, number),
         admin ? listWorkspaces(api) : context.workspaces,
+        // Every team, archived ones too: to add one, and to name them in
+        // the history.
+        listTeams(api, "all"),
       ]).catch(absentWhenRefused);
       const workspace = listed.find((one) => one.number === number) ?? {
         id: "",
@@ -471,6 +483,7 @@ function createRouteTree(moduleRoutes: {
         people: new Map(
           names.members.map(({ userId, name }) => [userId, name] as const),
         ),
+        teams,
         history,
         // The members' flags say so to everyone; owners and admins also
         // see every workspace. An archived workspace is never the only one.
@@ -495,13 +508,15 @@ function createRouteTree(moduleRoutes: {
     loader: async ({ context }) => {
       const { api } = context;
       if (!api) throw notFound();
-      const [listed, modules] = await Promise.all([
+      const [listed, modules, workspaces] = await Promise.all([
         listRoles(api),
         listModules(api),
+        listWorkspaces(api),
         context.loadModuleNames?.(),
       ]);
       return {
         ...listed,
+        workspaces,
         enabled: new Set(
           modules.filter((one) => one.enabled).map((one) => one.id),
         ),
@@ -523,11 +538,12 @@ function createRouteTree(moduleRoutes: {
     loader: async ({ context, deps }) => {
       const { api } = context;
       if (!api) throw notFound();
-      const [page, people, listed, roles] = await Promise.all([
+      const [page, people, listed, roles, teams] = await Promise.all([
         accessHistory(api, deps.filter),
         loadPeople(api),
         listWorkspaces(api),
         api(workspaceRoutes.listWorkspaceRoles),
+        teamNames(api),
       ]);
       return {
         page,
@@ -536,6 +552,7 @@ function createRouteTree(moduleRoutes: {
           people,
           workspaces: listed,
           roles: roles.roles.map(({ id, key, name }) => ({ id, key, name })),
+          teams,
           ...(context.user ? { viewerId: context.user.id } : {}),
         },
       };
@@ -543,6 +560,78 @@ function createRouteTree(moduleRoutes: {
     component: AccessHistorySettings,
     pendingComponent: AccessHistoryLoading,
     errorComponent: AccessHistoryFailed,
+  });
+  // Teams (#103): every member reads all teams and their members. Owners
+  // and admins reach them from the settings; anyone else from their menu.
+  const teamsPage = createRoute({
+    getParentRoute: () => root,
+    path: "settings/teams",
+    validateSearch: (search: Record<string, unknown>): { archived?: true } =>
+      search["archived"] === true || search["archived"] === "true"
+        ? { archived: true }
+        : {},
+    loaderDeps: ({ search }) => ({ archived: search.archived === true }),
+    loader: async ({ context, deps }) => {
+      const { api } = context;
+      if (!api) throw notFound();
+      const filter = deps.archived
+        ? ("archived" as const)
+        : ("active" as const);
+      const [teams, people] = await Promise.all([
+        listTeams(api, filter),
+        loadPeople(api),
+      ]);
+      return { teams, filter, people };
+    },
+    component: TeamsPage,
+    pendingComponent: TeamsLoading,
+    errorComponent: TeamsFailed,
+  });
+  // A team: its members, what membership gives, and its history for those
+  // who may read it. A team that is not there is not found.
+  const teamPage = createRoute({
+    getParentRoute: () => root,
+    path: "settings/teams/$teamId",
+    loader: async ({ context, params }) => {
+      const { api } = context;
+      if (!api) throw notFound();
+      const admin = isAdmin(context.role);
+      const [detail, names, roles] = await Promise.all([
+        getTeam(api, params.teamId),
+        // Every member, a blank name too: each can be added.
+        api(accountRoutes.listMemberNames),
+        admin ? listRoles(api) : undefined,
+      ]).catch(absentWhenRefused);
+      const history = detail.canReadHistory
+        ? asAccessHistory(
+            detail.team.id,
+            await teamHistory(api, detail.team.id),
+          )
+        : null;
+      // The workspaces the team names, then the others the viewer opens.
+      const named = detail.workspaces.flatMap(({ workspace }) =>
+        workspace ? [workspace] : [],
+      );
+      const ids = new Set(named.map(({ id }) => id));
+      return {
+        detail,
+        people: new Map(
+          names.members.map(({ userId, name }) => [userId, name] as const),
+        ),
+        history,
+        roles: roles
+          ? roles.roles.map(({ id, key, name }) => ({ id, key, name }))
+          : detail.workspaces.map(({ role }) => role),
+        someRoles: !roles,
+        workspaces: [
+          ...named,
+          ...context.workspaces.filter(({ id }) => !ids.has(id)),
+        ],
+      };
+    },
+    component: TeamPage,
+    pendingComponent: TeamLoading,
+    errorComponent: TeamFailed,
   });
   // The install's email (#104), where the server says the user sees it.
   // For anyone else the address is not found.
@@ -683,6 +772,8 @@ function createRouteTree(moduleRoutes: {
     workspace,
     rolesPage,
     accessHistoryPage,
+    teamsPage,
+    teamPage,
     email,
     items,
     programmes,

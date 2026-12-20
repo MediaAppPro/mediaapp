@@ -7,9 +7,12 @@ import {
   type Bootstrap,
   type Locale,
   type SessionUser,
+  type TeamSummary,
   type VisibleWorkspace,
   type WorkspaceMember,
+  type WorkspaceTeam,
   accountRoutes,
+  teamRoutes,
   workspaceRoutes,
 } from "@mediaapp/shared";
 import { createMemoryHistory } from "@tanstack/react-router";
@@ -63,12 +66,13 @@ const roles = [
 const member = (
   userId: string,
   name: string,
-  roleId: string,
+  roleId: string | null,
   fields: Partial<WorkspaceMember> = {},
 ): WorkspaceMember => ({
   userId,
   name,
   roleId,
+  throughTeams: [],
   organizationRole: "member",
   canChange: true,
   canRemove: true,
@@ -91,6 +95,7 @@ const asReviewer = {
       canRemove: false,
     }),
   ],
+  teams: [] as WorkspaceTeam[],
   roles,
   assignableRoleIds: [CONTRIBUTOR, REVIEWER],
 };
@@ -102,6 +107,7 @@ const asAdmin = {
     canChange: true,
     canRemove: true,
   })),
+  teams: [] as WorkspaceTeam[],
   roles,
   assignableRoleIds: [MANAGER, CONTRIBUTOR, REVIEWER],
 };
@@ -142,6 +148,7 @@ const entries: AccessHistoryEntry[] = [
 
 interface Server {
   workspaces?: VisibleWorkspace[];
+  teams?: TeamSummary[];
   members?: typeof asReviewer;
   /** The server refuses the members list with this status. */
   refuse?: number;
@@ -179,6 +186,7 @@ function fakeApi(server: Server) {
       };
     }
     if (route === accountRoutes.listMemberNames) return { members: people };
+    if (route === teamRoutes.listTeams) return { teams: server.teams ?? [] };
     throw new ApiError(404, "error.request.invalid");
   }) as Api;
   return { api, calls };

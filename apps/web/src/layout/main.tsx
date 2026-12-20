@@ -21,6 +21,7 @@ import {
   organizationSettingsRoutes,
   profileRoutes,
   programmeRoutes,
+  teamRoutes,
   workspaceRoutes,
 } from "@mediaapp/shared";
 import { createMemoryHistory } from "@tanstack/react-router";
@@ -64,6 +65,7 @@ import {
   workspaceRoles,
 } from "./workspaces.ts";
 import { LAYOUT_PAGES, type LayoutPage } from "./pages.ts";
+import { layoutTeam, layoutTeamHistory, layoutTeams } from "./teams.ts";
 
 const params = new URLSearchParams(location.search);
 const page: LayoutPage =
@@ -173,6 +175,26 @@ function fakeApi(mode: "answer" | "wait" | "fail"): Api {
     }
     if (route === workspaceRoutes.listWorkspaceRoles) {
       return { roles: workspaceRoles, permissions: rolePermissions };
+    }
+    if (route === teamRoutes.listTeams) {
+      const { archived } = (input?.query ?? {}) as { archived?: string };
+      if (archived === "include") {
+        return { teams: [...layoutTeams(false), ...layoutTeams(true)] };
+      }
+      return { teams: layoutTeams(archived === "only") };
+    }
+    if (route === teamRoutes.getTeam) {
+      return layoutTeam(
+        page === "team-lead"
+          ? "lead"
+          : page === "team-member"
+            ? "member"
+            : "owner",
+        user.id,
+      );
+    }
+    if (route === teamRoutes.teamHistory) {
+      return layoutTeamHistory(page === "team-lead");
     }
     if (
       route === organizationSettingsRoutes.getOrganizationSettings ||
@@ -453,6 +475,41 @@ const inside: Partial<Record<LayoutPage, Inside>> = {
     bootstrap: owner(ALL),
     api: "answer",
   },
+  teams: { path: "/settings/teams", bootstrap: owner(ALL), api: "answer" },
+  "teams-archived": {
+    path: "/settings/teams?archived=true",
+    bootstrap: owner(ALL),
+    api: "answer",
+  },
+  // A member: "New team" is off, with the reason; no settings tabs.
+  "teams-member": {
+    path: "/settings/teams",
+    bootstrap: memberOfOne,
+    api: "answer",
+  },
+  team: {
+    path: `/settings/teams/${layoutTeams(false)[0]?.id ?? ""}`,
+    bootstrap: owner(ALL),
+    api: "answer",
+  },
+  // A lead: changes ordinary members, not leads; a workspace is hidden.
+  "team-lead": {
+    path: `/settings/teams/${layoutTeams(false)[0]?.id ?? ""}`,
+    bootstrap: memberOfOne,
+    api: "answer",
+  },
+  // Any other member: reads it, every action off with its reason.
+  "team-member": {
+    path: `/settings/teams/${layoutTeams(false)[0]?.id ?? ""}`,
+    bootstrap: memberOfOne,
+    api: "answer",
+  },
+  // The form that adds members, with what membership gives.
+  "team-add": {
+    path: `/settings/teams/${layoutTeams(false)[0]?.id ?? ""}`,
+    bootstrap: owner(ALL),
+    api: "answer",
+  },
   loading: { path: "/settings/members", bootstrap: owner(ALL), api: "wait" },
   failed: { path: "/settings/members", bootstrap: owner(ALL), api: "fail" },
   "not-found": { path: "/nowhere", bootstrap: owner(ALL), api: "answer" },
@@ -607,6 +664,7 @@ if (root && app) {
     press("[data-more-trigger]");
   }
   if (page === "item-move") press("[data-move-item]");
+  if (page === "team-add") press("[data-add-members]");
   if (page === "organization-time-zone") {
     press("[data-time-zone]", () =>
       typeInto("[data-time-zone-search]", "america"),

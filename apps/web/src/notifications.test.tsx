@@ -123,6 +123,8 @@ describe("the bottom bar", () => {
         ...navigation.map((item) => item.key),
         "profile",
         "notification-settings",
+        // Every member reads the teams (#103).
+        "teams",
       ]);
     }
   });
@@ -169,6 +171,7 @@ describe("the bottom bar", () => {
     expect(rest.map((destination) => destination.label)).toEqual([
       "الملف الشخصي",
       "إعدادات الإشعارات",
+      "الفرق",
       "الأعضاء",
       "الوحدات",
     ]);

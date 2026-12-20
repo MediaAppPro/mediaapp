@@ -26,6 +26,9 @@ export function SettingsNav() {
       <Link to="/settings/members" className={className}>
         <span className="truncate">{t("app.members.title")}</span>
       </Link>
+      <Link to="/settings/teams" className={className}>
+        <span className="truncate">{t("app.teams.title")}</span>
+      </Link>
       <Link to="/settings/workspaces" className={className}>
         <span className="truncate">{t("app.workspaces.title")}</span>
       </Link>

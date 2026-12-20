@@ -41,6 +41,7 @@ import {
   SunMoonIcon,
   UserIcon,
   UsersIcon,
+  UsersRoundIcon,
 } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -141,6 +142,10 @@ export function AccountMenu(props: {
           <DropdownMenuItem render={<Link to="/account/notifications" />}>
             <BellIcon />
             {t("app.notifications.settings.title")}
+          </DropdownMenuItem>
+          <DropdownMenuItem render={<Link to="/settings/teams" />}>
+            <UsersRoundIcon />
+            {t("app.teams.title")}
           </DropdownMenuItem>
           {manageMembers === undefined ? null : (
             <DropdownMenuItem

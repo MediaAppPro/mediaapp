@@ -16,8 +16,8 @@ team. MediaApp does not ask what kind it is.
   workspace's own members.
 
 A person can belong to several workspaces, with one **workspace role** in
-each. Modules are turned on and off for the whole organization, never for one
-workspace.
+each, plus the roles of their [teams](#teams) there. Modules are turned on and
+off for the whole organization, never for one workspace.
 
 While an organization has one workspace, none of this shows: there is no
 switcher and no choice to make. Workspaces appear in the app once a second one
@@ -52,6 +52,8 @@ the role they have there.
 | Add and remove a workspace's members      | Every workspace   | Where they hold it, within limits     | No            |
 | Read a workspace's history                | Every workspace   | Where they hold it                    | No            |
 | Read the whole access history             | Yes               | No                                    | No            |
+| Create, rename, archive teams; set leads  | Yes               | No                                    | No            |
+| Add a team to a workspace                 | Every workspace   | Where they hold it, within limits     | No            |
 | Move an item to another workspace         | Yes               | No                                    | No            |
 | Open an archived workspace                | Yes               | No                                    | No            |
 
@@ -91,8 +93,19 @@ it, or in the account menu when there is no switcher.
   stays in the organization.
 - Owners and admins show **Owner** or **Admin** instead of a workspace role:
   their organization role gives them every right in every workspace.
+- Someone who is there through a team shows **Through team** with the team's
+  name and the role it gives, under their own role if they also have one
+  (**Direct**). Someone who is there only through a team has no role menu and
+  no **Remove**: they leave the workspace when they leave the team, or when
+  the team is removed from the workspace or archived.
+- **Teams** lists the teams in the workspace, each with its role and its
+  number of members. **Add team** adds an active team with a role; every
+  member of the team holds that role here, including people who join the team
+  later. The role is changed from the menu on it. **Remove** asks first; the
+  team's members keep any role they hold here of their own or through another
+  team.
 - **History** lists who added, removed or changed the role of whom in this
-  workspace, and when, newest first.
+  workspace, teams included, and when, newest first.
 
 A member who manages a workspace without being an owner or admin is held to
 three rules:
@@ -100,7 +113,9 @@ three rules:
 1. They cannot change their own role there. They can still leave.
 2. They can give only a role whose permissions they all hold there.
 3. They can change or remove only someone whose role is within their own
-   permissions there.
+   permissions there. The same holds for a team.
+4. They cannot change the role of a team they are in. They can still remove
+   it.
 
 What they cannot do is shown turned off, with the reason next to it.
 
@@ -132,11 +147,54 @@ workspace. It lists the roles and how many people hold each.
   many lose it.
 - Permissions of modules that are turned off are not shown, and are kept.
 - **Archive** stops anyone from being given the role; its permissions are
-  kept and **Restore** brings it back. A role that anyone holds cannot be
-  archived, and **Contributor** never can. Roles are never deleted.
+  kept and **Restore** brings it back. A role that anyone holds, directly or
+  through a team, cannot be archived, and **Contributor** never can. A role
+  that a team holds in a workspace cannot be archived either, even when the
+  team or the workspace is archived: the role's row names those teams and
+  where, so you know which to change first. Roles are never deleted.
 
-A person holds at most one role in a workspace. Grants only add: there are no
-denials.
+A person holds at most one role directly in a workspace, plus the roles of
+their teams there. Their permissions there are all of these together. Grants
+only add: there are no denials.
+
+## Teams
+
+A **team** is a named group of members of the organization, such as a night
+desk or a graphics team. A team added to a workspace with a role gives that
+role to every one of its members there, for as long as they are in the team
+and the team is active.
+
+**Teams** is under **Settings** for owners and admins, and in the account menu
+(the **More** sheet on a small screen) for everyone. Every member can see the
+teams and their members. The list shows each team's leads and its number of
+members; **Active** and **Archived** switch between open and archived teams.
+
+| Action                                     | Owners and admins | Leads of the team                | Other members |
+| ------------------------------------------ | ----------------- | -------------------------------- | ------------- |
+| Create, rename, describe, archive, restore | Yes               | No                               | No            |
+| Make someone a lead, or remove a lead      | Yes               | No                               | No            |
+| Add members                                | Yes               | Yes                              | No            |
+| Remove members                             | Anyone            | Ordinary members, not themselves | No            |
+| Read the team's history                    | Yes               | Yes                              | No            |
+
+A team's page shows:
+
+- **Members**, with **Lead** next to its leads. **Add members** opens a list of
+  the organization's members to search and choose from, several at once.
+- **What membership gives**: each workspace the team is in and the role it
+  gives there. A workspace you cannot open is listed as "Another workspace",
+  without its name or number.
+- **History**, for those who may read it: who created, renamed or archived the
+  team, who joined or left it, and who became or stopped being a lead.
+
+**Archive** asks first. Its members lose what it gives them at once; its
+members, leads and workspaces are kept, and **Restore** brings them back. An
+archived team cannot be changed until it is restored.
+
+What you cannot do is shown turned off, with the reason next to it.
+
+A team has at most 500 members. When a team loses its last lead, owners and
+admins are notified.
 
 ## Switching workspace
 
@@ -201,13 +259,11 @@ names none.
 ## Access history
 
 **Access history**, under **Settings**, is for owners and admins: every change
-to workspaces, their members and workspace roles, with who made it and when,
-newest first. It can be narrowed to one workspace or one role.
+to workspaces, their members and teams, workspace roles and teams, with who
+made it and when, newest first. It can be narrowed to one workspace or one role.
 
 ## Not available yet
 
-- **Teams** cannot be members of a workspace yet. Every workspace member is
-  added one by one.
 - **Restricting items** to the people of their home workspace is not
   available yet.
 
@@ -226,11 +282,27 @@ A request names its workspace by the workspace's id in the
 | `PATCH /api/organizations/current/workspaces/:number/members/:id`      | Change a member's role with `{ "roleId": … }`                            |
 | `DELETE /api/organizations/current/workspaces/:number/members/:id`     | Remove a member, or leave                                                |
 | `GET /api/organizations/current/workspaces/:number/history`            | A workspace's access history                                             |
+| `POST /api/organizations/current/workspaces/:number/teams`             | Add a team with `{ "teamId": …, "roleId": … }`                           |
+| `PATCH /api/organizations/current/workspaces/:number/teams/:teamId`    | Change a team's role with `{ "roleId": … }`                              |
+| `DELETE /api/organizations/current/workspaces/:number/teams/:teamId`   | Remove a team from the workspace                                         |
 | `GET /api/organizations/current/workspace-roles`                       | The roles and the workspace permissions, for owners and admins           |
 | `POST /api/organizations/current/workspace-roles`                      | Create a role with `{ "name": … }`, copying `copyFrom` if given          |
 | `PATCH /api/organizations/current/workspace-roles/:roleId`             | Rename with `{ "name": … }`, archive or restore with `{ "archived": … }` |
 | `PATCH /api/organizations/current/workspace-roles/:roleId/permissions` | Change permissions with `{ "grant": […], "revoke": […] }`                |
 | `GET /api/organizations/current/access-history`                        | Every access change, for owners and admins; `workspace` or `role` narrow |
+| `GET /api/teams`                                                       | Every team, by name; archived ones only when asked                       |
+| `POST /api/teams`                                                      | Create a team with `{ "name": … }`, and `description` if given           |
+| `GET /api/teams/:teamId`                                               | A team, its members and what membership gives                            |
+| `PATCH /api/teams/:teamId`                                             | Rename, describe, archive or restore                                     |
+| `POST /api/teams/:teamId/members`                                      | Add members with `{ "userIds": […] }`                                    |
+| `PATCH /api/teams/:teamId/members/:userId`                             | Set or remove a lead with `{ "isLead": … }`                              |
+| `DELETE /api/teams/:teamId/members/:userId`                            | Remove a member                                                          |
+| `GET /api/teams/:teamId/history`                                       | The team's history                                                       |
+
+A workspace's members list gives each person `throughTeams`, the active teams
+that give them a role there. Someone there only through a team has `roleId`
+null, and `canChange` and `canRemove` false. A team's `workspaces` give
+`workspace` null for a workspace you cannot open.
 
 | Code                                      | When                                                                   |
 | ----------------------------------------- | ---------------------------------------------------------------------- |
@@ -251,3 +323,11 @@ A request names its workspace by the workspace's id in the
 | `error.workspace_role.required`           | Contributor cannot be archived                                         |
 | `error.workspace_role.name_taken`         | Another role has this name                                             |
 | `error.workspace_role.permission_unknown` | The permission is not a declared workspace permission                  |
+| `error.team.not_found`                    | No such team                                                           |
+| `error.team.archived`                     | The team is archived                                                   |
+| `error.team.name_taken`                   | Another team has this name                                             |
+| `error.team.member_exists`                | The person is already in the team                                      |
+| `error.team.member_not_found`             | The person is not in the team                                          |
+| `error.team.too_many_members`             | The team would pass 500 members                                        |
+| `error.team.workspace_exists`             | The team is already in the workspace                                   |
+| `error.team.workspace_not_found`          | The team is not in the workspace                                       |

@@ -425,9 +425,13 @@ async function onlyOpenWorkspace(
 }
 
 /**
- * The members of a workspace, or only `userId`, as the members page shows
- * them. In the organization's only open workspace no one can be removed,
- * the caller included, whoever they are.
+ * The people in a workspace, or only `userId`, as the members page shows
+ * them: its members in their own right, and those who are there only
+ * through an active team that is a member of it (#103), each with those
+ * teams. Someone there only through a team has no role of their own there
+ * and is neither changed nor removed here: they leave by leaving the team,
+ * or by the team's leaving. In the organization's only open workspace no
+ * one can be removed, the caller included, whoever they are.
  */
 async function readMembers(
   tx: Transaction,
@@ -435,29 +439,58 @@ async function readMembers(
   managed: Managed,
   userId?: string,
 ): Promise<WorkspaceMember[]> {
+  const workspaceId = managed.workspace.id;
   const { rows } = await tx.execute<{
     userId: string;
     name: string;
-    roleId: string;
+    roleId: string | null;
     organizationRole: Role;
+    throughTeams: { teamId: string; name: string }[];
     permissions: string[];
   }>(
-    sql`select wm.user_id as "userId", u.name, wm.role_id as "roleId",
+    sql`with direct as (
+          select wm.user_id, wm.role_id from core.workspace_members wm
+           where wm.org_id = ${orgId} and wm.workspace_id = ${workspaceId}
+             ${userId === undefined ? sql`` : sql`and wm.user_id = ${userId}`}
+        ), through as (
+          select tm.user_id,
+                 json_agg(json_build_object('teamId', t.id, 'name', t.name)
+                          order by t.name_key, t.id) as teams
+            from core.team_workspace tw
+            join core.team t
+              on t.org_id = tw.org_id and t.id = tw.team_id
+             and t.archived_at is null
+            join core.workspace_roles r
+              on r.org_id = tw.org_id and r.id = tw.role_id
+             and r.archived_at is null
+            join core.team_member tm
+              on tm.org_id = t.org_id and tm.team_id = t.id
+           where tw.org_id = ${orgId} and tw.workspace_id = ${workspaceId}
+             ${userId === undefined ? sql`` : sql`and tm.user_id = ${userId}`}
+           group by tm.user_id
+        ), people as (
+          select user_id from direct union select user_id from through
+        )
+        select p.user_id as "userId", u.name, d.role_id as "roleId",
                m.role as "organizationRole",
+               coalesce(th.teams, '[]'::json) as "throughTeams",
                coalesce(array(
-                 select p.permission from core.workspace_role_permissions p
-                  where p.org_id = wm.org_id and p.role_id = wm.role_id
+                 select rp.permission from core.workspace_role_permissions rp
+                  where rp.org_id = ${orgId} and rp.role_id = d.role_id
                ), '{}') as permissions
-          from core.workspace_members wm
+          from people p
           join core.membership m
-            on m.org_id = wm.org_id and m.user_id = wm.user_id
-          join auth.user u on u.id = wm.user_id
-         where wm.org_id = ${orgId} and wm.workspace_id = ${managed.workspace.id}
-           ${userId === undefined ? sql`` : sql`and wm.user_id = ${userId}`}
-         order by lower(u.name), wm.user_id`,
+            on m.org_id = ${orgId} and m.user_id = p.user_id
+          join auth.user u on u.id = p.user_id
+          left join direct d on d.user_id = p.user_id
+          left join through th on th.user_id = p.user_id
+         order by lower(u.name), p.user_id`,
   );
   const only = await onlyOpenWorkspace(tx, orgId, managed.workspace);
   return rows.map(({ permissions, ...member }) => {
+    if (member.roleId === null) {
+      return { ...member, canChange: false, canRemove: false };
+    }
     // Rule 3, and rule 1 for changing.
     const stronger = !covers(managed, permissions);
     const self = member.userId === managed.actorId;

@@ -15,7 +15,8 @@ import {
 import { noNul } from "../contracts/search.ts";
 import { id } from "./common.ts";
 import { defineRoutes } from "./routes.ts";
-import { accessHistoryCursor } from "./workspace-routes.ts";
+import { accessHistoryCursor, roleSummary } from "./workspace-routes.ts";
+import { visibleWorkspace } from "./workspaces.ts";
 
 /** The most history entries one page of a team's history holds. */
 export const TEAM_HISTORY_PAGE_MAX = 100;
@@ -31,7 +32,24 @@ export const teamSummary = team.extend({
 export type TeamSummary = z.infer<typeof teamSummary>;
 
 /**
- * One team with its members. `canManage`: the caller is an owner or admin.
+ * A workspace the team is a member of, with the role it gives every member
+ * of the team there. `workspace` is null for a workspace the viewer cannot
+ * open (another, one they are not in, or, for anyone but an owner or admin,
+ * an archived one): the page names it "Another workspace", and neither its
+ * id, its number nor its name is sent (#105, decision 11). The rows of an
+ * archived team are kept, and listed: they give nothing until it is
+ * restored.
+ */
+export const teamWorkspaceGrant = z.object({
+  workspace: visibleWorkspace.nullable(),
+  role: roleSummary,
+});
+export type TeamWorkspaceGrant = z.infer<typeof teamWorkspaceGrant>;
+
+/**
+ * One team with its members. `workspaces`: what membership gives, the
+ * workspaces it is a member of and its role in each; those the viewer can
+ * open by number, then the others. `canManage`: the caller is an owner or admin.
  * `canChangeMembers`: the caller may add and remove ordinary members, as an
  * owner, an admin or a lead of the team; never while it is archived.
  * `canReadHistory`: the caller may read the team's history, as an owner, an
@@ -40,6 +58,7 @@ export type TeamSummary = z.infer<typeof teamSummary>;
 export const teamDetail = z.object({
   team,
   members: z.array(teamMember),
+  workspaces: z.array(teamWorkspaceGrant),
   canManage: z.boolean(),
   canChangeMembers: z.boolean(),
   canReadHistory: z.boolean(),
