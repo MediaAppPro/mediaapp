@@ -139,6 +139,7 @@ async function detail(
     members,
     canManage,
     canChangeMembers: row.archivedAt === null && (canManage || leads),
+    canReadHistory: canManage || leads,
   };
 }
 
@@ -304,7 +305,34 @@ export interface TeamHistoryQuery {
   limit: number;
 }
 
-/** The team's slice of the access history, newest first. */
+/**
+ * Whether `actorId` is a lead of `teamId`. The team rows are readable by
+ * every member, so this reads them directly.
+ */
+async function leadsTeam(
+  tx: Transaction,
+  orgId: string,
+  teamId: string,
+  actorId: string,
+): Promise<boolean> {
+  const [row] = await tx
+    .select({ isLead: teamMember.isLead })
+    .from(teamMember)
+    .where(
+      and(
+        eq(teamMember.orgId, orgId),
+        eq(teamMember.teamId, teamId),
+        eq(teamMember.userId, actorId),
+      ),
+    );
+  return row?.isLead === true;
+}
+
+/**
+ * The team's slice of the access history, newest first. Only owners,
+ * admins and the team's leads read it; anyone else gets
+ * `error.permission.denied`.
+ */
 export function teamHistory(
   db: Database,
   orgId: string,
@@ -318,6 +346,12 @@ export function teamHistory(
       .from(team)
       .where(and(eq(team.orgId, orgId), eq(team.id, teamId)));
     if (!row) throw notFound();
+    if (
+      !(await managesTeams(tx)) &&
+      !(await leadsTeam(tx, orgId, teamId, actorId))
+    ) {
+      throw denied();
+    }
     const after = cursor ? splitAccessHistoryCursor(cursor) : undefined;
     const { rows } = await tx.execute<{
       id: string;

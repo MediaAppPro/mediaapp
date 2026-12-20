@@ -240,6 +240,7 @@ describe("teams", () => {
     expect(read.json()).toMatchObject({
       canManage: false,
       canChangeMembers: false,
+      canReadHistory: false,
       members: [],
     });
     const listed = await call("Plain", "GET", "/api/teams?name=news");
@@ -252,7 +253,7 @@ describe("teams", () => {
 
     // Changes made in one request share their time, so their order is not
     // fixed: compare them as sets.
-    const history = await historyOf("Plain", team.id);
+    const history = await historyOf("Admin", team.id);
     expect(history).toHaveLength(3);
     expect(history).toEqual(
       expect.arrayContaining([
@@ -285,6 +286,7 @@ describe("teams", () => {
     expect(lead.json()).toMatchObject({
       canManage: false,
       canChangeMembers: true,
+      canReadHistory: true,
     });
 
     const added = await call("Lead", "POST", `/api/teams/${teamId}/members`, {
@@ -362,7 +364,7 @@ describe("teams", () => {
       code: "error.organization.member_not_found",
     });
 
-    const history = await historyOf("Plain", teamId);
+    const history = await historyOf("Lead", teamId);
     expect(history).toHaveLength(6);
     expect(history).toEqual(
       expect.arrayContaining(
@@ -409,6 +411,29 @@ describe("teams", () => {
       "teams.member.updated",
       "teams.team.created",
     ]);
+  });
+
+  it("shows a team's history to owners, admins and its leads only", async () => {
+    const teamId = await newTeam("Lead", ["Plain"]);
+    await newTeam("Second");
+    for (const who of ["Plain", "Other", "Second"]) {
+      const refused = await call(who, "GET", `/api/teams/${teamId}/history`);
+      expect(refused.statusCode).toBe(403);
+      expect(refused.body).toBe(code("error.permission.denied"));
+      expect(
+        (await call(who, "GET", `/api/teams/${teamId}`)).json(),
+      ).toMatchObject({ canReadHistory: false });
+    }
+    for (const who of ["Lead", "Admin"]) {
+      expect(await historyOf(who, teamId)).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ action: "team.created" }),
+        ]),
+      );
+      expect(
+        (await call(who, "GET", `/api/teams/${teamId}`)).json(),
+      ).toMatchObject({ canReadHistory: true });
+    }
   });
 
   it("lets an owner remove anyone, a lead and themselves included", async () => {
@@ -565,7 +590,7 @@ describe("teams", () => {
         name: "teams.member.removed",
         payload: { teamId, userId: ids["Leaver"], isLead },
       });
-      expect((await historyOf("Plain", teamId))[0]).toEqual({
+      expect((await historyOf("Owner", teamId))[0]).toEqual({
         actorId: ids["Owner"],
         action: "member.removed",
         userId: ids["Leaver"],

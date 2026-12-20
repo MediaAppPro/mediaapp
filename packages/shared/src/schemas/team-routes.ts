@@ -34,12 +34,15 @@ export type TeamSummary = z.infer<typeof teamSummary>;
  * One team with its members. `canManage`: the caller is an owner or admin.
  * `canChangeMembers`: the caller may add and remove ordinary members, as an
  * owner, an admin or a lead of the team; never while it is archived.
+ * `canReadHistory`: the caller may read the team's history, as an owner, an
+ * admin or a lead of the team.
  */
 export const teamDetail = z.object({
   team,
   members: z.array(teamMember),
   canManage: z.boolean(),
   canChangeMembers: z.boolean(),
+  canReadHistory: z.boolean(),
 });
 export type TeamDetail = z.infer<typeof teamDetail>;
 
