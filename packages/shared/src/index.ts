@@ -145,6 +145,17 @@ export type {
   WorkspaceMember,
   WorkspaceRole,
 } from "./schemas/workspace-routes.ts";
+export {
+  TEAM_HISTORY_PAGE_MAX,
+  teamDetail,
+  teamRoutes,
+  teamSummary,
+} from "./schemas/team-routes.ts";
+export type {
+  TeamDetail,
+  TeamHistoryPage,
+  TeamSummary,
+} from "./schemas/team-routes.ts";
 export type { SessionUser } from "./schemas/session.ts";
 export { normalizeSearchText } from "./search-text.ts";
 export {

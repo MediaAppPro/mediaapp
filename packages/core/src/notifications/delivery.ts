@@ -3,10 +3,13 @@ import { type NotificationTarget, notifyInput } from "@mediaapp/shared";
 import { sql } from "drizzle-orm";
 import type { Database, Transaction } from "../db/client.ts";
 import { isModuleEnabled } from "../modules/enabled.ts";
+import type { NotificationTypeDeclaration } from "../modules/manifest.ts";
 import { type QueuedJob, writeJob } from "../modules/outbox.ts";
 import type { ModuleRegistry } from "../modules/registry.ts";
+import { CORE_ID } from "../modules/core-permissions.ts";
 import type { MembershipServices } from "../organizations/organizations.ts";
 import { usersWhoCanOpen } from "../workspaces/access.ts";
+import { CORE_NOTIFICATIONS, notificationTypesOf } from "./core-types.ts";
 
 /** Core's job that turns one `ctx.notify` into rows of the inbox. */
 export const NOTIFICATION_DELIVERY_JOB = "core.notification-delivery";
@@ -35,7 +38,7 @@ export interface NotificationDelivery {
  * is only ever the one given, never `ctx.workspace` (#105). Returns the
  * source id.
  */
-export async function writeNotification(
+export function writeNotification(
   tx: Transaction,
   registry: ModuleRegistry,
   orgId: string,
@@ -44,7 +47,48 @@ export async function writeNotification(
   type: string,
   input: unknown,
 ): Promise<string> {
-  const declared = registry.module(moduleId)?.notifications ?? {};
+  return writeDeclared(
+    tx,
+    notificationTypesOf(registry, moduleId),
+    orgId,
+    moduleId,
+    actorId,
+    type,
+    input,
+  );
+}
+
+/**
+ * Writes, in `tx`, a notification of one of core's own types (#103), with
+ * the same checks as `writeNotification`.
+ */
+export function writeCoreNotification(
+  tx: Transaction,
+  orgId: string,
+  actorId: string | null,
+  type: string,
+  input: unknown,
+): Promise<string> {
+  return writeDeclared(
+    tx,
+    CORE_NOTIFICATIONS,
+    orgId,
+    CORE_ID,
+    actorId,
+    type,
+    input,
+  );
+}
+
+async function writeDeclared(
+  tx: Transaction,
+  declared: Readonly<Record<string, NotificationTypeDeclaration>>,
+  orgId: string,
+  moduleId: string,
+  actorId: string | null,
+  type: string,
+  input: unknown,
+): Promise<string> {
   if (!Object.hasOwn(declared, type)) {
     throw new Error(
       `module "${moduleId}" sends notification "${type}", which is not under its notifications`,
@@ -132,11 +176,17 @@ export async function deliverNotification(
 ): Promise<number> {
   const { orgId } = job;
   const delivery = job.data as NotificationDelivery;
-  const declaration = registry.module(delivery.moduleId)?.notifications?.[
+  const declaration = notificationTypesOf(registry, delivery.moduleId)[
     delivery.type.slice(delivery.moduleId.length + 1)
   ];
   if (!declaration) return 0;
-  if (!(await isModuleEnabled(services, orgId, delivery.moduleId))) return 0;
+  // Core is always on; a module only while enabled.
+  if (
+    delivery.moduleId !== CORE_ID &&
+    !(await isModuleEnabled(services, orgId, delivery.moduleId))
+  ) {
+    return 0;
+  }
   const workspaceId = delivery.workspaceId ?? null;
   if ((declaration.scope === "workspace") !== (workspaceId !== null)) return 0;
   const others = delivery.to.filter((id) => id !== delivery.actorId);

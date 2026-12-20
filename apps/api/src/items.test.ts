@@ -1079,6 +1079,7 @@ describe("items", () => {
         "items.create",
         "items.update",
         "items.trash",
+        "teams.read",
       ]);
       expect(await permissions(admin.cookie)).toEqual([
         "items.read",
@@ -1087,6 +1088,8 @@ describe("items", () => {
         "items.trash",
         "items.delete",
         "items.manage",
+        "teams.read",
+        "teams.manage",
       ]);
     });
 

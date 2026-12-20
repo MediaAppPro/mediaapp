@@ -26,6 +26,7 @@ import {
   insertWorkspaceDefaults,
   recordWorkspaceDepartures,
 } from "../workspaces/workspaces.ts";
+import { lockTeamsOf, recordTeamDepartures } from "../teams/teams.ts";
 
 export interface OrganizationInput {
   name: string;
@@ -443,6 +444,8 @@ export async function removeMember(
   await holdRole(services, key);
   try {
     await withOrgContext(services.db, orgId, async (tx) => {
+      // The person's teams first, then the membership rows (#103).
+      await lockTeamsOf(tx, orgId, userId);
       // Locked in user-id order, as `changeMemberRole` locks, so a removal
       // and a role change touching the same people cannot deadlock.
       const rows = await tx
@@ -464,9 +467,11 @@ export async function removeMember(
       if (!mayRemoveMember(actor.role, target.role, actorId === userId)) {
         throw new CoreError("error.permission.denied", 403);
       }
-      // The workspace memberships go with the membership, by cascade; the
-      // access history records them first.
+      // The workspace and team memberships go with the membership, by
+      // cascade; the access history records them first, and each team the
+      // person leaves gets its `teams.member.removed` event (#103).
       await recordWorkspaceDepartures(tx, orgId, userId, actorId);
+      await recordTeamDepartures(tx, orgId, userId, actorId);
       await tx
         .delete(membership)
         .where(and(eq(membership.orgId, orgId), eq(membership.userId, userId)));

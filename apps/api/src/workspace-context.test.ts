@@ -98,7 +98,9 @@ const notes = defineModule({
       },
     );
     // Emits an event and queues a job, reads what the outbox got, and rolls
-    // back, so the relay never sees these rows.
+    // back, so the relay never sees these rows. Only this transaction's
+    // rows: they share its start time, and rows of earlier tests may not
+    // have been relayed yet.
     app.post("/emit", async (request) => {
       const ctx = moduleContext(request);
       let written: { kind: string; body: { workspaceId?: string } }[] = [];
@@ -109,7 +111,10 @@ const notes = defineModule({
           ({ rows: written } = await tx.execute<{
             kind: string;
             body: { workspaceId?: string };
-          }>(sql`select kind, body from core.outbox order by kind`));
+          }>(
+            sql`select kind, body from core.outbox
+                 where created_at = now() order by kind`,
+          ));
           throw new Error("roll back");
         })
         .catch(() => undefined);

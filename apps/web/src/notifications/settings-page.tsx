@@ -32,7 +32,12 @@ import { loadPeople } from "../items/data.ts";
 import { Failure } from "../pages/entry.tsx";
 import { Failed, Loading } from "../pages/states.tsx";
 import { actorName, notificationText } from "./data.ts";
-import { type NotificationKinds, kindOf, shownNotifications } from "./kinds.ts";
+import {
+  type NotificationKinds,
+  kindOf,
+  messagesOf,
+  shownNotifications,
+} from "./kinds.ts";
 
 const route = getRouteApi("/account/notifications");
 
@@ -127,11 +132,12 @@ function TypeRow(props: {
   const { t } = useTranslation();
   const label = useId();
   const { moduleId, name } = props.setting;
+  const { ns, prefix } = messagesOf(moduleId);
   return (
     <Item role="listitem">
       <ItemContent>
         <ItemTitle id={label} className="font-normal whitespace-normal">
-          {t(`${moduleId}.notifications.${name}.label`, { ns: moduleId })}
+          {t(`${prefix}.notifications.${name}.label`, { ns })}
         </ItemTitle>
       </ItemContent>
       <Switch
@@ -188,10 +194,8 @@ export function NotificationSettings(props: {
           />
         ) : (
           modules.map((moduleId) => {
-            const name = t(`${moduleId}.name`, {
-              ns: moduleId,
-              defaultValue: moduleId,
-            });
+            const { ns, prefix } = messagesOf(moduleId);
+            const name = t(`${prefix}.name`, { ns, defaultValue: moduleId });
             return (
               <div key={moduleId} className="flex flex-col gap-2">
                 <h3 className="ps-1 text-sm font-semibold text-muted-foreground">

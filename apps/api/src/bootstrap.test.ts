@@ -1,7 +1,7 @@
 // The bootstrap response: enabled modules and the user's permissions (#17;
 // module contract, section 15).
 import { defineModule, openSetup, type Cache } from "@mediaapp/core/host";
-import { ITEM_PERMISSIONS } from "@mediaapp/shared";
+import { ITEM_PERMISSIONS, TEAM_PERMISSIONS } from "@mediaapp/shared";
 import type { FastifyInstance } from "fastify";
 import {
   TEST_ORIGIN,
@@ -17,12 +17,16 @@ const PASSWORD = "correct horse battery";
 const URL = "/api/organizations/current/bootstrap";
 
 /** Core's own permissions, always on, listed first (#91, section 4). */
-const CORE_OWNER = Object.values(ITEM_PERMISSIONS);
+const CORE_OWNER = [
+  ...Object.values(ITEM_PERMISSIONS),
+  ...Object.values(TEAM_PERMISSIONS),
+];
 const CORE_MEMBER = [
   ITEM_PERMISSIONS.read,
   ITEM_PERMISSIONS.create,
   ITEM_PERMISSIONS.update,
   ITEM_PERMISSIONS.trash,
+  TEAM_PERMISSIONS.read,
 ];
 
 const notes = defineModule({

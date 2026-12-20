@@ -6,7 +6,7 @@ import { dateTimeFormat, formatDay } from "@mediaapp/ui";
 import type { TFunction } from "i18next";
 import type { Api } from "../api.ts";
 import { loadPeople } from "../items/data.ts";
-import { type NotificationKinds, kindOf } from "./kinds.ts";
+import { type NotificationKinds, kindOf, messagesOf } from "./kinds.ts";
 
 /** How many notifications the panel shows, before they are grouped. */
 export const PANEL_LIMIT = 30;
@@ -253,8 +253,9 @@ export function notificationText(
     else if (typeof value === "number") values[name] = value;
   }
   const { count } = notification.params;
-  return t(`${known.moduleId}.notifications.${known.type}`, {
-    ns: known.moduleId,
+  const { ns, prefix } = messagesOf(known.moduleId);
+  return t(`${prefix}.notifications.${known.type}`, {
+    ns,
     replace: { ...values, actor: isolate(actor) },
     ...(typeof count === "number" ? { count } : {}),
   });

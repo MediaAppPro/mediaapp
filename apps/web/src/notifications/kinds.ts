@@ -15,24 +15,46 @@ export interface KnownKind {
 
 export type NotificationKinds = ReadonlyMap<string, KnownKind>;
 
-/** The types of the enabled modules, by full key. */
+/** The id core's own notifications are sent under. */
+export const CORE_SENDER = "core";
+
+/**
+ * Core's own types (#103). Core is always on, so they are always known.
+ * There is no team page yet, so they open nothing.
+ */
+const CORE_KINDS: Readonly<Record<string, NotificationKind>> = {
+  team_no_lead: { to: () => "" },
+};
+
+/**
+ * Where a sender's messages are: a module's in its own namespace under its
+ * id, core's in the app's under `app.core`.
+ */
+export function messagesOf(moduleId: string): { ns: string; prefix: string } {
+  return moduleId === CORE_SENDER
+    ? { ns: "app", prefix: "app.core" }
+    : { ns: moduleId, prefix: moduleId };
+}
+
+/** The types of core and of the enabled modules, by full key. */
 export function notificationKindsFor(
   modules: readonly WebModule[],
   bootstrap: Pick<Bootstrap, "modules">,
 ): Map<string, KnownKind> {
   const enabled = new Set(bootstrap.modules);
   return new Map(
-    modules
-      .filter((module) => enabled.has(module.id))
-      .flatMap((module) =>
-        Object.entries(module.notifications ?? {}).map(
-          ([type, kind]) =>
-            [`${module.id}.${type}`, { moduleId: module.id, type, kind }] as [
-              string,
-              KnownKind,
-            ],
-        ),
+    [
+      { id: CORE_SENDER, notifications: CORE_KINDS },
+      ...modules.filter((module) => enabled.has(module.id)),
+    ].flatMap((module) =>
+      Object.entries(module.notifications ?? {}).map(
+        ([type, kind]) =>
+          [`${module.id}.${type}`, { moduleId: module.id, type, kind }] as [
+            string,
+            KnownKind,
+          ],
       ),
+    ),
   );
 }
 
