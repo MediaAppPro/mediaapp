@@ -7,6 +7,7 @@ import {
   loadErrorReporter,
   readErrorReportingConfig,
 } from "@mediaapp/core/host";
+import { DrizzleQueryError } from "drizzle-orm/errors";
 import { buildApp } from "../app.ts";
 
 const logs = process.argv[2] === "logs";
@@ -47,6 +48,19 @@ app.get("/logs", (request) => {
   );
   request.log.warn("password: probe-prose-password");
   request.log.error({ err: new Error("probe error record") }, "probe failed");
+  // A failed query, as Fastify's error handler logs it: its bound values
+  // and the driver's details must not leave.
+  const cause = Object.assign(new Error("duplicate key"), {
+    detail: "Key (token)=(probe-detail-value) already exists.",
+  });
+  request.log.error(
+    new DrizzleQueryError(
+      'insert into "auth"."session" ("token") values ($1)',
+      ["probe-param-value"],
+      cause,
+    ),
+    "query failed",
+  );
   return { ok: true };
 });
 await app.inject({

@@ -47,6 +47,7 @@ describe("Sentry logs from pino", () => {
         ["info", "probe info record"],
         ["warn", `password: ${FILTERED}`],
         ["error", "probe failed"],
+        ["error", "query failed"],
         ["info", "request completed"],
       ]);
     });
@@ -70,6 +71,8 @@ describe("Sentry logs from pino", () => {
         "probe-prose-password",
         "probe-query-token",
         "203.0.113.7",
+        "probe-param-value",
+        "probe-detail-value",
       ]) {
         expect(sent).not.toContain(secret);
       }
@@ -79,6 +82,10 @@ describe("Sentry logs from pino", () => {
         url: "/logs",
         remoteAddress: FILTERED,
       });
+      const failed = records.find((r) => r.body === "query failed");
+      expect(
+        Object.keys(JSON.parse(String(failed?.attributes["err"]?.value))),
+      ).toEqual(["type", "message", "stack"]);
       expect(records[1]?.attributes["database"]?.value).toBe(
         `postgres://${FILTERED}@db/app`,
       );

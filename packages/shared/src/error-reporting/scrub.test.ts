@@ -528,6 +528,18 @@ describe("createScrubber", () => {
       }
     });
 
+    it("removes the bound values of a failed query, in a message and a stack", () => {
+      const message =
+        'Failed query: insert into "auth"."session" ("token") values ($1)\nparams: tok-value-1,line two';
+      const stack = `Error: ${message}\n    at insert (db.ts:1:1)`;
+      expect(scrubber.log({ message }).message).toBe(
+        `Failed query: insert into "auth"."session" ("token") values ($1)\nparams: ${FILTERED}`,
+      );
+      const scrubbed = scrubber.log({ stack }).stack;
+      expect(scrubbed).not.toContain("tok-value-1");
+      expect(scrubbed).toContain("\n    at insert (db.ts:1:1)");
+    });
+
     it("leaves versions, times and names alone", () => {
       for (const message of [
         "at node_modules/.bun/fastify@5.12.8/node_modules/fastify/fastify.js:85:3",

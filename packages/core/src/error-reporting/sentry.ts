@@ -92,6 +92,33 @@ function integrationsFor(config: Pick<ErrorReportingConfig, "logs">) {
   ];
 }
 
+/**
+ * pino's `err` serializer keeps an error's own fields: a failed query's
+ * `params` and `query`, the database driver's `detail`, a Valkey command's
+ * `args`. A log record keeps only an error's type, message and stack, as an
+ * event does.
+ */
+function withErrorBasics<T extends { attributes?: Record<string, unknown> }>(
+  log: T,
+): T {
+  if (!log.attributes) return log;
+  const attributes = Object.fromEntries(
+    Object.entries(log.attributes).map(([key, value]) => {
+      if (
+        typeof value !== "object" ||
+        value === null ||
+        typeof (value as { message?: unknown }).message !== "string" ||
+        typeof (value as { stack?: unknown }).stack !== "string"
+      ) {
+        return [key, value];
+      }
+      const { type, message, stack } = value as Record<string, unknown>;
+      return [key, { type, message, stack }];
+    }),
+  );
+  return { ...log, attributes };
+}
+
 export function createSentryReporter(
   config: ErrorReportingConfig,
   options: SentryReporterOptions,
@@ -128,7 +155,8 @@ export function createSentryReporter(
     // The SDK has no switch for logs: whatever calls `Sentry.logger` is
     // sent. SENTRY_LOGS decides here too, not only by adding pino's
     // integration.
-    beforeSendLog: (log) => (config.logs ? scrubber.log(log) : null),
+    beforeSendLog: (log) =>
+      config.logs ? scrubber.log(withErrorBasics(log)) : null,
     ...(options.transport ? { transport: options.transport } : {}),
   });
 

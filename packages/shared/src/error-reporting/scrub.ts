@@ -100,6 +100,10 @@ const AUTHORIZATION =
 const TOKEN_PATH =
   /(\/(?:reset-password|verify-email|magic-link|invite)\/)[^/?#\s"'<>]{1,4096}/gi;
 
+// Drizzle's failed-query message ends with the query's bound values,
+// `Failed query: …\nparams: …`: up to the first stack frame, or the end.
+const QUERY_PARAMS = /(^|\n)params: [\s\S]{0,4096}?(?=\n\s{1,16}at |$)/g;
+
 // An email address, also with its `@` URL-encoded.
 const EMAIL =
   /[\w.+-]{1,64}(?:@|%40)[a-z0-9-]{1,63}(?:\.[a-z0-9-]{1,63}){0,8}\.[a-z]{2,24}/gi;
@@ -289,6 +293,7 @@ export function createScrubber(options: ScrubOptions): Scrubber {
           ? `${mark}${name}=${FILTERED}`
           : match,
       )
+      .replace(QUERY_PARAMS, `$1params: ${FILTERED}`)
       .replace(PROSE_SECRET, proseSecret)
       .replace(TOKEN_PATH, `$1${FILTERED}`);
     if (!options.sendPii) {
