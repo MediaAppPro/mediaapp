@@ -10,6 +10,7 @@ import type { i18n } from "i18next";
 import { type ReactNode, useEffect, useState } from "react";
 import { I18nextProvider, useTranslation } from "react-i18next";
 import { type Api, ApiError } from "./api.ts";
+import type { ErrorIds, ErrorSink } from "./error-forwarder.ts";
 import { errorMessage } from "./explain.ts";
 import { loadModuleMessages } from "./i18n.ts";
 import { directionOf } from "./locale.ts";
@@ -113,6 +114,26 @@ export interface SessionOptions {
    * Without one, as in tests, the bootstrap's own workspace is used.
    */
   workspace?: WorkspaceChoice;
+  /**
+   * Error reporting (#140): told who is signed in at each step, and why a
+   * step could not load. Without it, as in tests, nothing is reported.
+   */
+  errors?: Pick<ErrorSink, "identify" | "report">;
+}
+
+/** Who is signed in at a step, for the tags of error reports. */
+export function errorIdsOf(state: SessionState | "failed"): ErrorIds {
+  if (state === "failed") return {};
+  switch (state.status) {
+    case "ready":
+      return { userId: state.user.id, orgId: state.bootstrap.orgId };
+    case "organizations":
+      return { userId: state.user.id };
+    case "invitation":
+      return state.user ? { userId: state.user.id } : {};
+    default:
+      return {};
+  }
 }
 
 /** A step of the session, with the app's router once the session is ready. */
@@ -174,7 +195,12 @@ export async function open(
   /** Why it failed, for a `failed` state whose reason is known. */
   error?: unknown,
 ): Promise<Opened> {
-  if (state === "failed") return { state, router: null, error };
+  if (state === "failed") {
+    // The error report drops expected refusals; see `error-reporting.ts`.
+    if (error !== undefined) options.errors?.report(error);
+    return { state, router: null, error };
+  }
+  options.errors?.identify(errorIdsOf(state));
   if (state.status === "ready" || state.status === "organizations") {
     await applyProfile(options.i18n, state.user);
   }

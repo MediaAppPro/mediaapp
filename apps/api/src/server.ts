@@ -23,14 +23,15 @@ import {
   syncMultiTenant,
 } from "@mediaapp/core/host";
 import { buildApp } from "./app.ts";
-import { readRelease } from "./error-reporting.ts";
+import { browserErrorReportingOf, readRelease } from "./error-reporting.ts";
 import { installed } from "./modules.ts";
 
 const env = loadEnv();
 // Before the Fastify instance is created. Without SENTRY_DSN this is the
 // no-op reporter and the Sentry SDK is never loaded.
+const release = readRelease();
 const errorReporter = await loadErrorReporter(env.errorReporting, {
-  release: readRelease(),
+  release,
   secrets: secretValuesOf(process.env),
 });
 let reportConnectionError: (error: Error) => void = () => undefined;
@@ -81,7 +82,10 @@ const app = buildApp(
       ? {}
       : { slowTransactionMs: SLOW_TRANSACTION_MS }),
   },
-  errorReporter,
+  {
+    reporter: errorReporter,
+    browser: browserErrorReportingOf(env.errorReporting, release),
+  },
 );
 // Events and jobs: the outbox relay and the workers.
 const queueConnection = createQueueConnection(env.cacheUrl);
