@@ -1,4 +1,10 @@
 export { appError } from "./errors.ts";
+export {
+  FILTERED,
+  MAX_STRING_LENGTH,
+  createScrubber,
+} from "./error-reporting/scrub.ts";
+export type { ScrubOptions, Scrubber } from "./error-reporting/scrub.ts";
 export { LOCALES } from "./locales.ts";
 export type { Locale } from "./locales.ts";
 export type {

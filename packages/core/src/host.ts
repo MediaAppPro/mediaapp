@@ -37,6 +37,13 @@ export {
 export { ROLES } from "./db/schema.ts";
 export type { Role } from "./db/schema.ts";
 export { loadEnv } from "./env.ts";
+export {
+  readErrorReportingConfig,
+  secretValuesOf,
+} from "./error-reporting/config.ts";
+export type { ErrorReportingConfig } from "./error-reporting/config.ts";
+export { noopErrorReporter } from "./error-reporting/reporter.ts";
+export type { ErrorReporter, ErrorTags } from "./error-reporting/reporter.ts";
 export type { Env } from "./env.ts";
 export type {
   EmailConfig,
