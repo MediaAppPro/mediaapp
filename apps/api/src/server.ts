@@ -15,15 +15,24 @@ import {
   emailServiceFor,
   ModuleMigrationError,
   loadEnv,
+  loadErrorReporter,
   migrateCore,
   migrateModules,
   openSetup,
+  secretValuesOf,
   syncMultiTenant,
 } from "@mediaapp/core/host";
 import { buildApp } from "./app.ts";
+import { readRelease } from "./error-reporting.ts";
 import { installed } from "./modules.ts";
 
 const env = loadEnv();
+// Before the Fastify instance is created. Without SENTRY_DSN this is the
+// no-op reporter and the Sentry SDK is never loaded.
+const errorReporter = await loadErrorReporter(env.errorReporting, {
+  release: readRelease(),
+  secrets: secretValuesOf(process.env),
+});
 let reportConnectionError: (error: Error) => void = () => undefined;
 const database = createDatabase({
   url: env.databaseUrl,
@@ -72,6 +81,7 @@ const app = buildApp(
       ? {}
       : { slowTransactionMs: SLOW_TRANSACTION_MS }),
   },
+  errorReporter,
 );
 // Events and jobs: the outbox relay and the workers.
 const queueConnection = createQueueConnection(env.cacheUrl);
@@ -85,6 +95,7 @@ const runtime = createModuleRuntime({
   registry: app.modules,
   connection: queueConnection,
   log: app.log,
+  errorReporter,
   email: {
     service: email,
     kinds: coreEmailKinds({ db: database.db, publicUrl }),
@@ -100,8 +111,13 @@ const dailyJobs = createDailyJobs({
   connection: queueConnection,
   jobs: coreDailyJobs(database.db),
   log: app.log,
+  errorReporter,
 });
 app.addHook("onClose", () => dailyJobs.close());
+// Sends the reports still queued when the server closes.
+app.addHook("onClose", async () => {
+  await errorReporter.flush(2_000);
+});
 
 // Email never stops boot. An invalid value turns it off, with one line that
 // names the variable and the reason, never the value.
@@ -131,6 +147,7 @@ try {
   // setup. This is the only secret ever written to the log.
   const setupToken = await openSetup(database.db);
   if (setupToken) {
+    errorReporter.redact(setupToken);
     app.log.warn(
       `First-run setup is open. Use this setup token to create the first account and organization: ${setupToken} . It replaces any token printed earlier, including by other API instances.`,
     );
@@ -152,6 +169,8 @@ try {
     app.log.fatal(error.message);
   } else {
     app.log.error(error);
+    errorReporter.capture(error, { tags: { component: "startup" } });
   }
+  await errorReporter.flush(2_000);
   process.exit(1);
 }

@@ -6,6 +6,7 @@ import {
   type Cooldown,
   type Database,
   type EmailService,
+  type ErrorReporter,
   type ModuleWorkspace,
   type Role,
   acceptInvitation,
@@ -23,6 +24,7 @@ import {
   listMemberNames,
   listMembers,
   listOrganizations,
+  noopErrorReporter,
   openableWorkspace,
   previewInvitation,
   renewInvitation,
@@ -37,6 +39,7 @@ import {
 } from "@mediaapp/shared";
 import { fromNodeHeaders } from "better-auth/node";
 import { cleanAuthSuccess, translateAuthError } from "./auth-errors.ts";
+import { captureContextOf, tagRequest } from "./error-reporting.ts";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 
 export interface AuthServices {
@@ -132,6 +135,7 @@ export function createAccess(services: AuthServices): Access {
   const requireSession = async (request: FastifyRequest) => {
     const session = await getSession(request);
     if (!session) throw new CoreError("error.auth.unauthenticated", 401);
+    tagRequest(request, { user_id: session.user.id });
     return session;
   };
 
@@ -141,6 +145,7 @@ export function createAccess(services: AuthServices): Access {
     const session = await requireSession(request);
     const orgId = session.session.activeOrgId;
     if (!orgId) throw new CoreError("error.organization.not_selected", 409);
+    tagRequest(request, { org_id: orgId });
     const role = await findRole(services, orgId, session.user.id);
     if (!role) {
       await setActiveOrganization(auth, session.session.token, null);
@@ -202,6 +207,7 @@ function forwardHeaders(headers: Headers, reply: FastifyReply): void {
 export function registerAuth(
   app: FastifyInstance,
   services: AuthServices,
+  errorReporter: ErrorReporter = noopErrorReporter,
 ): void {
   const { db, auth, multiTenant } = services;
   /** A new organization gets the defaults of these (#105, section 3). */
@@ -246,7 +252,14 @@ export function registerAuth(
           await services.cache.ping();
         } catch (error) {
           services.onCacheError?.("ping", error);
-          throw new CoreError("error.service.unavailable", 503);
+          throw new CoreError(
+            "error.service.unavailable",
+            503,
+            {},
+            {
+              cause: error,
+            },
+          );
         }
       }
       // Rate limits are per client address. Replace whatever the client
@@ -272,6 +285,14 @@ export function registerAuth(
           request.log.warn(
             { betterAuthCode: translated.unmapped, path: url.pathname },
             "Better Auth error without a mapped code",
+          );
+        }
+        if (translated.status >= 500) {
+          // Better Auth caught the error itself; only its status is known.
+          // Its body is not attached: it can repeat what was sent.
+          errorReporter.capture(
+            new Error(`Better Auth answered ${response.status}`),
+            captureContextOf(request),
           );
         }
         const retryAfter = translated.body.params["retryAfter"];

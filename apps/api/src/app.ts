@@ -1,8 +1,10 @@
 import {
   CoreError,
+  type ErrorReporter,
   type ModuleManifest,
   type ModuleRegistry,
   createModuleRegistry,
+  noopErrorReporter,
 } from "@mediaapp/core/host";
 import {
   hasZodFastifySchemaValidationErrors,
@@ -23,6 +25,7 @@ import { translateAuthError } from "./auth-errors.ts";
 import { type AuthServices, createAccess, registerAuth } from "./auth.ts";
 import { registerBootstrap } from "./bootstrap.ts";
 import { registerEmail } from "./email.ts";
+import { captureContextOf, registerErrorTags } from "./error-reporting.ts";
 import { registerItems } from "./items.ts";
 import { registerModuleAdmin } from "./module-admin.ts";
 import { mountModuleRoutes } from "./module-routes.ts";
@@ -80,16 +83,18 @@ function requestIssues(
  * Builds the API. Checking the installed modules comes first, so a build
  * whose modules cannot run together never starts serving. Without `services`
  * only the routes that need no database are registered, and module routes
- * are not mounted.
+ * are not mounted. Errors that end in a 5xx answer go to `errorReporter`.
  */
 export function buildApp(
   options: FastifyServerOptions = {},
   modules: readonly ModuleManifest[] = installed,
   services?: AuthServices,
+  errorReporter: ErrorReporter = noopErrorReporter,
 ) {
   const registry = createModuleRegistry(modules);
   const app = Fastify(options);
   app.decorate("modules", registry);
+  if (errorReporter !== noopErrorReporter) registerErrorTags(app);
 
   // Every route schema is a Zod schema from packages/shared.
   app.setValidatorCompiler(validatorCompiler);
@@ -98,6 +103,7 @@ export function buildApp(
   // Responses carry codes, never text; the frontend translates them.
   app.setErrorHandler((error, request, reply) => {
     if (error instanceof CoreError) {
+      if (error.report) errorReporter.capture(error, captureContextOf(request));
       return reply.status(error.status).send(error.toJSON());
     }
     // Better Auth errors raised by core's routes, such as a failed sign-in
@@ -113,6 +119,9 @@ export function buildApp(
           { betterAuthCode: translated.unmapped, path: request.url },
           "Better Auth error without a mapped code",
         );
+      }
+      if (translated.status >= 500) {
+        errorReporter.capture(error, captureContextOf(request));
       }
       return reply.status(translated.status).send(translated.body);
     }
@@ -135,6 +144,7 @@ export function buildApp(
         .send({ code: "error.request.invalid", params: {} });
     }
     request.log.error(error);
+    errorReporter.capture(error, captureContextOf(request));
     return reply.status(500).send({ code: "error.internal", params: {} });
   });
 
@@ -145,7 +155,7 @@ export function buildApp(
   app.get("/health", async () => ({ status: "ok" }));
 
   if (services) {
-    registerAuth(app, services);
+    registerAuth(app, services, errorReporter);
     const access = createAccess(services);
     registerProfile(app, services, access);
     registerEmail(app, services, access);

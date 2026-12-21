@@ -378,7 +378,11 @@ describe("modules", () => {
           "notes",
           false,
         ),
-      ).rejects.toMatchObject({ code: "error.service.unavailable" });
+      ).rejects.toMatchObject({
+        code: "error.service.unavailable",
+        report: true,
+        cause: expect.any(Error) as unknown,
+      });
       expect(
         await isModuleEnabled(
           { db: database.client.db, cache: down },

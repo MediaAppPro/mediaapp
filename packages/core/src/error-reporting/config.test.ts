@@ -1,6 +1,7 @@
 import { loadEnv } from "../env.ts";
 import { readErrorReportingConfig, secretValuesOf } from "./config.ts";
 import { noopErrorReporter } from "./reporter.ts";
+import { sendTestError } from "./load.ts";
 
 const DSN = "https://abc123@o42.ingest.sentry.io/4507";
 const WEB_DSN = "https://def456@sentry.example.com/sentry/12";
@@ -181,8 +182,19 @@ describe("secretValuesOf", () => {
 describe("noopErrorReporter", () => {
   it("accepts errors and flushes at once", async () => {
     expect(() =>
-      noopErrorReporter.capture(new Error("x"), { org_id: "o" }),
+      noopErrorReporter.capture(new Error("x"), { tags: { org_id: "o" } }),
     ).not.toThrow();
     await expect(noopErrorReporter.flush(1000)).resolves.toBe(true);
+  });
+});
+
+describe("sendTestError", () => {
+  it("sends nothing and says why without SENTRY_DSN", async () => {
+    await expect(
+      sendTestError(readErrorReportingConfig({}), {
+        release: "mediaapp@0.0.0",
+        secrets: [],
+      }),
+    ).resolves.toEqual({ failure: "SENTRY_DSN is not set" });
   });
 });

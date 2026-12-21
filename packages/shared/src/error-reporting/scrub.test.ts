@@ -303,6 +303,15 @@ describe("createScrubber", () => {
       );
     });
 
+    it("replaces a secret added after it was made", () => {
+      const later = createScrubber({ sendPii: true });
+      later.addSecret("setup-tok-91c4e2");
+      expect(
+        later.log({ message: "Use this setup token: setup-tok-91c4e2 ." })
+          .message,
+      ).not.toContain("setup-tok-91c4e2");
+    });
+
     it("replaces a URL-encoded secret", () => {
       const withSecret = createScrubber({
         secrets: ["p@ss word!"],
@@ -341,6 +350,20 @@ describe("createScrubber", () => {
       const scrubbed = scrubber.log({ message: "a".repeat(400_000) });
       expect(performance.now() - started).toBeLessThan(500);
       expect(scrubbed.message.length).toBeLessThan(MAX_STRING_LENGTH + 20);
+    });
+
+    it("leaves the SDK's own processing data untouched", () => {
+      const metadata = {
+        dynamicSamplingContext: { trace_id: "t", public_key: "abc123" },
+      };
+      const scrubbed = scrubber.event({
+        message: "m",
+        sdkProcessingMetadata: metadata,
+        extra: { sdkProcessingMetadata: { api_key: "k" } },
+      });
+      expect(scrubbed.sdkProcessingMetadata).toBe(metadata);
+      // Only at the top: the same name deeper is ordinary data.
+      expect(scrubbed.extra.sdkProcessingMetadata.api_key).toBe(FILTERED);
     });
 
     it("keeps at most a fixed number of items and fields", () => {
@@ -466,8 +489,25 @@ describe("createScrubber", () => {
         ["the secret=abc was wrong", `the secret=${FILTERED} was wrong`],
         ["api key xyz-123, retrying", `api key ${FILTERED}, retrying`],
         ["API_KEY = xyz-123", `API_KEY = ${FILTERED}`],
+        ["password: swordfish", `password: ${FILTERED}`],
+        ["password is Hunter2", `password is ${FILTERED}`],
+        ["password is letmein", `password is ${FILTERED}`],
+        ["login with password swordfish", `login with password ${FILTERED}`],
+        ["token abcdefghij", `token ${FILTERED}`],
       ] as const) {
         expect(withPii.breadcrumb({ message }).message).toBe(expected);
+      }
+    });
+
+    it("leaves a plain word after a secret word in a sentence", () => {
+      for (const message of [
+        "password reset email sent",
+        "the token expired",
+        "Token Expired for this session",
+        "password is required",
+        "the password was wrong",
+      ]) {
+        expect(withPii.breadcrumb({ message }).message).toBe(message);
       }
     });
 
@@ -493,6 +533,8 @@ describe("createScrubber", () => {
         "at node_modules/.bun/fastify@5.12.8/node_modules/fastify/fastify.js:85:3",
         "Bun 1.4.5 on Node.js v24.12.0, pino 10.4.0",
         "@sentry/node@11.28.0 started at 12:30:45",
+        // V8's version, as Node.js reports it on every event and span.
+        "13.6.233.10-node.20",
         "std::vec and Foo::bar",
       ]) {
         expect(scrubber.breadcrumb({ message }).message).toBe(message);

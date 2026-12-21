@@ -31,6 +31,11 @@ export interface Scrubber {
   breadcrumb<T extends object>(breadcrumb: T): T;
   /** A log record, before it is sent. Returns a scrubbed copy. */
   log<T extends object>(log: T): T;
+  /**
+   * Adds a value that must never be sent, known only after start, such as
+   * the first-run setup token.
+   */
+  addSecret(value: string): void;
 }
 
 // A key that names a secret: its value is replaced whatever it is. Matched
@@ -100,19 +105,28 @@ const EMAIL =
   /[\w.+-]{1,64}(?:@|%40)[a-z0-9-]{1,63}(?:\.[a-z0-9-]{1,63}){0,8}\.[a-z]{2,24}/gi;
 
 // A secret word in prose followed by its value: `password hunter2`,
-// `token is abc`, `api key: xyz`, `secret=s`.
+// `token is abc`, `api key: xyz`, `secret=s`. After `:` or `=` the value is
+// always replaced. After a space or `is`, only the words that commonly follow
+// in a sentence are left alone, so `the token expired` and `password reset
+// email sent` stay readable; see `proseSecret`.
 const PROSE_SECRET =
   /\b(password|passwd|token|secret|api[-_ ]?key)\b(\s{0,8}[:=]\s{0,8}|\s{1,8}is\s{1,8}|\s{1,8})([^\s,;"'<>&]{1,4096})/gi;
 
 // An IPv4 address. Not after `@`, `.` or a word character, so versions in
 // paths (`fastify@5.12.8`) and version numbers are left alone.
 const IPV4 =
-  /(?<![\w.@-])(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?![\w.])/g;
+  /(?<![\w.@-])(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?![\w.-])/g;
 
 // An IPv6 address: eight groups, or fewer with `::`, optionally ending in an
 // IPv4 address. Times (`12:30:45`) and names (`std::vec`) do not match.
 const IPV6 =
   /(?<![\w:.])(?:(?:[0-9a-f]{1,4}:){7}[0-9a-f]{1,4}|(?:[0-9a-f]{1,4}:){0,7}[0-9a-f]{0,4}::(?:[0-9a-f]{1,4}:){0,7}(?:[0-9a-f]{1,4}|(?:\d{1,3}\.){3}\d{1,3})?)(?![\w:.])/gi;
+
+// The SDK's own data on an event: the trace header of the envelope
+// (`dynamicSamplingContext`, with the DSN's public key) and the scopes. It is
+// read when the envelope is built and is never part of the payload, so it
+// passes through untouched, by reference.
+const SDK_METADATA = "sdkProcessingMetadata";
 
 // The most items of an array and fields of an object that are kept.
 const MAX_ITEMS = 1000;
@@ -163,12 +177,74 @@ function cut(value: string, length: number): string {
   return value.length > length ? value.slice(0, length) + TRUNCATED : value;
 }
 
+// Words that follow a secret word in an ordinary sentence. Any other value
+// is replaced, so a password made of letters only is still caught.
+const SENTENCE_WORDS = new Set([
+  "a",
+  "an",
+  "and",
+  "changed",
+  "does",
+  "empty",
+  "expired",
+  "for",
+  "from",
+  "has",
+  "hash",
+  "in",
+  "incorrect",
+  "invalid",
+  "is",
+  "length",
+  "link",
+  "mismatch",
+  "missing",
+  "must",
+  "not",
+  "of",
+  "or",
+  "policy",
+  "refresh",
+  "required",
+  "reset",
+  "revoked",
+  "rotated",
+  "sent",
+  "the",
+  "to",
+  "too",
+  "updated",
+  "was",
+  "with",
+  "wrong",
+]);
+
+function proseSecret(
+  _match: string,
+  word: string,
+  separator: string,
+  value: string,
+): string {
+  const assigned = /[:=]/.test(separator);
+  return assigned || !SENTENCE_WORDS.has(value.toLowerCase())
+    ? `${word}${separator}${FILTERED}`
+    : `${word}${separator}${value}`;
+}
+
 export function createScrubber(options: ScrubOptions): Scrubber {
   // Longest first, so a secret that contains another is replaced whole.
-  const secrets = [...new Set(options.secrets ?? [])]
-    .filter((secret) => secret.length > 0)
-    .flatMap((secret) => [secret, encodeURIComponent(secret)])
-    .sort((a, b) => b.length - a.length);
+  let secrets: string[] = [];
+  function addSecrets(values: readonly string[]): void {
+    secrets = [
+      ...new Set([
+        ...secrets,
+        ...values
+          .filter((secret) => secret.length > 0)
+          .flatMap((secret) => [secret, encodeURIComponent(secret)]),
+      ]),
+    ].sort((a, b) => b.length - a.length);
+  }
+  addSecrets(options.secrets ?? []);
 
   function isPersonal(key: string, parent: string): boolean {
     if (options.sendPii || !key) return false;
@@ -213,7 +289,7 @@ export function createScrubber(options: ScrubOptions): Scrubber {
           ? `${mark}${name}=${FILTERED}`
           : match,
       )
-      .replace(PROSE_SECRET, `$1$2${FILTERED}`)
+      .replace(PROSE_SECRET, proseSecret)
       .replace(TOKEN_PATH, `$1${FILTERED}`);
     if (!options.sendPii) {
       result = result
@@ -278,6 +354,10 @@ export function createScrubber(options: ScrubOptions): Scrubber {
   ): Data {
     const copy: Data = {};
     for (const field of Object.keys(value).slice(0, MAX_ITEMS)) {
+      if (depth === 0 && field === SDK_METADATA) {
+        copy[field] = readField(value, field);
+        continue;
+      }
       // Field names are text too: a map can be keyed by an email address.
       copy[text(field)] = walk(
         readField(value, field),
@@ -345,5 +425,6 @@ export function createScrubber(options: ScrubOptions): Scrubber {
     },
     breadcrumb: scrub,
     log: scrub,
+    addSecret: (value) => addSecrets([value]),
   };
 }

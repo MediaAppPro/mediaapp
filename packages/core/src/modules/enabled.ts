@@ -101,7 +101,7 @@ async function holdEnabled(
     await cache.set(key, "", "EX", ENABLED_TTL_SECONDS);
   } catch (error) {
     onCacheError?.("set", error);
-    throw new CoreError("error.service.unavailable", 503);
+    throw new CoreError("error.service.unavailable", 503, {}, { cause: error });
   }
 }
 

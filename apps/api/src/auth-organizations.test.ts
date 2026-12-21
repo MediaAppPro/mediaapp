@@ -732,7 +732,11 @@ describe("organizations and invitations", () => {
           await userId("owner2@gamma.example"),
           await userId("leaver4@gamma.example"),
         ),
-      ).rejects.toMatchObject({ code: "error.service.unavailable" });
+      ).rejects.toMatchObject({
+        code: "error.service.unavailable",
+        report: true,
+        cause: expect.any(Error) as unknown,
+      });
       down.disconnect();
       expect(await membershipCount(orgC, "leaver4@gamma.example")).toBe(1);
     });
