@@ -65,7 +65,9 @@ describe(`Reported errors keep their own scope (${runtimeName()})`, () => {
       const tags = events[0]?.tags ?? {};
       expect(tags["user_id"]).toBe(sent.userId);
       expect(tags["org_id"]).toBe(sent.orgId);
-      expect(tags["request_id"]).toMatch(/^req-/);
+      expect(tags["request_id"]).toMatch(
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+      );
       requestIds.add(tags["request_id"] ?? "");
     }
     expect(requestIds.size).toBe(result.requests.length);

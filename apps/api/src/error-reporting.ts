@@ -4,7 +4,13 @@
 // on the runtime publishing Node's HTTP diagnostics channels (Bun 1.4 does
 // not), so tags and traces never cross between requests, on Bun or Node.js.
 import { readFileSync } from "node:fs";
-import type { CaptureContext } from "@mediaapp/core/host";
+import type { ZodTypeProvider } from "@fastify/type-provider-zod";
+import type { CaptureContext, ErrorReportingConfig } from "@mediaapp/core/host";
+import {
+  type BrowserErrorReporting,
+  REQUEST_ID_HEADER,
+  errorReportingRoutes,
+} from "@mediaapp/shared";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 
 /**
@@ -31,14 +37,48 @@ declare module "fastify" {
 }
 
 /**
- * Gives every request its own tags, starting with its request id. Only
- * registered when errors are reported, so an install without a DSN runs no
- * extra hook.
+ * What the web app is told: null without SENTRY_WEB_DSN. The server's own
+ * DSN is never part of it.
+ */
+export function browserErrorReportingOf(
+  config: ErrorReportingConfig,
+  release: string,
+): BrowserErrorReporting | null {
+  if (!config.webDsn) return null;
+  return {
+    dsn: config.webDsn,
+    environment: config.environment,
+    release,
+    sendPii: config.sendPii,
+    tracesSampleRate: config.tracesSampleRate,
+  };
+}
+
+/**
+ * The web app's settings. Public, because the sign-in and setup pages report
+ * their errors too, and needs no database.
+ */
+export function registerErrorReportingRoute(
+  app: FastifyInstance,
+  browser: BrowserErrorReporting | null,
+): void {
+  app.withTypeProvider<ZodTypeProvider>().route({
+    ...errorReportingRoutes.getErrorReporting,
+    handler: async () => browser,
+  });
+}
+
+/**
+ * Gives every request its own tags, starting with its request id, and
+ * sends the id back in `x-request-id`, so the web app can tag its own event
+ * with it. Only registered when errors are reported on either side, so an
+ * install without a DSN runs no extra hook.
  */
 export function registerErrorTags(app: FastifyInstance): void {
   app.decorateRequest("errorTags", null as unknown as Record<string, string>);
-  app.addHook("onRequest", (request, _reply, done) => {
+  app.addHook("onRequest", (request, reply, done) => {
     request.errorTags = { request_id: request.id };
+    reply.header(REQUEST_ID_HEADER, request.id);
     done();
   });
 }

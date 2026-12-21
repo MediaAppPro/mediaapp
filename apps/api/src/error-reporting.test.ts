@@ -1,6 +1,10 @@
-import { CoreError, type ErrorReporter } from "@mediaapp/core/host";
+import {
+  CoreError,
+  type ErrorReporter,
+  readErrorReportingConfig,
+} from "@mediaapp/core/host";
 import { buildApp } from "./app.ts";
-import { readRelease } from "./error-reporting.ts";
+import { browserErrorReportingOf, readRelease } from "./error-reporting.ts";
 
 describe("error reporting in the API", () => {
   const reporter = {
@@ -8,7 +12,7 @@ describe("error reporting in the API", () => {
     redact: vi.fn<ErrorReporter["redact"]>(),
     flush: vi.fn<ErrorReporter["flush"]>(() => Promise.resolve(true)),
   };
-  const app = buildApp({ logger: false }, [], undefined, reporter);
+  const app = buildApp({ logger: false }, [], undefined, { reporter });
   app.get("/fails/:id", () => {
     throw new Error("boom");
   });
@@ -54,7 +58,7 @@ describe("error reporting in the API", () => {
     const [error, context] = reporter.capture.mock.calls[0] ?? [];
     expect((error as Error).message).toBe("boom");
     expect(context).toEqual({
-      tags: { request_id: expect.stringMatching(/^req-/) as unknown },
+      tags: { request_id: response.headers["x-request-id"] },
       trace: { sentryTrace: `${"a".repeat(32)}-${"b".repeat(16)}-0` },
       request: { method: "GET", url: "/fails/:id" },
     });
@@ -88,5 +92,53 @@ describe("error reporting in the API", () => {
 
   it("reads the release from the root package.json", () => {
     expect(readRelease()).toMatch(/^mediaapp@\d+\.\d+\.\d+/);
+  });
+});
+
+describe("error reporting for the web app", () => {
+  const WEB_DSN = "https://webkey@o1.ingest.sentry.io/2";
+  const config = readErrorReportingConfig({
+    SENTRY_DSN: "https://serverkey@o1.ingest.sentry.io/1",
+    SENTRY_WEB_DSN: WEB_DSN,
+    SENTRY_ENVIRONMENT: "staging",
+    SENTRY_TRACES_SAMPLE_RATE: "0.25",
+  });
+
+  it("tells the browser its own DSN and the API's release, never the server's DSN", () => {
+    const settings = browserErrorReportingOf(config, "mediaapp@1.2.3");
+    expect(settings).toEqual({
+      dsn: WEB_DSN,
+      environment: "staging",
+      release: "mediaapp@1.2.3",
+      sendPii: false,
+      tracesSampleRate: 0.25,
+    });
+    expect(JSON.stringify(settings)).not.toContain("serverkey");
+  });
+
+  it("answers null, and sends no request id, without SENTRY_WEB_DSN", async () => {
+    const app = buildApp({ logger: false }, []);
+    const response = await app.inject({ url: "/api/error-reporting" });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toBeNull();
+    expect(response.headers["x-request-id"]).toBeUndefined();
+    await app.close();
+  });
+
+  it("answers the settings without a session, and sends each request's id", async () => {
+    const browser = browserErrorReportingOf(config, "mediaapp@1.2.3");
+    const app = buildApp({ logger: false }, [], undefined, { browser });
+    const first = await app.inject({ url: "/api/error-reporting" });
+    const second = await app.inject({ url: "/health" });
+    expect(first.statusCode).toBe(200);
+    expect(first.json()).toEqual(browser);
+    const ids = [first, second].map((r) => r.headers["x-request-id"]);
+    for (const id of ids) {
+      expect(id).toMatch(
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+      );
+    }
+    expect(ids[0]).not.toBe(ids[1]);
+    await app.close();
   });
 });

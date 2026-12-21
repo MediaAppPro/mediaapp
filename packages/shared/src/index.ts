@@ -30,6 +30,12 @@ export {
 } from "./schemas/bootstrap.ts";
 export type { Bootstrap } from "./schemas/bootstrap.ts";
 export {
+  REQUEST_ID_HEADER,
+  browserErrorReporting,
+  errorReportingRoutes,
+} from "./schemas/error-reporting.ts";
+export type { BrowserErrorReporting } from "./schemas/error-reporting.ts";
+export {
   EMAIL_STATUSES,
   EMAIL_STEPS,
   TEST_EMAIL_COOLDOWN_SECONDS,

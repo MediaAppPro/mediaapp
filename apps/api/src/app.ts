@@ -11,7 +11,9 @@ import {
   serializerCompiler,
   validatorCompiler,
 } from "@fastify/type-provider-zod";
+import { randomUUID } from "node:crypto";
 import {
+  type BrowserErrorReporting,
   type RequestPart,
   type SchemaIssue,
   toValidationIssues,
@@ -25,7 +27,11 @@ import { translateAuthError } from "./auth-errors.ts";
 import { type AuthServices, createAccess, registerAuth } from "./auth.ts";
 import { registerBootstrap } from "./bootstrap.ts";
 import { registerEmail } from "./email.ts";
-import { captureContextOf, registerErrorTags } from "./error-reporting.ts";
+import {
+  captureContextOf,
+  registerErrorReportingRoute,
+  registerErrorTags,
+} from "./error-reporting.ts";
 import { registerItems } from "./items.ts";
 import { registerModuleAdmin } from "./module-admin.ts";
 import { mountModuleRoutes } from "./module-routes.ts";
@@ -40,6 +46,14 @@ declare module "fastify" {
   interface FastifyInstance {
     modules: ModuleRegistry;
   }
+}
+
+/** Where the API's errors go, and what the browser is told for its own. */
+export interface ErrorReporting {
+  /** Receives the errors that end in a 5xx answer. The no-op one by default. */
+  reporter?: ErrorReporter;
+  /** The web app's settings; null (the default) without SENTRY_WEB_DSN. */
+  browser?: BrowserErrorReporting | null;
 }
 
 const PARTS: Record<string, RequestPart> = {
@@ -83,18 +97,26 @@ function requestIssues(
  * Builds the API. Checking the installed modules comes first, so a build
  * whose modules cannot run together never starts serving. Without `services`
  * only the routes that need no database are registered, and module routes
- * are not mounted. Errors that end in a 5xx answer go to `errorReporter`.
+ * are not mounted. Errors that end in a 5xx answer go to
+ * `reporting.reporter`.
  */
 export function buildApp(
   options: FastifyServerOptions = {},
   modules: readonly ModuleManifest[] = installed,
   services?: AuthServices,
-  errorReporter: ErrorReporter = noopErrorReporter,
+  reporting: ErrorReporting = {},
 ) {
   const registry = createModuleRegistry(modules);
-  const app = Fastify(options);
+  const errorReporter = reporting.reporter ?? noopErrorReporter;
+  const browser = reporting.browser ?? null;
+  // Without a DSN on either side, requests are handled as before.
+  const reports = errorReporter !== noopErrorReporter || browser !== null;
+  const app = Fastify(
+    reports ? { genReqId: () => randomUUID(), ...options } : options,
+  );
   app.decorate("modules", registry);
-  if (errorReporter !== noopErrorReporter) registerErrorTags(app);
+  if (reports) registerErrorTags(app);
+  registerErrorReportingRoute(app, browser);
 
   // Every route schema is a Zod schema from packages/shared.
   app.setValidatorCompiler(validatorCompiler);

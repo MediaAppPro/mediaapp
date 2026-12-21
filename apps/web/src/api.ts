@@ -9,6 +9,7 @@ import {
   type RouteParams,
   type RouteQuery,
   type RouteResponse,
+  REQUEST_ID_HEADER,
   WORKSPACE_HEADER,
   WORKSPACE_UNAVAILABLE,
   validationIssues,
@@ -29,6 +30,11 @@ export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
   readonly params: Readonly<Record<string, ErrorParam>>;
+  /**
+   * The API's id for the request, from its `x-request-id` header, when it
+   * sent one. An error report carries it, to be matched with the API's.
+   */
+  requestId?: string;
 
   constructor(
     status: number,
@@ -153,8 +159,10 @@ export function createApi(
       throw new ApiError(0, UNREACHABLE);
     }
     const body = text === "" ? undefined : parse(text);
+    const requestId = response.headers.get(REQUEST_ID_HEADER) ?? undefined;
     if (!response.ok) {
       const refused = refusal(response.status, body);
+      if (requestId) refused.requestId = requestId;
       if (
         refused.code === WORKSPACE_UNAVAILABLE &&
         input.workspace === undefined &&
@@ -166,7 +174,11 @@ export function createApi(
       throw refused;
     }
     const checked = route.schema.response[response.status]?.safeParse(body);
-    if (!checked?.success) throw new ApiError(response.status, UNEXPECTED);
+    if (!checked?.success) {
+      const unexpected = new ApiError(response.status, UNEXPECTED);
+      if (requestId) unexpected.requestId = requestId;
+      throw unexpected;
+    }
     return checked.data as RouteResponse<typeof route>;
   };
 }

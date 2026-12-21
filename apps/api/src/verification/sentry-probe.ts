@@ -83,7 +83,7 @@ const services: AuthServices = {
 
 // --- Requests ---------------------------------------------------------
 
-const app = buildApp({ logger: false }, [], services, reporter);
+const app = buildApp({ logger: false }, [], services, { reporter });
 const access = createAccess(services);
 const marker = (request: { headers: Record<string, unknown> }) =>
   String(request.headers["x-probe"]);
