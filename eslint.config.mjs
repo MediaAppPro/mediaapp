@@ -140,6 +140,8 @@ export default tseslint.config(
       "**/.next/",
       "**/.source/",
       ".nx/",
+      // Agent worktrees: each holds a copy of the repository.
+      ".claude/",
     ],
   },
   js.configs.recommended,
