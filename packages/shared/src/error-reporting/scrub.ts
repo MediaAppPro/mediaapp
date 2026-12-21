@@ -99,8 +99,27 @@ const TOKEN_PATH =
 const EMAIL =
   /[\w.+-]{1,64}(?:@|%40)[a-z0-9-]{1,63}(?:\.[a-z0-9-]{1,63}){0,8}\.[a-z]{2,24}/gi;
 
+// A secret word in prose followed by its value: `password hunter2`,
+// `token is abc`, `api key: xyz`, `secret=s`.
+const PROSE_SECRET =
+  /\b(password|passwd|token|secret|api[-_ ]?key)\b(\s{0,8}[:=]\s{0,8}|\s{1,8}is\s{1,8}|\s{1,8})([^\s,;"'<>&]{1,4096})/gi;
+
+// An IPv4 address. Not after `@`, `.` or a word character, so versions in
+// paths (`fastify@5.12.8`) and version numbers are left alone.
+const IPV4 =
+  /(?<![\w.@-])(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?![\w.])/g;
+
+// An IPv6 address: eight groups, or fewer with `::`, optionally ending in an
+// IPv4 address. Times (`12:30:45`) and names (`std::vec`) do not match.
+const IPV6 =
+  /(?<![\w:.])(?:(?:[0-9a-f]{1,4}:){7}[0-9a-f]{1,4}|(?:[0-9a-f]{1,4}:){0,7}[0-9a-f]{0,4}::(?:[0-9a-f]{1,4}:){0,7}(?:[0-9a-f]{1,4}|(?:\d{1,3}\.){3}\d{1,3})?)(?![\w:.])/gi;
+
 // The most items of an array and fields of an object that are kept.
 const MAX_ITEMS = 1000;
+
+// Deeper values are replaced; no event, breadcrumb or log record nests this
+// far, and walking further could overflow the stack.
+const MAX_DEPTH = 32;
 
 function isData(value: unknown): value is Data {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -113,6 +132,17 @@ function isBinary(value: object): boolean {
     ArrayBuffer.isView(value) ||
     typeof (value as { arrayBuffer?: unknown }).arrayBuffer === "function"
   );
+}
+
+/** A property's value, or a marker when reading it throws. */
+const UNREADABLE = Symbol("unreadable");
+
+function readField(value: object, field: string | number): unknown {
+  try {
+    return (value as Record<string | number, unknown>)[field];
+  } catch {
+    return UNREADABLE;
+  }
 }
 
 /** The last dotted segment of a key, and the segment or key above it. */
@@ -183,42 +213,85 @@ export function createScrubber(options: ScrubOptions): Scrubber {
           ? `${mark}${name}=${FILTERED}`
           : match,
       )
+      .replace(PROSE_SECRET, `$1$2${FILTERED}`)
       .replace(TOKEN_PATH, `$1${FILTERED}`);
-    if (!options.sendPii) result = result.replace(EMAIL, FILTERED);
+    if (!options.sendPii) {
+      result = result
+        .replace(EMAIL, FILTERED)
+        .replace(IPV6, (match) => (/[0-9a-f]/i.test(match) ? FILTERED : match))
+        .replace(IPV4, FILTERED);
+    }
     return cut(result, MAX_STRING_LENGTH);
   }
 
+  // Never throws: whatever cannot be read, such as a getter that throws or
+  // a proxy, is replaced, and so is anything nested too deep.
   function walk(
     value: unknown,
     key: string,
     parent: string,
+    depth: number,
     seen: WeakSet<object>,
   ): unknown {
-    if (isSecret(key) || isPersonal(key, parent)) return FILTERED;
-    if (typeof value === "string") {
-      return text(isUrl(key) ? withoutQuery(value) : value);
-    }
-    if (typeof value !== "object" || value === null) return value;
-    if (isBinary(value)) return FILTERED;
-    // Only a cycle is cut; the same object reached twice is kept twice.
-    if (seen.has(value)) return FILTERED;
-    seen.add(value);
-    let copy: unknown[] | Data;
-    if (Array.isArray(value)) {
-      copy = value.slice(0, MAX_ITEMS).map((item) => walk(item, "", key, seen));
-    } else {
-      copy = {};
-      for (const [field, item] of Object.entries(value).slice(0, MAX_ITEMS)) {
-        // Field names are text too: a map can be keyed by an email address.
-        copy[text(field)] = walk(item, field, key || parent, seen);
+    try {
+      if (value === UNREADABLE) return FILTERED;
+      if (isSecret(key) || isPersonal(key, parent)) return FILTERED;
+      if (typeof value === "string") {
+        return text(isUrl(key) ? withoutQuery(value) : value);
       }
+      if (typeof value !== "object" || value === null) return value;
+      if (depth >= MAX_DEPTH || isBinary(value)) return FILTERED;
+      // Only a cycle is cut; the same object reached twice is kept twice.
+      if (seen.has(value)) return FILTERED;
+      seen.add(value);
+      try {
+        return Array.isArray(value)
+          ? items(value, key, depth, seen)
+          : fields(value, key || parent, depth, seen);
+      } finally {
+        seen.delete(value);
+      }
+    } catch {
+      return FILTERED;
     }
-    seen.delete(value);
+  }
+
+  function items(
+    value: unknown[],
+    key: string,
+    depth: number,
+    seen: WeakSet<object>,
+  ): unknown[] {
+    const copy: unknown[] = [];
+    const length = Math.min(value.length, MAX_ITEMS);
+    for (let index = 0; index < length; index++) {
+      copy.push(walk(readField(value, index), "", key, depth + 1, seen));
+    }
+    return copy;
+  }
+
+  function fields(
+    value: object,
+    parent: string,
+    depth: number,
+    seen: WeakSet<object>,
+  ): Data {
+    const copy: Data = {};
+    for (const field of Object.keys(value).slice(0, MAX_ITEMS)) {
+      // Field names are text too: a map can be keyed by an email address.
+      copy[text(field)] = walk(
+        readField(value, field),
+        field,
+        parent,
+        depth + 1,
+        seen,
+      );
+    }
     return copy;
   }
 
   function scrub<T extends object>(value: T): T {
-    return walk(value, "", "", new WeakSet()) as T;
+    return walk(value, "", "", 0, new WeakSet()) as T;
   }
 
   // The body, cookies, query string and server environment never leave;
@@ -261,15 +334,13 @@ export function createScrubber(options: ScrubOptions): Scrubber {
 
   return {
     event(event) {
-      // The user is cut down before the walk, so with SENTRY_SEND_PII its
-      // email and IP address are not taken for secrets or PII keys.
-      const input: Data = { ...(event as Data) };
-      const kept = isData(input["user"]) ? user(input["user"]) : undefined;
-      delete input["user"];
-      const copy = scrub(input);
+      // The walk reads the event only through `readField`, so the rest
+      // works on a plain copy and cannot throw.
+      const copy = scrub(event) as unknown;
+      if (!isData(copy)) return copy as typeof event;
       if (isData(copy["request"])) copy["request"] = request(copy["request"]);
+      if (isData(copy["user"])) copy["user"] = user(copy["user"]);
       withoutFrameVariables(copy);
-      if (kept) copy["user"] = kept;
       return copy as typeof event;
     },
     breadcrumb: scrub,

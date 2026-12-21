@@ -450,4 +450,112 @@ describe("createScrubber", () => {
       expect(scrubbed).toEqual({ attempts: { [FILTERED]: 3 } });
     });
   });
+
+  describe("free text", () => {
+    const scrubber = createScrubber({ sendPii: false });
+    const withPii = createScrubber({ sendPii: true });
+
+    it("replaces the value after a secret word in prose", () => {
+      for (const [message, expected] of [
+        [
+          "Invalid login for 42 with password hunter2-correct-horse",
+          `Invalid login for 42 with password ${FILTERED}`,
+        ],
+        ["token is inv_tok_AbCdEf123456", `token is ${FILTERED}`],
+        ["passwd: s3cr3t!", `passwd: ${FILTERED}`],
+        ["the secret=abc was wrong", `the secret=${FILTERED} was wrong`],
+        ["api key xyz-123, retrying", `api key ${FILTERED}, retrying`],
+        ["API_KEY = xyz-123", `API_KEY = ${FILTERED}`],
+      ] as const) {
+        expect(withPii.breadcrumb({ message }).message).toBe(expected);
+      }
+    });
+
+    it("replaces IPv4 and IPv6 addresses without SENTRY_SEND_PII", () => {
+      for (const [message, expected] of [
+        ["client 203.0.113.9 said hi", `client ${FILTERED} said hi`],
+        ["from 203.0.113.9:443", `from ${FILTERED}:443`],
+        ["peer 2001:db8::1 closed", `peer ${FILTERED} closed`],
+        [
+          "peer 2001:0db8:0000:0000:0000:ff00:0042:8329 closed",
+          `peer ${FILTERED} closed`,
+        ],
+        ["mapped ::ffff:203.0.113.9", `mapped ${FILTERED}`],
+        ["loopback ::1", `loopback ${FILTERED}`],
+      ] as const) {
+        expect(scrubber.breadcrumb({ message }).message).toBe(expected);
+        expect(withPii.breadcrumb({ message }).message).toBe(message);
+      }
+    });
+
+    it("leaves versions, times and names alone", () => {
+      for (const message of [
+        "at node_modules/.bun/fastify@5.12.8/node_modules/fastify/fastify.js:85:3",
+        "Bun 1.4.5 on Node.js v24.12.0, pino 10.4.0",
+        "@sentry/node@11.28.0 started at 12:30:45",
+        "std::vec and Foo::bar",
+      ]) {
+        expect(scrubber.breadcrumb({ message }).message).toBe(message);
+      }
+    });
+  });
+
+  describe("never throws", () => {
+    const scrubber = createScrubber({ secrets: SECRETS, sendPii: false });
+
+    it("replaces what is nested too deep", () => {
+      let deep: Record<string, unknown> = { leaf: "x" };
+      for (let level = 0; level < 100_000; level++) deep = { next: deep };
+      const scrubbed = scrubber.log({ attributes: { deep } });
+      let node: unknown = scrubbed.attributes.deep;
+      let levels = 0;
+      while (typeof node === "object" && node !== null) {
+        node = (node as Record<string, unknown>)["next"];
+        levels++;
+      }
+      expect(node).toBe(FILTERED);
+      expect(levels).toBeLessThan(40);
+    });
+
+    it("replaces a property that cannot be read and keeps the others", () => {
+      const attributes = {
+        ok: "kept",
+        get broken(): string {
+          throw new Error("no");
+        },
+      };
+      expect(scrubber.log({ attributes }).attributes).toEqual({
+        ok: "kept",
+        broken: FILTERED,
+      });
+    });
+
+    it("replaces an object whose fields cannot be listed", () => {
+      const hostile = new Proxy(
+        {},
+        {
+          ownKeys() {
+            throw new Error("no");
+          },
+        },
+      );
+      expect(scrubber.log({ hostile, ok: 1 })).toEqual({
+        hostile: FILTERED,
+        ok: 1,
+      });
+    });
+
+    it("scrubs an event whose user cannot be read", () => {
+      const event = {
+        tags: { org_id: ORG_ID },
+        get user(): unknown {
+          throw new Error("no");
+        },
+      };
+      expect(scrubber.event(event)).toEqual({
+        tags: { org_id: ORG_ID },
+        user: FILTERED,
+      });
+    });
+  });
 });
