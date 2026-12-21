@@ -321,6 +321,8 @@ await reporter.flush(5_000);
 cache.disconnect();
 await database.drop();
 
+// Exit only once the output is written: on Linux a pipe is written
+// asynchronously, and exiting at once cuts it short.
 process.stdout.write(
   JSON.stringify({
     requests,
@@ -337,5 +339,5 @@ process.stdout.write(
     ],
     events,
   }),
+  () => process.exit(0),
 );
-process.exit(0);
