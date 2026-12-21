@@ -8,7 +8,7 @@
 // event, breadcrumb and log record goes through the scrubber from `shared`.
 import { type BrowserErrorReporting, createScrubber } from "@mediaapp/shared";
 import * as Sentry from "@sentry/react";
-import { ApiError, UNEXPECTED } from "./api.ts";
+import { ApiError, UNAVAILABLE, UNEXPECTED } from "./api.ts";
 import { dataCollectionFor } from "./data-collection.ts";
 import type { ErrorIds, ErrorSink } from "./error-forwarder.ts";
 
@@ -43,14 +43,21 @@ function integrations() {
 }
 
 /**
- * Whether an error is one the app expects: a refusal with a code the page
- * translates (a 4xx), or no connection. Answers the API could not give (a
- * 5xx) and answers that do not match the route's schema are reported.
+ * Whether an error is one the app expects, and so is not reported:
+ *
+ * - a refusal with a code the page translates (a 4xx), or no connection;
+ * - `error.service.unavailable`: a 503 that may mean "not configured" (no
+ *   search provider), which must not send an event per request. When it
+ *   means something is broken, the API reports it itself, with the request
+ *   id; a proxy's 502 to 504 reads the same.
+ *
+ * Other answers the API could not give (a 5xx) and answers that do not
+ * match the route's schema are reported.
  */
 function isExpected(error: unknown): boolean {
-  return (
-    error instanceof ApiError && error.status < 500 && error.code !== UNEXPECTED
-  );
+  if (!(error instanceof ApiError)) return false;
+  if (error.code === UNAVAILABLE) return true;
+  return error.status < 500 && error.code !== UNEXPECTED;
 }
 
 export interface StartOptions {

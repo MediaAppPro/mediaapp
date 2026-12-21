@@ -328,6 +328,45 @@ describe("error reporting in the browser", () => {
     }
   }, 60_000);
 
+  it("does not report a 503 the API may answer for a service not set up", async () => {
+    const page = await browser.newPage();
+    try {
+      const received = await receive(page);
+      await page.route("**/api/error-reporting", (route) =>
+        json(route, 200, SETTINGS),
+      );
+      await page.route("**/api/auth/get-session", (route) =>
+        json(
+          route,
+          503,
+          { code: "error.service.unavailable", params: {} },
+          "req-503",
+        ),
+      );
+      await page.route("**/api/organizations/current/bootstrap", (route) =>
+        json(route, 401, { code: "error.auth.unauthenticated", params: {} }),
+      );
+      await page.goto(address);
+      await page.getByRole("button", { name: text("app.retry") }).waitFor();
+      await sdkReady(page);
+      // A marker: once it has arrived, anything sent before it has too.
+      await throwOnPage(page, "marker");
+      await until(() => received.events().length >= 1, "the marker");
+      await page.waitForTimeout(300);
+      expect(
+        received
+          .events()
+          .map(
+            (event) =>
+              (event["exception"] as { values: { value: string }[] }).values[0]
+                ?.value,
+          ),
+      ).toEqual(["marker"]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
   it("loads no Sentry code and sends nothing without a web DSN", async () => {
     const page = await browser.newPage();
     try {
