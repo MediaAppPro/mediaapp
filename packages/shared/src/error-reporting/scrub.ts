@@ -106,9 +106,9 @@ const EMAIL =
 
 // A secret word in prose followed by its value: `password hunter2`,
 // `token is abc`, `api key: xyz`, `secret=s`. After `:` or `=` the value is
-// always replaced. After a space or `is`, a plain word is left alone, so
-// `the token expired` and `password reset email sent` stay readable; see
-// `proseSecret`.
+// always replaced. After a space or `is`, only the words that commonly follow
+// in a sentence are left alone, so `the token expired` and `password reset
+// email sent` stay readable; see `proseSecret`.
 const PROSE_SECRET =
   /\b(password|passwd|token|secret|api[-_ ]?key)\b(\s{0,8}[:=]\s{0,8}|\s{1,8}is\s{1,8}|\s{1,8})([^\s,;"'<>&]{1,4096})/gi;
 
@@ -171,8 +171,47 @@ function cut(value: string, length: number): string {
   return value.length > length ? value.slice(0, length) + TRUNCATED : value;
 }
 
-// A word of letters only, capitalized or not: `expired`, `Reset`.
-const PLAIN_WORD = /^[A-Za-z][a-z]*$/;
+// Words that follow a secret word in an ordinary sentence. Any other value
+// is replaced, so a password made of letters only is still caught.
+const SENTENCE_WORDS = new Set([
+  "a",
+  "an",
+  "and",
+  "changed",
+  "does",
+  "empty",
+  "expired",
+  "for",
+  "from",
+  "has",
+  "hash",
+  "in",
+  "incorrect",
+  "invalid",
+  "is",
+  "length",
+  "link",
+  "mismatch",
+  "missing",
+  "must",
+  "not",
+  "of",
+  "or",
+  "policy",
+  "refresh",
+  "required",
+  "reset",
+  "revoked",
+  "rotated",
+  "sent",
+  "the",
+  "to",
+  "too",
+  "updated",
+  "was",
+  "with",
+  "wrong",
+]);
 
 function proseSecret(
   _match: string,
@@ -181,7 +220,7 @@ function proseSecret(
   value: string,
 ): string {
   const assigned = /[:=]/.test(separator);
-  return assigned || !PLAIN_WORD.test(value)
+  return assigned || !SENTENCE_WORDS.has(value.toLowerCase())
     ? `${word}${separator}${FILTERED}`
     : `${word}${separator}${value}`;
 }

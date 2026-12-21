@@ -477,6 +477,9 @@ describe("createScrubber", () => {
         ["API_KEY = xyz-123", `API_KEY = ${FILTERED}`],
         ["password: swordfish", `password: ${FILTERED}`],
         ["password is Hunter2", `password is ${FILTERED}`],
+        ["password is letmein", `password is ${FILTERED}`],
+        ["login with password swordfish", `login with password ${FILTERED}`],
+        ["token abcdefghij", `token ${FILTERED}`],
       ] as const) {
         expect(withPii.breadcrumb({ message }).message).toBe(expected);
       }
@@ -488,7 +491,7 @@ describe("createScrubber", () => {
         "the token expired",
         "Token Expired for this session",
         "password is required",
-        "the secret is out",
+        "the password was wrong",
       ]) {
         expect(withPii.breadcrumb({ message }).message).toBe(message);
       }

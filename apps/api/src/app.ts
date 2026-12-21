@@ -122,6 +122,9 @@ export function buildApp(
           "Better Auth error without a mapped code",
         );
       }
+      if (translated.status >= 500) {
+        errorReporter.capture(error, captureContextOf(request));
+      }
       return reply.status(translated.status).send(translated.body);
     }
     if (hasZodFastifySchemaValidationErrors(error)) {
@@ -154,7 +157,7 @@ export function buildApp(
   app.get("/health", async () => ({ status: "ok" }));
 
   if (services) {
-    registerAuth(app, services);
+    registerAuth(app, services, errorReporter);
     const access = createAccess(services);
     registerProfile(app, services, access);
     registerEmail(app, services, access);

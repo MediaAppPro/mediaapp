@@ -6,6 +6,7 @@ import {
   type Cooldown,
   type Database,
   type EmailService,
+  type ErrorReporter,
   type ModuleWorkspace,
   type Role,
   acceptInvitation,
@@ -23,6 +24,7 @@ import {
   listMemberNames,
   listMembers,
   listOrganizations,
+  noopErrorReporter,
   openableWorkspace,
   previewInvitation,
   renewInvitation,
@@ -37,7 +39,7 @@ import {
 } from "@mediaapp/shared";
 import { fromNodeHeaders } from "better-auth/node";
 import { cleanAuthSuccess, translateAuthError } from "./auth-errors.ts";
-import { tagRequest } from "./error-reporting.ts";
+import { captureContextOf, tagRequest } from "./error-reporting.ts";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 
 export interface AuthServices {
@@ -205,6 +207,7 @@ function forwardHeaders(headers: Headers, reply: FastifyReply): void {
 export function registerAuth(
   app: FastifyInstance,
   services: AuthServices,
+  errorReporter: ErrorReporter = noopErrorReporter,
 ): void {
   const { db, auth, multiTenant } = services;
   /** A new organization gets the defaults of these (#105, section 3). */
@@ -275,6 +278,14 @@ export function registerAuth(
           request.log.warn(
             { betterAuthCode: translated.unmapped, path: url.pathname },
             "Better Auth error without a mapped code",
+          );
+        }
+        if (translated.status >= 500) {
+          // Better Auth caught the error itself; only its status is known.
+          // Its body is not attached: it can repeat what was sent.
+          errorReporter.capture(
+            new Error(`Better Auth answered ${response.status}`),
+            captureContextOf(request),
           );
         }
         const retryAfter = translated.body.params["retryAfter"];

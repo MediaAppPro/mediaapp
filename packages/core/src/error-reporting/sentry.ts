@@ -66,7 +66,9 @@ function integrationsFor() {
     Sentry.linkedErrorsIntegration(),
     Sentry.dedupeIntegration(),
     Sentry.onUncaughtExceptionIntegration(),
-    Sentry.onUnhandledRejectionIntegration(),
+    // Strict: the process still exits on an unhandled rejection, as it
+    // does without a DSN.
+    Sentry.onUnhandledRejectionIntegration({ mode: "strict" }),
     Sentry.contextLinesIntegration(),
     Sentry.nodeContextIntegration(),
     // For traces when SENTRY_TRACES_SAMPLE_RATE is above 0.
