@@ -8,15 +8,27 @@ import { loadErrorReporter } from "./load.ts";
 import { dataCollectionFor } from "./sentry.ts";
 
 const sent: unknown[] = [];
+// Every envelope as the transport receives it: its header and its items.
+const envelopes: {
+  header: unknown;
+  items: { header: unknown; payload: unknown }[];
+}[] = [];
 const config = readErrorReportingConfig({
   SENTRY_DSN: "https://public@o1.ingest.sentry.io/1",
   SENTRY_ENVIRONMENT: "probe",
+  // So that a span and a log record are sent too.
+  SENTRY_TRACES_SAMPLE_RATE: "1",
+  SENTRY_LOGS: "true",
 });
 const reporter = await loadErrorReporter(config, {
   release: "mediaapp@0.0.0-probe",
   secrets: ["probe-database-password-71c2"],
   transport: () => ({
     send: (envelope) => {
+      envelopes.push({
+        header: envelope[0],
+        items: envelope[1].map(([header, payload]) => ({ header, payload })),
+      });
       for (const [header, payload] of envelope[1]) {
         if (header.type === "event") sent.push(payload);
       }
@@ -41,6 +53,11 @@ try {
     request: { method: "POST", url: "/api/items/:id" },
   });
 }
+// One span and one log record, each in a trace of its own.
+Sentry.startNewTrace(() =>
+  Sentry.startSpan({ name: "probe.span" }, () => undefined),
+);
+Sentry.startNewTrace(() => Sentry.logger.info("probe log"));
 await reporter.flush(5_000);
 
 const client = Sentry.getClient();
@@ -51,5 +68,6 @@ process.stdout.write(
     integrations: client?.getOptions().integrations.map((i) => i.name),
     traceId,
     events: sent,
+    envelopes,
   }),
 );

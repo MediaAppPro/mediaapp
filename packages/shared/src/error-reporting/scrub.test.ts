@@ -352,6 +352,20 @@ describe("createScrubber", () => {
       expect(scrubbed.message.length).toBeLessThan(MAX_STRING_LENGTH + 20);
     });
 
+    it("leaves the SDK's own processing data untouched", () => {
+      const metadata = {
+        dynamicSamplingContext: { trace_id: "t", public_key: "abc123" },
+      };
+      const scrubbed = scrubber.event({
+        message: "m",
+        sdkProcessingMetadata: metadata,
+        extra: { sdkProcessingMetadata: { api_key: "k" } },
+      });
+      expect(scrubbed.sdkProcessingMetadata).toBe(metadata);
+      // Only at the top: the same name deeper is ordinary data.
+      expect(scrubbed.extra.sdkProcessingMetadata.api_key).toBe(FILTERED);
+    });
+
     it("keeps at most a fixed number of items and fields", () => {
       const many = Array.from({ length: 5000 }, (_, index) => index);
       expect(scrubber.breadcrumb({ data: { many } }).data.many).toHaveLength(
@@ -519,6 +533,8 @@ describe("createScrubber", () => {
         "at node_modules/.bun/fastify@5.12.8/node_modules/fastify/fastify.js:85:3",
         "Bun 1.4.5 on Node.js v24.12.0, pino 10.4.0",
         "@sentry/node@11.28.0 started at 12:30:45",
+        // V8's version, as Node.js reports it on every event and span.
+        "13.6.233.10-node.20",
         "std::vec and Foo::bar",
       ]) {
         expect(scrubber.breadcrumb({ message }).message).toBe(message);

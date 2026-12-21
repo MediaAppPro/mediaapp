@@ -4,7 +4,7 @@
 // (`@mediaapp/core/host`), which lint refuses in module packages.
 
 export type { Transaction } from "./db/client.ts";
-export { CoreError } from "./errors.ts";
+export { CoreError, type CoreErrorOptions } from "./errors.ts";
 export { defineModule } from "./modules/manifest.ts";
 export type {
   CanOptions,

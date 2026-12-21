@@ -12,6 +12,12 @@ interface ProbeResult {
   integrations: string[];
   traceId: string;
   events: Record<string, unknown>[];
+  envelopes: Envelope[];
+}
+
+interface Envelope {
+  header: { trace?: { public_key?: string; trace_id?: string } };
+  items: { header: { type: string }; payload: unknown }[];
 }
 
 const probe = fileURLToPath(new URL("./sentry-probe.ts", import.meta.url));
@@ -123,6 +129,38 @@ describe("the Sentry reporter", () => {
     expect(value).toBe(
       `connect failed for postgres://${FILTERED}@db/app; the token expired`,
     );
+  });
+
+  describe("the envelopes", () => {
+    const envelopeOf = (type: string): Envelope => {
+      const found = result.envelopes.filter(
+        (envelope) => envelope.items[0]?.header.type === type,
+      );
+      expect(found).toHaveLength(1);
+      return found[0] as Envelope;
+    };
+
+    it("keep the DSN's public key in the trace header of an event", () => {
+      const { trace } = envelopeOf("event").header;
+      expect(trace?.public_key).toBe("public");
+      expect(trace?.trace_id).toBe(result.traceId);
+    });
+
+    it("keep the DSN's public key in the trace header of a span", () => {
+      expect(envelopeOf("span").header.trace?.public_key).toBe("public");
+    });
+
+    it("keep the header of a log record", () => {
+      expect(envelopeOf("log").header).toEqual({
+        sdk: { name: "sentry.javascript.node", version: "11.28.0" },
+      });
+    });
+
+    it("filter nothing of the SDK's own in a span or a log record", () => {
+      for (const type of ["span", "log"]) {
+        expect(JSON.stringify(envelopeOf(type))).not.toContain(FILTERED);
+      }
+    });
   });
 
   it("sends no breadcrumbs and no user", () => {

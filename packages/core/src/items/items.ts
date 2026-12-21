@@ -519,7 +519,18 @@ async function listItems(
     // Matches come from the search provider, best first; the other filters
     // it knows as attributes.
     const search = await ctx.capability<Search>(SEARCH_CAPABILITY);
-    if (!search) throw new CoreError("error.service.unavailable", 503);
+    // No search provider is set up: nothing is broken, so it is not
+    // reported.
+    if (!search) {
+      throw new CoreError(
+        "error.service.unavailable",
+        503,
+        {},
+        {
+          report: false,
+        },
+      );
+    }
     const filters: Record<string, string | number> = {};
     if (filter.typeId) filters["type"] = filter.typeId;
     if (filter.programmeId) filters["programme"] = filter.programmeId;

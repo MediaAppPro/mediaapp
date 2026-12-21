@@ -18,6 +18,26 @@ describe("error reporting in the API", () => {
   app.get("/core-404", () => {
     throw new CoreError("error.asset.not_found", 404);
   });
+  app.get("/valkey-down", () => {
+    throw new CoreError(
+      "error.service.unavailable",
+      503,
+      {},
+      {
+        cause: new Error("connect ECONNREFUSED"),
+      },
+    );
+  });
+  app.get("/not-configured", () => {
+    throw new CoreError(
+      "error.service.unavailable",
+      503,
+      {},
+      {
+        report: false,
+      },
+    );
+  });
 
   beforeEach(() => {
     reporter.capture.mockClear();
@@ -45,6 +65,25 @@ describe("error reporting in the API", () => {
     expect(reporter.capture).not.toHaveBeenCalled();
     expect((await app.inject({ url: "/core-500" })).statusCode).toBe(500);
     expect(reporter.capture).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports a 503 that means something is broken, with its cause", async () => {
+    expect((await app.inject({ url: "/valkey-down" })).statusCode).toBe(503);
+    expect(reporter.capture).toHaveBeenCalledTimes(1);
+    const [error] = reporter.capture.mock.calls[0] ?? [];
+    expect(((error as Error).cause as Error).message).toBe(
+      "connect ECONNREFUSED",
+    );
+  });
+
+  it("does not report a 503 that means not configured", async () => {
+    const response = await app.inject({ url: "/not-configured" });
+    expect(response.statusCode).toBe(503);
+    expect(response.json()).toEqual({
+      code: "error.service.unavailable",
+      params: {},
+    });
+    expect(reporter.capture).not.toHaveBeenCalled();
   });
 
   it("reads the release from the root package.json", () => {

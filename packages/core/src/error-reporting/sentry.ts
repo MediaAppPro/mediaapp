@@ -111,7 +111,9 @@ export function createSentryReporter(
     // `beforeSendTransaction`.
     beforeSendSpan: (span) => scrubber.log(span),
     beforeBreadcrumb: (breadcrumb) => scrubber.breadcrumb(breadcrumb),
-    beforeSendLog: (log) => scrubber.log(log),
+    // The SDK has no switch for logs: whatever calls `Sentry.logger` is
+    // sent. SENTRY_LOGS decides here.
+    beforeSendLog: (log) => (config.logs ? scrubber.log(log) : null),
     ...(options.transport ? { transport: options.transport } : {}),
   });
 
@@ -147,4 +149,58 @@ export function createSentryReporter(
     redact: (value) => scrubber.addSecret(value),
     flush: (timeoutMs) => Sentry.flush(timeoutMs),
   };
+}
+
+/** What Sentry answered to the test error. */
+export interface TestErrorResult {
+  /** The HTTP status, when Sentry answered. */
+  status?: number;
+  /** Why nothing was sent or no answer came, otherwise. */
+  failure?: string;
+}
+
+/**
+ * Sends one test error through the real transport and returns Sentry's
+ * answer. For the owner of an install to check SENTRY_DSN; see
+ * `apps/api/src/sentry-test.ts`.
+ */
+export async function sendTestError(
+  config: ErrorReportingConfig,
+  options: Omit<SentryReporterOptions, "transport">,
+): Promise<TestErrorResult> {
+  const result: TestErrorResult = {};
+  const reporter = createSentryReporter(config, {
+    ...options,
+    transport: (transportOptions) => {
+      const transport = Sentry.makeNodeTransport(transportOptions);
+      return {
+        ...transport,
+        send: async (envelope) => {
+          const isEvent = envelope[1].some(([item]) => item.type === "event");
+          try {
+            const response = await transport.send(envelope);
+            if (isEvent) {
+              if (response.statusCode === undefined) {
+                result.failure = "not sent: Sentry asked to wait (rate limit)";
+              } else {
+                result.status = response.statusCode;
+              }
+            }
+            return response;
+          } catch (error) {
+            if (isEvent) result.failure = String(error);
+            throw error;
+          }
+        },
+      };
+    },
+  });
+  const error = new Error("MediaApp test error: SENTRY_DSN works");
+  error.name = "MediaAppTestError";
+  reporter.capture(error, { tags: { component: "sentry-test" } });
+  const flushed = await reporter.flush(15_000);
+  if (result.status === undefined && result.failure === undefined) {
+    result.failure = flushed ? "nothing was sent" : "no answer within 15 s";
+  }
+  return result;
 }

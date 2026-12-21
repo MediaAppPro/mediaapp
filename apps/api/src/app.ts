@@ -103,9 +103,7 @@ export function buildApp(
   // Responses carry codes, never text; the frontend translates them.
   app.setErrorHandler((error, request, reply) => {
     if (error instanceof CoreError) {
-      if (error.status >= 500) {
-        errorReporter.capture(error, captureContextOf(request));
-      }
+      if (error.report) errorReporter.capture(error, captureContextOf(request));
       return reply.status(error.status).send(error.toJSON());
     }
     // Better Auth errors raised by core's routes, such as a failed sign-in

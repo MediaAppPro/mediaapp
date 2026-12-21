@@ -57,6 +57,6 @@ export async function forgetCached(
     await cache.del(key);
   } catch (error) {
     onCacheError?.("delete", error);
-    throw new CoreError("error.service.unavailable", 503);
+    throw new CoreError("error.service.unavailable", 503, {}, { cause: error });
   }
 }

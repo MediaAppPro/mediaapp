@@ -115,12 +115,18 @@ const PROSE_SECRET =
 // An IPv4 address. Not after `@`, `.` or a word character, so versions in
 // paths (`fastify@5.12.8`) and version numbers are left alone.
 const IPV4 =
-  /(?<![\w.@-])(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?![\w.])/g;
+  /(?<![\w.@-])(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?![\w.-])/g;
 
 // An IPv6 address: eight groups, or fewer with `::`, optionally ending in an
 // IPv4 address. Times (`12:30:45`) and names (`std::vec`) do not match.
 const IPV6 =
   /(?<![\w:.])(?:(?:[0-9a-f]{1,4}:){7}[0-9a-f]{1,4}|(?:[0-9a-f]{1,4}:){0,7}[0-9a-f]{0,4}::(?:[0-9a-f]{1,4}:){0,7}(?:[0-9a-f]{1,4}|(?:\d{1,3}\.){3}\d{1,3})?)(?![\w:.])/gi;
+
+// The SDK's own data on an event: the trace header of the envelope
+// (`dynamicSamplingContext`, with the DSN's public key) and the scopes. It is
+// read when the envelope is built and is never part of the payload, so it
+// passes through untouched, by reference.
+const SDK_METADATA = "sdkProcessingMetadata";
 
 // The most items of an array and fields of an object that are kept.
 const MAX_ITEMS = 1000;
@@ -348,6 +354,10 @@ export function createScrubber(options: ScrubOptions): Scrubber {
   ): Data {
     const copy: Data = {};
     for (const field of Object.keys(value).slice(0, MAX_ITEMS)) {
+      if (depth === 0 && field === SDK_METADATA) {
+        copy[field] = readField(value, field);
+        continue;
+      }
       // Field names are text too: a map can be keyed by an email address.
       copy[text(field)] = walk(
         readField(value, field),

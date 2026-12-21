@@ -252,7 +252,14 @@ export function registerAuth(
           await services.cache.ping();
         } catch (error) {
           services.onCacheError?.("ping", error);
-          throw new CoreError("error.service.unavailable", 503);
+          throw new CoreError(
+            "error.service.unavailable",
+            503,
+            {},
+            {
+              cause: error,
+            },
+          );
         }
       }
       // Rate limits are per client address. Replace whatever the client

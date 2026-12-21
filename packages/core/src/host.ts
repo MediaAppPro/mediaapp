@@ -44,7 +44,8 @@ export {
 export type { ErrorReportingConfig } from "./error-reporting/config.ts";
 export { failedJobTags, reportJobFailures } from "./error-reporting/jobs.ts";
 export type { FailedJob } from "./error-reporting/jobs.ts";
-export { loadErrorReporter } from "./error-reporting/load.ts";
+export { loadErrorReporter, sendTestError } from "./error-reporting/load.ts";
+export type { TestErrorResult } from "./error-reporting/sentry.ts";
 export { noopErrorReporter } from "./error-reporting/reporter.ts";
 export type {
   CaptureContext,

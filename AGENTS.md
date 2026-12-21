@@ -72,6 +72,7 @@ bun run test:node    # the same tests on Node.js with Vitest
 bun run --filter @mediaapp/core db:generate   # generate core migrations
 bun run --filter @mediaapp/core db:migrate    # apply core migrations
 bunx --bun shadcn@latest add <name> -c packages/ui   # add a shadcn/ui component
+bun apps/api/src/sentry-test.ts   # send one test error to SENTRY_DSN, print Sentry's answer
 ```
 
 The API also applies core migrations when it starts.

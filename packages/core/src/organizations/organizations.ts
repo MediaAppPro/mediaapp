@@ -264,7 +264,7 @@ async function holdRole(
     await cache.set(key, "", "EX", MEMBERSHIP_TTL_SECONDS);
   } catch (error) {
     onCacheError?.("set", error);
-    throw new CoreError("error.service.unavailable", 503);
+    throw new CoreError("error.service.unavailable", 503, {}, { cause: error });
   }
 }
 
