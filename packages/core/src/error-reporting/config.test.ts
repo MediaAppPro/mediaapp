@@ -66,6 +66,16 @@ describe("readErrorReportingConfig", () => {
     }
   });
 
+  it("refuses a DSN with a secret key, which the browser would receive", () => {
+    const legacy = "https://abc123:secretkey@o42.ingest.sentry.io/4507";
+    expect(() => readErrorReportingConfig({ SENTRY_WEB_DSN: legacy })).toThrow(
+      "without a secret key",
+    );
+    expect(() => readErrorReportingConfig({ SENTRY_DSN: legacy })).toThrow(
+      "without a secret key",
+    );
+  });
+
   it("refuses an environment Sentry would not accept", () => {
     for (const value of ["a/b", "two words", "None", "x".repeat(65)]) {
       expect(() =>
@@ -147,6 +157,24 @@ describe("secretValuesOf", () => {
 
   it("is empty with nothing set", () => {
     expect(secretValuesOf({})).toEqual([]);
+  });
+
+  it("keeps the whole URL but not a password that is an ordinary word", () => {
+    // The development values from .env.example.
+    const secrets = secretValuesOf({
+      DATABASE_URL: "postgres://mediaapp:mediaapp@localhost:5432/mediaapp",
+      CACHE_URL: "redis://localhost:6379",
+    });
+    expect(secrets).toContain(
+      "postgres://mediaapp:mediaapp@localhost:5432/mediaapp",
+    );
+    expect(secrets).not.toContain("mediaapp");
+    expect(
+      secretValuesOf({ DATABASE_URL: "postgres://app:secret@db:5432/app" }),
+    ).not.toContain("secret");
+    expect(
+      secretValuesOf({ DATABASE_URL: "postgres://app:orders@db:5432/orders" }),
+    ).not.toContain("orders");
   });
 });
 

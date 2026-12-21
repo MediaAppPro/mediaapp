@@ -332,4 +332,122 @@ describe("createScrubber", () => {
       });
     });
   });
+
+  describe("data the SDKs or our code may add", () => {
+    const scrubber = createScrubber({ secrets: SECRETS, sendPii: false });
+
+    it("handles a long string quickly and sends only its start", () => {
+      const started = performance.now();
+      const scrubbed = scrubber.log({ message: "a".repeat(400_000) });
+      expect(performance.now() - started).toBeLessThan(500);
+      expect(scrubbed.message.length).toBeLessThan(MAX_STRING_LENGTH + 20);
+    });
+
+    it("keeps at most a fixed number of items and fields", () => {
+      const many = Array.from({ length: 5000 }, (_, index) => index);
+      expect(scrubber.breadcrumb({ data: { many } }).data.many).toHaveLength(
+        1000,
+      );
+    });
+
+    it("never sends bytes", () => {
+      const bytes = new TextEncoder().encode("secret file");
+      const scrubbed = scrubber.log({
+        attributes: {
+          upload: Buffer.from("secret file"),
+          view: bytes,
+          raw: bytes.buffer,
+          blob: new Blob(["secret file"]),
+        },
+      });
+      expect(scrubbed.attributes).toEqual({
+        upload: FILTERED,
+        view: FILTERED,
+        raw: FILTERED,
+        blob: FILTERED,
+      });
+    });
+
+    it("reads dotted attribute keys as a whole too", () => {
+      const scrubbed = scrubber.log({
+        attributes: {
+          "client.address": "203.0.113.9",
+          "user.name": "Rana",
+          "user.username": "rana",
+          "url.full": `https://media.example.com/a?invitationId=1#token=${INVITE_TOKEN}`,
+          "url.query": "invitationId=1",
+          "http.target": "/api/x?page=2",
+        },
+      });
+      expect(scrubbed.attributes).toEqual({
+        "client.address": FILTERED,
+        "user.name": FILTERED,
+        "user.username": FILTERED,
+        "url.full": "https://media.example.com/a",
+        "url.query": FILTERED,
+        "http.target": "/api/x",
+      });
+    });
+
+    it("removes a person's name anywhere, but keeps other names", () => {
+      const scrubbed = scrubber.log({
+        member: { name: "Rana", username: "rana", displayName: "R." },
+        members: [{ name: "Omar" }],
+        job: { name: "email.send" },
+        runtime: { name: "node" },
+      });
+      expect(scrubbed).toEqual({
+        member: { name: FILTERED, username: FILTERED, displayName: FILTERED },
+        members: [{ name: FILTERED }],
+        job: { name: "email.send" },
+        runtime: { name: "node" },
+      });
+    });
+
+    it("removes an Authorization header written as text", () => {
+      for (const message of [
+        `Request failed: Authorization: Bearer ${SESSION_TOKEN}`,
+        `authorization=Basic dXNlcjpwYXNzd29yZA==`,
+        `sent bearer ${SESSION_TOKEN} to the server`,
+      ]) {
+        const scrubbed = scrubber.breadcrumb({ message });
+        expect(scrubbed.message).toContain(FILTERED);
+        expectNoneOf([SESSION_TOKEN, "dXNlcjpwYXNzd29yZA=="], scrubbed);
+      }
+    });
+
+    it("removes secrets and personal data from JSON written as text", () => {
+      const scrubbed = scrubber.breadcrumb({
+        message: `body {"email":"rana@example.com","password":"${PASSWORD}","page":"2"}`,
+      });
+      expect(scrubbed.message).toBe(
+        `body {"email":"${FILTERED}","password":"${FILTERED}","page":"2"}`,
+      );
+    });
+
+    it("removes an email address that is URL-encoded or a parameter", () => {
+      const scrubbed = scrubber.event({
+        transaction: "GET /api/x?email=bob%40example.com",
+        exception: {
+          values: [
+            {
+              value:
+                "Route GET:/api/invitations/preview?email=alice%40example.com&ip=1.2.3.4 not found",
+            },
+          ],
+        },
+      });
+      expectNoneOf(
+        ["bob%40example.com", "alice%40example.com", "1.2.3.4"],
+        scrubbed,
+      );
+    });
+
+    it("scrubs field names too", () => {
+      const scrubbed = scrubber.log({
+        attempts: { "alice@example.com": 3 },
+      });
+      expect(scrubbed).toEqual({ attempts: { [FILTERED]: 3 } });
+    });
+  });
 });

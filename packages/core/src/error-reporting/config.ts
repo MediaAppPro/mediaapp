@@ -29,8 +29,9 @@ function read(source: Source, name: string): string | undefined {
   return source[name]?.trim() || undefined;
 }
 
-// A DSN is `https://<public key>@<host>[/<path>]/<project id>`. The message
-// never repeats the value.
+// A DSN is `https://<public key>@<host>[/<path>]/<project id>`. The old form
+// with a secret key (`<public key>:<secret key>@`) is refused: the web DSN is
+// handed to every browser. The message never repeats the value.
 function decodeDsn(name: string, value: string): string {
   const url = URL.canParse(value) ? new URL(value) : undefined;
   const projectId = url?.pathname.split("/").at(-1) ?? "";
@@ -39,11 +40,12 @@ function decodeDsn(name: string, value: string): string {
     (url.protocol !== "https:" && url.protocol !== "http:") ||
     !url.username ||
     !/^\d+$/.test(projectId) ||
+    url.password ||
     url.search ||
     url.hash
   ) {
     throw new Error(
-      `${name} must be a Sentry DSN, such as https://<key>@o0.ingest.sentry.io/0.`,
+      `${name} must be a Sentry DSN without a secret key, such as https://<key>@o0.ingest.sentry.io/0.`,
     );
   }
   return value;
@@ -108,10 +110,34 @@ const SECRET_VARIABLES = [
 // URL is still caught by the scrubber's rule for credentials in URLs.
 const MIN_SECRET_LENGTH = 6;
 
+// Passwords that are also ordinary words in this app's paths, package names
+// and messages. Replacing them everywhere would garble every stack trace, as
+// the development default `postgres://mediaapp:mediaapp@...` would. The whole
+// URL is still replaced, and so is any `user:password@` in a URL.
+const COMMON_WORDS = new Set([
+  "mediaapp",
+  "password",
+  "postgres",
+  "redis",
+  "valkey",
+  "admin",
+  "root",
+  "guest",
+  "secret",
+]);
+
 function passwordOf(value: string): string[] {
   const url = URL.canParse(value) ? new URL(value) : undefined;
   if (!url?.password) return [];
-  return [url.password, safeDecode(url.password)];
+  const elsewhere = [
+    url.username,
+    url.hostname,
+    ...url.pathname.split("/"),
+  ].map((part) => safeDecode(part).toLowerCase());
+  return [url.password, safeDecode(url.password)].filter((password) => {
+    const lower = password.toLowerCase();
+    return !COMMON_WORDS.has(lower) && !elsewhere.includes(lower);
+  });
 }
 
 function safeDecode(value: string): string {
