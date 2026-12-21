@@ -18,6 +18,11 @@ import {
   sendQueuedEmail,
 } from "../email/send.ts";
 import type { EmailService } from "../email/test-email.ts";
+import { reportJobFailures } from "../error-reporting/jobs.ts";
+import {
+  type ErrorReporter,
+  noopErrorReporter,
+} from "../error-reporting/reporter.ts";
 import { ITEMS_INDEX_JOB } from "../items/common.ts";
 import { indexItems } from "../items/jobs.ts";
 import {
@@ -72,6 +77,8 @@ export interface ModuleRuntimeOptions {
    * `error.email.not_configured`.
    */
   email?: { service?: EmailService | undefined; kinds?: EmailKinds };
+  /** Where failed jobs and relay errors are reported. Defaults to none. */
+  errorReporter?: ErrorReporter;
 }
 
 export interface ModuleRuntime {
@@ -143,6 +150,7 @@ export function createModuleRuntime({
   concurrency = 10,
   slowTransactionMs,
   email,
+  errorReporter = noopErrorReporter,
 }: ModuleRuntimeOptions): ModuleRuntime {
   const events = new Queue<Delivery>("events", { connection, prefix });
   const jobs = new Queue<QueuedJob>("jobs", { connection, prefix });
@@ -387,6 +395,7 @@ export function createModuleRuntime({
         while ((await relayOnce()) === batchSize);
       } catch (error) {
         log.error({ err: error }, "outbox relay failed; retrying");
+        errorReporter.capture(error, { tags: { component: "outbox-relay" } });
       }
     })();
     void relaying.then(() => {
@@ -396,8 +405,6 @@ export function createModuleRuntime({
 
   return {
     start() {
-      const onFailed = (job: Job | undefined, error: Error) =>
-        log.error({ err: error, job: job?.name, jobId: job?.id }, "job failed");
       workers = [
         new Worker<Delivery>("events", deliver, {
           connection,
@@ -407,10 +414,20 @@ export function createModuleRuntime({
         new Worker<QueuedJob>("jobs", run, { connection, prefix, concurrency }),
       ];
       for (const worker of workers) {
-        worker.on("failed", onFailed);
-        worker.on("error", (error) =>
-          log.error({ err: error }, "job worker error"),
-        );
+        const report = reportJobFailures(errorReporter, worker.name);
+        worker.on("failed", (job: Job | undefined, error: Error) => {
+          log.error(
+            { err: error, job: job?.name, jobId: job?.id },
+            "job failed",
+          );
+          report(job, error);
+        });
+        worker.on("error", (error) => {
+          log.error({ err: error }, "job worker error");
+          errorReporter.capture(error, {
+            tags: { component: "worker", queue: worker.name },
+          });
+        });
       }
       poll();
     },

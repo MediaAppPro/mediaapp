@@ -1,0 +1,148 @@
+// The Sentry reporter for the API and the jobs (#140). Loaded only when
+// SENTRY_DSN is set (see `load.ts`); nothing else in core imports it.
+//
+// What leaves the server depends on the SDK's defaults, so none of them is
+// left to chance: every `dataCollection` key is set here (a test fails when
+// the SDK resolves a key we did not set), the integration list is fixed, and
+// every event goes through the scrubber from `shared`.
+import { createScrubber } from "@mediaapp/shared";
+import * as Sentry from "@sentry/node";
+import type { ErrorReportingConfig } from "./config.ts";
+import type { CaptureContext, ErrorReporter } from "./reporter.ts";
+
+export interface SentryReporterOptions {
+  dsn: string;
+  /** `mediaapp@<version>`, from the root `package.json`. */
+  release: string;
+  /** Values that must never be sent; see `secretValuesOf`. */
+  secrets: readonly string[];
+  /** Replaces the network transport, for tests. */
+  transport?: Sentry.NodeOptions["transport"];
+}
+
+/** The request headers that may be sent; the scrubber keeps the same list. */
+const REQUEST_HEADERS = [
+  "user-agent",
+  "accept-language",
+  "content-type",
+  "content-length",
+];
+
+/**
+ * Every category the SDK collects, each set explicitly. SENTRY_SEND_PII
+ * decides only `userInfo` (IP address, email, name).
+ */
+export function dataCollectionFor(
+  config: Pick<ErrorReportingConfig, "sendPii">,
+): NonNullable<Sentry.NodeOptions["dataCollection"]> {
+  return {
+    userInfo: config.sendPii,
+    cookies: false,
+    httpHeaders: { request: { allow: REQUEST_HEADERS }, response: false },
+    httpBodies: [],
+    urlQueryParams: false,
+    graphQL: { document: false, variables: false },
+    genAI: { inputs: false, outputs: false },
+    mcp: { inputs: false, outputs: false },
+    databaseQueryData: false,
+    queues: false,
+    stackFrameVariables: false,
+    frameContextLines: 5,
+  };
+}
+
+/**
+ * The integrations, listed instead of taken from the defaults, so an upgrade
+ * cannot add one. No breadcrumbs: Bun has no per-request scope for them (it
+ * does not publish `http.server.request.start`), so one request's
+ * breadcrumbs would reach another request's event. Fastify's own error
+ * capture is off: the API's error handler reports each 5xx error once, with
+ * that request's tags and trace.
+ */
+function integrationsFor() {
+  return [
+    Sentry.eventFiltersIntegration(),
+    Sentry.functionToStringIntegration(),
+    Sentry.linkedErrorsIntegration(),
+    Sentry.dedupeIntegration(),
+    Sentry.onUncaughtExceptionIntegration(),
+    Sentry.onUnhandledRejectionIntegration(),
+    Sentry.contextLinesIntegration(),
+    Sentry.nodeContextIntegration(),
+    // For traces when SENTRY_TRACES_SAMPLE_RATE is above 0.
+    Sentry.httpIntegration({ breadcrumbs: false }),
+    Sentry.nativeNodeFetchIntegration({ breadcrumbs: false }),
+    Sentry.fastifyIntegration({ shouldHandleError: () => false }),
+  ];
+}
+
+export function createSentryReporter(
+  config: ErrorReportingConfig,
+  options: SentryReporterOptions,
+): ErrorReporter {
+  const scrubber = createScrubber({
+    secrets: options.secrets,
+    sendPii: config.sendPii,
+  });
+  Sentry.init({
+    dsn: options.dsn,
+    environment: config.environment,
+    release: options.release,
+    dataCollection: dataCollectionFor(config),
+    defaultIntegrations: false,
+    integrations: integrationsFor(),
+    maxBreadcrumbs: 0,
+    // 0 leaves tracing off; the trace headers are still read and sent on.
+    ...(config.tracesSampleRate > 0
+      ? { tracesSampleRate: config.tracesSampleRate }
+      : {}),
+    // The API's own outgoing requests go to other services (mail, storage,
+    // providers): they get no `sentry-trace` or `baggage` header.
+    tracePropagationTargets: [],
+    // Instrumentation comes from the libraries' own diagnostics channels,
+    // so no load hook is needed, on Bun or Node.js.
+    enableRuntimeChannelInjection: false,
+    // Sentry registers no global OpenTelemetry tracer provider.
+    enableOpenTelemetrySetup: false,
+    beforeSend: (event) => scrubber.event(event),
+    // Spans are streamed (v11's default), so they pass here, not through
+    // `beforeSendTransaction`.
+    beforeSendSpan: (span) => scrubber.log(span),
+    beforeBreadcrumb: (breadcrumb) => scrubber.breadcrumb(breadcrumb),
+    beforeSendLog: (log) => scrubber.log(log),
+    ...(options.transport ? { transport: options.transport } : {}),
+  });
+
+  function captureIn(error: unknown, context: CaptureContext): void {
+    Sentry.withScope((scope) => {
+      if (context.tags) scope.setTags(context.tags);
+      const { request } = context;
+      if (request) {
+        scope.addEventProcessor((event) => ({
+          ...event,
+          request: { method: request.method, url: request.url },
+        }));
+      }
+      Sentry.captureException(error);
+    });
+  }
+
+  return {
+    capture(error, context = {}) {
+      try {
+        const { sentryTrace, baggage } = context.trace ?? {};
+        if (sentryTrace) {
+          Sentry.continueTrace({ sentryTrace, baggage }, () =>
+            captureIn(error, context),
+          );
+        } else {
+          Sentry.startNewTrace(() => captureIn(error, context));
+        }
+      } catch {
+        // Reporting never breaks the request or the job it reports on.
+      }
+    },
+    redact: (value) => scrubber.addSecret(value),
+    flush: (timeoutMs) => Sentry.flush(timeoutMs),
+  };
+}

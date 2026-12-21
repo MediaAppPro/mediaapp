@@ -37,6 +37,7 @@ import {
 } from "@mediaapp/shared";
 import { fromNodeHeaders } from "better-auth/node";
 import { cleanAuthSuccess, translateAuthError } from "./auth-errors.ts";
+import { tagRequest } from "./error-reporting.ts";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 
 export interface AuthServices {
@@ -132,6 +133,7 @@ export function createAccess(services: AuthServices): Access {
   const requireSession = async (request: FastifyRequest) => {
     const session = await getSession(request);
     if (!session) throw new CoreError("error.auth.unauthenticated", 401);
+    tagRequest(request, { user_id: session.user.id });
     return session;
   };
 
@@ -141,6 +143,7 @@ export function createAccess(services: AuthServices): Access {
     const session = await requireSession(request);
     const orgId = session.session.activeOrgId;
     if (!orgId) throw new CoreError("error.organization.not_selected", 409);
+    tagRequest(request, { org_id: orgId });
     const role = await findRole(services, orgId, session.user.id);
     if (!role) {
       await setActiveOrganization(auth, session.session.token, null);

@@ -181,7 +181,7 @@ describe("secretValuesOf", () => {
 describe("noopErrorReporter", () => {
   it("accepts errors and flushes at once", async () => {
     expect(() =>
-      noopErrorReporter.capture(new Error("x"), { org_id: "o" }),
+      noopErrorReporter.capture(new Error("x"), { tags: { org_id: "o" } }),
     ).not.toThrow();
     await expect(noopErrorReporter.flush(1000)).resolves.toBe(true);
   });

@@ -1,5 +1,10 @@
 import { Queue, Worker } from "bullmq";
 import type { Redis } from "ioredis";
+import { reportJobFailures } from "../error-reporting/jobs.ts";
+import {
+  type ErrorReporter,
+  noopErrorReporter,
+} from "../error-reporting/reporter.ts";
 import type { ModuleLogger } from "./manifest.ts";
 
 /**
@@ -22,6 +27,8 @@ export interface DailyJobsOptions {
   log: ModuleLogger;
   /** Prefixes BullMQ's keys. Defaults to `mediaapp`. */
   prefix?: string;
+  /** Where failed runs are reported. Defaults to none. */
+  errorReporter?: ErrorReporter;
 }
 
 export interface DailyJobs {
@@ -55,6 +62,7 @@ export function createDailyJobs({
   jobs,
   log,
   prefix = "mediaapp",
+  errorReporter = noopErrorReporter,
 }: DailyJobsOptions): DailyJobs {
   const byName = new Map(jobs.map((job) => [job.name, job]));
   if (byName.size !== jobs.length) {
@@ -99,12 +107,17 @@ export function createDailyJobs({
         },
         { connection, prefix, concurrency: 1 },
       );
-      worker.on("failed", (job, error) =>
-        log.error({ err: error, job: job?.name }, "daily job failed"),
-      );
-      worker.on("error", (error) =>
-        log.error({ err: error }, "daily job worker error"),
-      );
+      const report = reportJobFailures(errorReporter, "daily");
+      worker.on("failed", (job, error) => {
+        log.error({ err: error, job: job?.name }, "daily job failed");
+        report(job, error);
+      });
+      worker.on("error", (error) => {
+        log.error({ err: error }, "daily job worker error");
+        errorReporter.capture(error, {
+          tags: { component: "worker", queue: "daily" },
+        });
+      });
     },
     async close() {
       closed = true;

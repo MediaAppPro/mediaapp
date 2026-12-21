@@ -19,6 +19,7 @@
   },
   "dependencies": {
     "@mediaapp/shared": "workspace:*",
+    "@sentry/node": "catalog:",
     "better-auth": "catalog:",
     "bullmq": "catalog:",
     "drizzle-orm": "catalog:",

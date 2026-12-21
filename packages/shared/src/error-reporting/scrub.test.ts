@@ -303,6 +303,15 @@ describe("createScrubber", () => {
       );
     });
 
+    it("replaces a secret added after it was made", () => {
+      const later = createScrubber({ sendPii: true });
+      later.addSecret("setup-tok-91c4e2");
+      expect(
+        later.log({ message: "Use this setup token: setup-tok-91c4e2 ." })
+          .message,
+      ).not.toContain("setup-tok-91c4e2");
+    });
+
     it("replaces a URL-encoded secret", () => {
       const withSecret = createScrubber({
         secrets: ["p@ss word!"],
@@ -466,8 +475,22 @@ describe("createScrubber", () => {
         ["the secret=abc was wrong", `the secret=${FILTERED} was wrong`],
         ["api key xyz-123, retrying", `api key ${FILTERED}, retrying`],
         ["API_KEY = xyz-123", `API_KEY = ${FILTERED}`],
+        ["password: swordfish", `password: ${FILTERED}`],
+        ["password is Hunter2", `password is ${FILTERED}`],
       ] as const) {
         expect(withPii.breadcrumb({ message }).message).toBe(expected);
+      }
+    });
+
+    it("leaves a plain word after a secret word in a sentence", () => {
+      for (const message of [
+        "password reset email sent",
+        "the token expired",
+        "Token Expired for this session",
+        "password is required",
+        "the secret is out",
+      ]) {
+        expect(withPii.breadcrumb({ message }).message).toBe(message);
       }
     });
 

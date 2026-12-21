@@ -31,6 +31,11 @@ export interface Scrubber {
   breadcrumb<T extends object>(breadcrumb: T): T;
   /** A log record, before it is sent. Returns a scrubbed copy. */
   log<T extends object>(log: T): T;
+  /**
+   * Adds a value that must never be sent, known only after start, such as
+   * the first-run setup token.
+   */
+  addSecret(value: string): void;
 }
 
 // A key that names a secret: its value is replaced whatever it is. Matched
@@ -100,7 +105,10 @@ const EMAIL =
   /[\w.+-]{1,64}(?:@|%40)[a-z0-9-]{1,63}(?:\.[a-z0-9-]{1,63}){0,8}\.[a-z]{2,24}/gi;
 
 // A secret word in prose followed by its value: `password hunter2`,
-// `token is abc`, `api key: xyz`, `secret=s`.
+// `token is abc`, `api key: xyz`, `secret=s`. After `:` or `=` the value is
+// always replaced. After a space or `is`, a plain word is left alone, so
+// `the token expired` and `password reset email sent` stay readable; see
+// `proseSecret`.
 const PROSE_SECRET =
   /\b(password|passwd|token|secret|api[-_ ]?key)\b(\s{0,8}[:=]\s{0,8}|\s{1,8}is\s{1,8}|\s{1,8})([^\s,;"'<>&]{1,4096})/gi;
 
@@ -163,12 +171,35 @@ function cut(value: string, length: number): string {
   return value.length > length ? value.slice(0, length) + TRUNCATED : value;
 }
 
+// A word of letters only, capitalized or not: `expired`, `Reset`.
+const PLAIN_WORD = /^[A-Za-z][a-z]*$/;
+
+function proseSecret(
+  _match: string,
+  word: string,
+  separator: string,
+  value: string,
+): string {
+  const assigned = /[:=]/.test(separator);
+  return assigned || !PLAIN_WORD.test(value)
+    ? `${word}${separator}${FILTERED}`
+    : `${word}${separator}${value}`;
+}
+
 export function createScrubber(options: ScrubOptions): Scrubber {
   // Longest first, so a secret that contains another is replaced whole.
-  const secrets = [...new Set(options.secrets ?? [])]
-    .filter((secret) => secret.length > 0)
-    .flatMap((secret) => [secret, encodeURIComponent(secret)])
-    .sort((a, b) => b.length - a.length);
+  let secrets: string[] = [];
+  function addSecrets(values: readonly string[]): void {
+    secrets = [
+      ...new Set([
+        ...secrets,
+        ...values
+          .filter((secret) => secret.length > 0)
+          .flatMap((secret) => [secret, encodeURIComponent(secret)]),
+      ]),
+    ].sort((a, b) => b.length - a.length);
+  }
+  addSecrets(options.secrets ?? []);
 
   function isPersonal(key: string, parent: string): boolean {
     if (options.sendPii || !key) return false;
@@ -213,7 +244,7 @@ export function createScrubber(options: ScrubOptions): Scrubber {
           ? `${mark}${name}=${FILTERED}`
           : match,
       )
-      .replace(PROSE_SECRET, `$1$2${FILTERED}`)
+      .replace(PROSE_SECRET, proseSecret)
       .replace(TOKEN_PATH, `$1${FILTERED}`);
     if (!options.sendPii) {
       result = result
@@ -345,5 +376,6 @@ export function createScrubber(options: ScrubOptions): Scrubber {
     },
     breadcrumb: scrub,
     log: scrub,
+    addSecret: (value) => addSecrets([value]),
   };
 }
