@@ -1,0 +1,229 @@
+---
+title: Error reporting
+description: Sending the API's, the jobs' and the web app's errors to Sentry, and what leaves the install.
+---
+
+MediaApp can send its errors to [Sentry](https://sentry.io), either sentry.io
+or a self-hosted Sentry (version 26.4.2 or later). It is off by default. With
+no DSN set, the API never loads Sentry's code, the browser never downloads
+it, and nothing leaves the install.
+
+## Two Sentry projects
+
+Create two projects in Sentry and copy each one's DSN:
+
+- one for the API and the background jobs, of type **Node.js**;
+- one for the web app, of type **React**.
+
+The environment (`production`, `staging`) is a tag on each event, not a
+separate project. An error in the browser and the API's error for the same
+request carry the same trace id and the same `request_id` tag, so one leads to
+the other across the two projects.
+
+## Variables
+
+All six are read from the environment when the API starts. A value that is
+set but not valid stops the API, with a message naming the variable.
+
+| Variable                    | Default      | Meaning                                                                                          |
+| --------------------------- | ------------ | ------------------------------------------------------------------------------------------------ |
+| `SENTRY_DSN`                | empty: off   | The API and the background jobs report to this DSN.                                              |
+| `SENTRY_WEB_DSN`            | empty: off   | The web app reports to this DSN. The API hands it to the browser when the page loads.            |
+| `SENTRY_ENVIRONMENT`        | `production` | The environment tag. At most 64 characters, no spaces or slashes.                                |
+| `SENTRY_LOGS`               | `false`      | `true` also sends the API's log records, from `info` up (see [Logs](#logs)). Needs `SENTRY_DSN`. |
+| `SENTRY_SEND_PII`           | `false`      | `true` also sends IP addresses, email addresses and names (see below).                           |
+| `SENTRY_TRACES_SAMPLE_RATE` | `0`          | The share of requests sent as performance traces, from `0` to `1`.                               |
+
+A DSN is the one Sentry shows under **Project Settings → Client Keys**, such
+as `https://<key>@o0.ingest.sentry.io/0`. A DSN that contains a secret key is
+refused.
+
+`SENTRY_ENVIRONMENT`, `SENTRY_SEND_PII` and `SENTRY_TRACES_SAMPLE_RATE` apply to
+both sides. Each DSN turns its own side on, so an install can report from
+the API only, from the web app only, or from both.
+
+## Checking that it works
+
+### The API
+
+From the repository root, with `SENTRY_DSN` set in the environment or in
+`.env`, run:
+
+```sh
+bun apps/api/src/sentry-test.ts
+```
+
+It sends one test error to `SENTRY_DSN` and prints Sentry's answer, such as
+`Sentry answered HTTP 200: accepted`, then exits: with 0 when Sentry accepted
+the error, with 1 otherwise. It needs no database and no cache. The error
+appears in the API's project as _MediaApp test error: SENTRY_DSN works_, with
+the tag `component: sentry-test`.
+
+### The web app
+
+1. Set `SENTRY_WEB_DSN` and restart the API.
+2. Open `/api/error-reporting` on your install, such as
+   `https://media.example.com/api/error-reporting`. It shows the web DSN and
+   the settings the browser uses. `null` means the web side is off.
+3. Open the web app, then the browser's developer tools. In the console, run:
+
+   ```js
+   setTimeout(() => {
+     throw new Error("MediaApp browser test");
+   });
+   ```
+
+4. In the **Network** tab, a request goes to the DSN's host, to a path ending
+   in `/envelope/`, and Sentry answers with status 200. The error appears in
+   the web project shortly after.
+
+If that request fails with `ERR_BLOCKED_BY_CLIENT` or never appears, an ad
+blocker or a privacy extension stopped it.
+
+## What an event carries
+
+### From the API and the jobs
+
+- **The error:** its type, message and stack trace, with the errors it was
+  caused by, and five lines of source code around each stack frame.
+- **The request,** for an error in a request: the method and the route, such
+  as `GET /api/items/:id`, never the address with its values or its query.
+- **Tags:** `request_id`, the id of the request, which the API also sends to
+  the browser in the `x-request-id` header; once known, `user_id` and
+  `org_id`, the ids of the signed-in user and the organization.
+- **Tags of a failed job:** the queue, the job's name, id and attempt, whether
+  it was the last attempt, and the module and organization it ran for. The
+  job's data is never attached.
+- **The release,** `mediaapp@<version>`, the version of the install, and the
+  environment.
+- **The host:** the server's name (the host name); the CPU model, count,
+  architecture and frequency; the memory size and the free memory; the
+  operating system's name and version (on Linux, also the kernel version);
+  the boot time; the locale and time zone; the runtime's version; and the
+  process's start time and memory use. On Bun the runtime reads `node`, with
+  the Node.js version Bun is compatible with. When the environment shows that
+  the server runs in a known cloud (such as AWS, Google Cloud or Vercel), the
+  provider and region are added.
+
+An error is reported once, when the API answers with a status of 500 or
+above. A job is reported on each failed attempt, so a job tried three times
+sends three events, each with its attempt number. An error that stops the API
+from starting, and an error no code caught, are reported too. Refusals the user can act on (a status below 500) are not reported. A 503 that only means a feature is not configured,
+such as search with no search provider, is not reported either.
+
+### From the web app
+
+- **The error:** its type, message and stack trace. Errors React catches carry
+  the component stack too.
+- **The page:** its address, without the query or the fragment, and the
+  browser's user agent.
+- **Breadcrumbs,** the steps before the error: clicks, with the element and
+  its label; typing, with the field but never what was typed; page changes;
+  the requests the page made, with method, address and status; and
+  console messages.
+- **Tags:** `user_id` and `org_id` once the user has signed in, and
+  `request_id` when the error comes from an API request.
+- **The release** and the environment, the same as the API's.
+
+The browser does not report an API refusal the page already explains, and it
+does not report `error.service.unavailable`: when that means something is
+broken, the API reports it itself. Each API request also carries the
+`sentry-trace` and `baggage` headers, which link the two sides' events.
+
+### With `SENTRY_SEND_PII=true`
+
+By default, IP addresses, email addresses and names are replaced with
+`[Filtered]` wherever the scrubber finds them. With `SENTRY_SEND_PII=true`
+they are kept:
+
+- the user's IP address: Sentry records it from the browser's connection,
+  and log records keep the client's address;
+- IP addresses, email addresses and names written in messages, addresses
+  and fields.
+
+The user is still identified by id only: MediaApp does not attach a user's
+email or name to an event. To keep Sentry from storing IP addresses whatever
+this setting is, turn on **Prevent Storing of IP Addresses** in each
+project's security and privacy settings.
+
+## What is never sent
+
+Whatever the settings, the scrubber removes these wherever it recognises
+them, before anything is sent. It does not recognise every case: see
+[where it stops](#how-the-scrubbing-works-and-where-it-stops).
+
+- passwords, cookies and session tokens;
+- the `Authorization` header, and every request header except `User-Agent`,
+  `Accept-Language`, `Content-Type` and `Content-Length`;
+- invitation and password-reset links: an address in an address field (the
+  page, a request, a navigation) loses its query and fragment, and the token
+  in a link's path is replaced;
+- the values of `SMTP_URL`, `ENCRYPTION_KEY`, `DATABASE_URL` and `CACHE_URL`,
+  and the first-run setup token;
+- request bodies and file contents;
+- the values bound to a database query that failed;
+- the values of a function's local variables.
+
+## How the scrubbing works, and where it stops
+
+Every event, breadcrumb, log record and trace passes through one scrubber
+before it leaves, in the API and in the browser alike. It removes data in
+these ways:
+
+- **By key:** a field whose name says it holds a secret (`password`, `token`,
+  `secret`, `session`, `cookie`, `authorization`, `key` and similar), a body,
+  or, without `SENTRY_SEND_PII`, an address, email or name.
+- **By shape, in text:** `user:password@` in an address; an `Authorization`
+  value or a bearer token; `password: …`, `token=…` and the like; a
+  parameter with a secret or personal name (`token`, `code`, `state`,
+  `email`) in an address; the token in an invitation or reset link; and,
+  without `SENTRY_SEND_PII`, email addresses and IP addresses.
+- **By value:** the exact values of the four secret variables, and the
+  setup token, wherever they appear.
+- **By size:** a text longer than 2,048 characters is cut, and a list or
+  object keeps its first 1,000 entries.
+
+It cannot remove what it does not recognise. Know these limits before you
+turn reporting on:
+
+- A person's name written in free text, such as an error message or a log
+  line, cannot be told apart from other words, so it is not removed.
+- Click breadcrumbs carry the labels of the elements clicked, which can
+  include a person's name.
+- A secret with none of the shapes above, written in a message without a
+  name in front of it, is not recognised. Secrets entered in the admin panel,
+  such as a module's API key, are not known to the scrubber by value; they
+  are caught only by their field names and shapes.
+- An address written in text, such as an error message, keeps the
+  parameters of its query whose names are not secret or personal: in
+  `/api/search?q=Jane`, `q=Jane` is sent.
+- A password of the database, cache or mail server shorter than six
+  characters, one that is a common word (`postgres`, `mediaapp`,
+  `password`), or one that is the same as the user name, the host or the
+  database name in its URL, is not removed wherever it appears; it is still removed from
+  the variable's whole value and from any address that contains it.
+- When a web DSN is set, the install's version is readable without signing
+  in, at `/api/error-reporting`.
+- Ad blockers and privacy extensions commonly stop the browser's reports, so
+  the web project does not see every error.
+- There is no limit on the number of events. An outage that fails every
+  request sends an event for each, which counts against the Sentry project's
+  quota.
+- What reaches Sentry is stored there, under the project's retention and
+  access settings.
+
+## Logs
+
+With `SENTRY_LOGS=true`, the API's log records from `info` up (`info`,
+`warn`, `error`, `fatal`) are also sent to the API's project, as Sentry logs.
+They still go to the standard output as before. Each record keeps its message,
+level and fields, passes through the scrubber, and carries the release, the
+environment and the host name. An error inside a record keeps only its type,
+message and stack. A log record never becomes a Sentry issue.
+
+- Every request sends two log records, _incoming request_ and _request
+  completed_, so logs count against the Sentry quota much faster than errors.
+- On Bun, every log record carries the same trace id, the process's, so a
+  request's records cannot be found by trace. Find them by `reqId`, which is
+  the same id as the `request_id` tag of the request's error. On Node.js,
+  each request has its own trace.

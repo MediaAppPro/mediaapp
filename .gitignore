@@ -70,3 +70,6 @@ desktop.ini
 package-lock.json
 yarn.lock
 pnpm-lock.yaml
+
+# Written by the Next.js dev server; AGENTS.md at the root holds the agent rules
+apps/docs/AGENTS.md

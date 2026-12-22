@@ -3,6 +3,7 @@
   "pages": [
     "index",
     "configuration",
+    "error-reporting",
     "accounts-and-organizations",
     "workspaces-and-roles",
     "items",
