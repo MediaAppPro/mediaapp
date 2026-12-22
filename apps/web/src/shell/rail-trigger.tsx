@@ -1,4 +1,10 @@
-import { Tooltip, TooltipContent, TooltipTrigger } from "@mediaapp/ui";
+import {
+  HoverCard,
+  HoverCardTrigger,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@mediaapp/ui";
 import type { ReactElement, ReactNode, Ref } from "react";
 
 /**
@@ -24,5 +30,30 @@ export function RailTrigger(props: {
       </span>
       <TooltipContent side="inline-end">{props.label}</TooltipContent>
     </Tooltip>
+  );
+}
+
+/**
+ * The same for a destination of the rail that opens a panel: a card says
+ * what it is, as for the links, and does not show while the panel is open.
+ */
+export function RailCardTrigger(props: {
+  open: boolean;
+  anchor: Ref<HTMLSpanElement>;
+  /** The panel's trigger. */
+  render: ReactElement;
+  /** The `RailCard`. */
+  card: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <HoverCard disabled={props.open}>
+      <span ref={props.anchor} className="flex">
+        <HoverCardTrigger render={props.render}>
+          {props.children}
+        </HoverCardTrigger>
+      </span>
+      {props.card}
+    </HoverCard>
   );
 }

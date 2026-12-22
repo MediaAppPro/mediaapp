@@ -5,6 +5,8 @@
 // arrow keys reach every choice, and the bug report and feedback entries
 // are always there, on the rail and on the phone.
 //
+// The rail's cards: what they say, how they open and how long they stay.
+//
 // Page tabs: they stay while their pages change, the new page is there at
 // once and only fades, and a row that does not fit scrolls.
 import { fileURLToPath } from "node:url";
@@ -14,7 +16,8 @@ import { type ViteDevServer, createServer } from "vite";
 const root = fileURLToPath(new URL("../..", import.meta.url));
 const POPUP =
   '[data-slot="dropdown-menu-content"], [data-slot="popover-content"]';
-const TOOLTIP = '[data-slot="tooltip-content"]';
+const TOOLTIP =
+  '[data-slot="tooltip-content"], [data-slot="hover-card-content"]';
 
 let server: ViteDevServer;
 let browser: Browser;
@@ -118,6 +121,77 @@ describe("the rail's menus", () => {
         ).toBe("true");
       });
     }
+  }, 60_000);
+});
+
+describe("the rail's cards", () => {
+  const CARD = '[data-slot="hover-card-content"]';
+
+  it("say what an item is for, and the name alone without a line", async () => {
+    for (const [lng, items, home, bare] of [
+      [
+        "en",
+        "Items",
+        "ItemsEverything this organization makes and publishes.",
+        "Workflows",
+      ],
+      ["ar", "العناصر", "العناصركل ما تصنعه هذه المؤسسة وتنشره.", "سير العمل"],
+    ] as const) {
+      await opened("home", lng, 1280, async (page) => {
+        const card = page.locator(CARD);
+        await page.locator(`aside a[aria-label="${items}"]`).hover();
+        await card.waitFor();
+        expect(await card.textContent()).toBe(home);
+        await page.mouse.move(640, 700);
+        await card.waitFor({ state: "detached" });
+        // A module's entry whose manifest gives no description.
+        await page.locator(`aside a[aria-label="${bare}"]`).hover();
+        await card.waitFor();
+        expect(await card.textContent()).toBe(bare);
+      });
+    }
+  }, 60_000);
+
+  it("stay under the pointer, and leave with it", async () => {
+    await opened("home", "en", 1280, async (page) => {
+      const card = page.locator(CARD);
+      await page.locator('aside a[aria-label="Items"]').hover();
+      await card.waitFor();
+      const box = await card.boundingBox();
+      await page.mouse.move((box?.x ?? 0) + 20, (box?.y ?? 0) + 20, {
+        steps: 8,
+      });
+      await page.waitForTimeout(600);
+      expect(await card.count()).toBe(1);
+      await page.mouse.move(640, 700);
+      await card.waitFor({ state: "detached" });
+    });
+  }, 60_000);
+
+  it("open for the keyboard, and close when the item is pressed", async () => {
+    await opened("home", "en", 1280, async (page) => {
+      const card = page.locator(CARD);
+      await page.locator('aside a[aria-label="MediaApp"]').focus();
+      await page.keyboard.press("Tab");
+      await card.waitFor();
+      expect(await card.textContent()).toContain("Home");
+      await page.keyboard.press("Tab");
+      await page.getByText("Everything this organization makes").waitFor();
+      await page.keyboard.press("Enter");
+      await card.waitFor({ state: "detached" });
+      // Pressed before the card opened: it does not open over the page.
+      await page.locator('aside a[aria-label="Home"]').click();
+      await page.waitForTimeout(600);
+      expect(await card.count()).toBe(0);
+    });
+  }, 60_000);
+
+  it("are not on a small screen", async () => {
+    await opened("home", "en", 390, async (page) => {
+      await page.getByRole("link", { name: "Items" }).first().hover();
+      await page.waitForTimeout(600);
+      expect(await page.locator(CARD).count()).toBe(0);
+    });
   }, 60_000);
 });
 

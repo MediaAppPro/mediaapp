@@ -4,6 +4,8 @@ import type { NavigationIcon, WebModule } from "@mediaapp/ui";
 export interface NavigationItem {
   moduleId: string;
   key: string;
+  /** Message key of the line on what it is for. */
+  description?: string;
   path: string;
   icon?: NavigationIcon;
 }
@@ -29,6 +31,7 @@ export function navigationFor(
         .map((entry) => ({
           moduleId: module.id,
           key: entry.key,
+          ...(entry.description ? { description: entry.description } : {}),
           path: entry.path,
           ...(entry.icon ? { icon: entry.icon } : {}),
         })),

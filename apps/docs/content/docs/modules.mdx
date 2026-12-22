@@ -293,6 +293,7 @@ export default defineWebModule({
   navigation: [
     {
       key: "notes.nav.list",
+      description: "notes.nav.list.description",
       path: "/notes/list",
       permission: "notes.read",
       icon: StickyNoteIcon,
@@ -313,8 +314,10 @@ Add the manifest to the web app's installed list in `apps/web/src/modules.ts`.
   a permission is shown only to users who have it. Each entry is one icon in
   the app's rail: give it an `icon`, a component that draws an SVG, such as one
   from `lucide-react` (it is in the workspace catalog). The entry's label is
-  the icon's tooltip and its name for screen readers. Without an icon the rail
-  shows the first letter of the label.
+  its name for screen readers. Without an icon the rail shows the first letter
+  of the label. Give it a `description` too, the key of a message with one line
+  on what the page is for: a card beside the entry shows the icon, the label
+  and that line. Without one the card has the icon and the label alone.
 - **Pages** render on the sheet of the app's shell, next to the rail. Start
   each page with `PageHeader` from `@mediaapp/ui`: a title, an optional line
   under it, and the page's actions as children.

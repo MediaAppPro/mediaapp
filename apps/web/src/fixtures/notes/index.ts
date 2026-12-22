@@ -17,7 +17,12 @@ export default defineWebModule({
     }),
   ],
   navigation: [
-    { key: "notes.nav.list", path: "/notes/list", icon: StickyNoteIcon },
+    {
+      key: "notes.nav.list",
+      description: "notes.nav.list.description",
+      path: "/notes/list",
+      icon: StickyNoteIcon,
+    },
     { key: "notes.nav.admin", path: "/notes/list", permission: "notes.admin" },
   ],
   itemPanels: [

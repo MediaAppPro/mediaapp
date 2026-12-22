@@ -33,7 +33,11 @@ describe("defineWebModule", () => {
         id: "projects",
         navigation: [
           { key: "nav.tasks", path: "/tasks", permission: "billing.read" },
-          { key: "nav.tasks", path: "/projectsx" },
+          {
+            key: "nav.tasks",
+            description: "nav.tasks.description",
+            path: "/projectsx",
+          },
         ],
         messages,
       }),
@@ -44,6 +48,7 @@ describe("defineWebModule", () => {
         'web module "projects" navigation permission "billing.read" must start with "projects."',
         'web module "projects" navigation key "nav.tasks" must start with "projects."',
         'web module "projects" lists navigation key "nav.tasks" twice',
+        'web module "projects" navigation description "nav.tasks.description" must start with "projects."',
         'web module "projects" navigation path "/projectsx" must be under "/projects"',
       ].join("; "),
     );
@@ -129,11 +134,21 @@ describe("defineWebModule", () => {
   it("names the messages a manifest needs, and finds the missing ones", async () => {
     const manifest = defineWebModule({
       id: "projects",
-      navigation: [{ key: "projects.nav.tasks", path: "/projects/tasks" }],
+      navigation: [
+        {
+          key: "projects.nav.tasks",
+          description: "projects.nav.tasks.description",
+          path: "/projects/tasks",
+        },
+        // A description is optional: nothing is asked for this one.
+        { key: "projects.nav.boards", path: "/projects/boards" },
+      ],
       notifications: { task_assigned: { to: () => "/projects/tasks" } },
       messages: {
         en: async () => ({
           "projects.nav.tasks": "Tasks",
+          "projects.nav.tasks.description": "What is planned.",
+          "projects.nav.boards": "Boards",
           "projects.notifications.task_assigned_one":
             "{{actor}} assigned you a task",
           "projects.notifications.task_assigned_other":
@@ -141,15 +156,23 @@ describe("defineWebModule", () => {
           "projects.notifications.task_assigned.label":
             "A task is assigned to me",
         }),
-        ar: async () => ({ default: { "projects.nav.tasks": "المهام" } }),
+        ar: async () => ({
+          default: {
+            "projects.nav.tasks": "المهام",
+            "projects.nav.boards": "اللوحات",
+          },
+        }),
       },
     });
     expect(webModuleMessageKeys(manifest)).toEqual([
       "projects.nav.tasks",
+      "projects.nav.tasks.description",
+      "projects.nav.boards",
       "projects.notifications.task_assigned",
       "projects.notifications.task_assigned.label",
     ]);
     expect(await webModuleMessageProblems(manifest)).toEqual([
+      'web module "projects" has no "projects.nav.tasks.description" in "ar"',
       'web module "projects" has no "projects.notifications.task_assigned" in "ar"',
       'web module "projects" has no "projects.notifications.task_assigned.label" in "ar"',
     ]);

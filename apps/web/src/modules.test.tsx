@@ -52,6 +52,7 @@ describe("web modules", () => {
       {
         moduleId: "notes",
         key: "notes.nav.list",
+        description: "notes.nav.list.description",
         path: "/notes/list",
         icon: StickyNoteIcon,
       },

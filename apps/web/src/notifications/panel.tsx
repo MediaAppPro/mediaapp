@@ -20,7 +20,8 @@ import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorMessage } from "../explain.ts";
 import { Failure } from "../pages/entry.tsx";
-import { RailTrigger } from "../shell/rail-trigger.tsx";
+import { RailCard } from "../shell/rail-card.tsx";
+import { RailCardTrigger } from "../shell/rail-trigger.tsx";
 import {
   type InboxData,
   PANEL_LIMIT,
@@ -174,10 +175,16 @@ export function InboxButton(props: { count: number | null }) {
         }
       }}
     >
-      <RailTrigger
+      <RailCardTrigger
         open={open}
         anchor={anchor}
-        label={t("app.inbox.title")}
+        card={
+          <RailCard
+            icon={<InboxIcon />}
+            title={t("app.inbox.title")}
+            description={t("app.inbox.description")}
+          />
+        }
         render={
           <PopoverTrigger
             data-inbox-trigger=""
@@ -186,6 +193,7 @@ export function InboxButton(props: { count: number | null }) {
                 variant="secondary"
                 size="icon"
                 aria-label={name}
+                aria-description={t("app.inbox.description")}
                 className="relative"
               />
             }
@@ -196,7 +204,7 @@ export function InboxButton(props: { count: number | null }) {
         <span className="absolute -inset-bs-1.5 -inset-e-1.5">
           <CountBadge count={props.count} />
         </span>
-      </RailTrigger>
+      </RailCardTrigger>
       <PopoverContent
         side="inline-end"
         align="end"
