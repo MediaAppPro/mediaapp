@@ -33,6 +33,7 @@ interface ProbeResult {
   users: { alpha: string; beta: string };
   secrets: string[];
   events: ProbeEvent[];
+  itemTypes: string[];
 }
 
 const probe = fileURLToPath(new URL("./sentry-probe.ts", import.meta.url));
@@ -127,6 +128,13 @@ describe(`Reported errors keep their own scope (${runtimeName()})`, () => {
       expect(event.release).toBe("mediaapp@0.0.0-probe");
       expect(event.environment).toBe("probe");
     }
+  });
+
+  // On Node.js the HTTP server channel would count every request as a
+  // session and send the counts on flush, past the scrubber. Bun has no such
+  // channel; both runtimes send only the events.
+  it("sends only events: no request-session counts", () => {
+    expect(result.itemTypes).toEqual(["event"]);
   });
 
   it("sends no body, job data, password or session cookie", () => {

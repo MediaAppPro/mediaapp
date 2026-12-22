@@ -44,6 +44,8 @@ const BODY_SECRET = "probe-body-secret-a93e";
 const JOB_SECRET = "probe-job-secret-0b6f";
 
 const events: Record<string, unknown>[] = [];
+/** The type of every envelope item sent: event, session, span, log. */
+const itemTypes = new Set<string>();
 const config = readErrorReportingConfig({
   SENTRY_DSN: "https://public@o1.ingest.sentry.io/1",
   SENTRY_ENVIRONMENT: "probe",
@@ -54,6 +56,7 @@ const reporter = await loadErrorReporter(config, {
   transport: () => ({
     send: (envelope) => {
       for (const [header, payload] of envelope[1]) {
+        itemTypes.add(String(header.type));
         if (header.type === "event") {
           events.push(payload as Record<string, unknown>);
         }
@@ -327,6 +330,7 @@ process.stdout.write(
   JSON.stringify({
     requests,
     jobs,
+    itemTypes: [...itemTypes].sort(),
     users: { alpha: users.alpha.userId, beta: users.beta.userId },
     // The session cookies' values, without their names.
     secrets: [

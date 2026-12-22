@@ -74,8 +74,10 @@ function integrationsFor(config: Pick<ErrorReportingConfig, "logs">) {
     Sentry.onUnhandledRejectionIntegration({ mode: "strict" }),
     Sentry.contextLinesIntegration(),
     Sentry.nodeContextIntegration(),
-    // For traces when SENTRY_TRACES_SAMPLE_RATE is above 0.
-    Sentry.httpIntegration({ breadcrumbs: false }),
+    // For traces when SENTRY_TRACES_SAMPLE_RATE is above 0. No request
+    // sessions: on Node.js they count every request and are sent past the
+    // scrubber; Bun has no channel for them.
+    Sentry.httpIntegration({ breadcrumbs: false, sessions: false }),
     Sentry.nativeNodeFetchIntegration({ breadcrumbs: false }),
     Sentry.fastifyIntegration({ shouldHandleError: () => false }),
     // pino's records as Sentry logs, only with SENTRY_LOGS. pino keeps
