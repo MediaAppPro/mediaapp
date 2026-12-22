@@ -16,6 +16,9 @@ else is configured in the admin panel and stored in the database.
 | `SMTP_URL`        | To send email              | The mail server, such as `smtps://user:password@mail.example.com:465`            |
 | `EMAIL_FROM`      | To send email              | The sender, such as `MediaApp <noreply@example.com>`                             |
 
+Sending errors to Sentry is optional and has variables of its own; see
+[Error reporting](/docs/error-reporting).
+
 ## Encryption key
 
 `ENCRYPTION_KEY` signs sessions and encrypts the secret settings of modules,
