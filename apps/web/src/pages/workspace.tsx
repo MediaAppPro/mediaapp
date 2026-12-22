@@ -847,7 +847,7 @@ export function WorkspacePage() {
         await router.invalidate();
       }}
       onRemoveTeam={async (teamId) => {
-        const next = afterTeamRemoved(data.members, user.id, teamId, settings);
+        const next = afterTeamRemoved(data.members, user.id, teamId, role);
         await removeWorkspaceTeam(api, number, teamId).catch(refused);
         // A team the caller is in gave them some of what the session
         // holds; without it they may not open the workspace at all.

@@ -348,7 +348,12 @@ describe("what a workspace's members page offers", () => {
     const as = (row: typeof self) => ({ members: [row] });
     // In the team, with a direct role too: what the team gave is gone.
     expect(
-      afterTeamRemoved(as({ ...self, throughTeams: [crew] }), ME, CREW, false),
+      afterTeamRemoved(
+        as({ ...self, throughTeams: [crew] }),
+        ME,
+        CREW,
+        "member",
+      ),
     ).toBe("refresh");
     // Through another team as well: still in the workspace.
     expect(
@@ -356,7 +361,7 @@ describe("what a workspace's members page offers", () => {
         as({ ...self, roleId: null, throughTeams: [crew, leads] }),
         ME,
         CREW,
-        false,
+        "member",
       ),
     ).toBe("refresh");
     // Only through that team: nothing lets them in any more.
@@ -365,19 +370,24 @@ describe("what a workspace's members page offers", () => {
         as({ ...self, roleId: null, throughTeams: [crew] }),
         ME,
         CREW,
-        false,
+        "member",
       ),
     ).toBe("leave");
     // A team they are not in, or an owner or admin: the page alone.
     expect(
-      afterTeamRemoved(as({ ...self, throughTeams: [leads] }), ME, CREW, false),
+      afterTeamRemoved(
+        as({ ...self, throughTeams: [leads] }),
+        ME,
+        CREW,
+        "member",
+      ),
     ).toBe("reload");
     expect(
       afterTeamRemoved(
         as({ ...self, roleId: null, throughTeams: [crew] }),
         ME,
         CREW,
-        true,
+        "admin",
       ),
     ).toBe("reload");
   });
