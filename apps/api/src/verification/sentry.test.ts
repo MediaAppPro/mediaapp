@@ -130,10 +130,11 @@ describe(`Reported errors keep their own scope (${runtimeName()})`, () => {
     }
   });
 
-  // On Node.js the HTTP server channel would count every request as a
-  // session and send the counts on flush, past the scrubber. Bun has no such
-  // channel; both runtimes send only the events.
-  it("sends only events: no request-session counts", () => {
+  // Neither passes the scrubber. On Node.js the HTTP server channel would
+  // count every request as a session and send the counts on flush (Bun has
+  // no such channel), and on both runtimes the SDK would report the event it
+  // dropped in a client report.
+  it("sends only events: no request-session counts or client reports", () => {
     expect(result.itemTypes).toEqual(["event"]);
   });
 

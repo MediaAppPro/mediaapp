@@ -137,6 +137,8 @@ export function createSentryReporter(
     defaultIntegrations: false,
     integrations: integrationsFor(config),
     maxBreadcrumbs: 0,
+    // No counts of dropped events: they are sent past the scrubber.
+    sendClientReports: false,
     // 0 leaves tracing off; the trace headers are still read and sent on.
     ...(config.tracesSampleRate > 0
       ? { tracesSampleRate: config.tracesSampleRate }

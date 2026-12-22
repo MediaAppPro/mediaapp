@@ -320,6 +320,10 @@ while (jobEvents().length < 2 && Date.now() < deadline) {
 await runtime.close();
 connection.disconnect();
 
+// An error the SDK's default filter drops. The SDK would announce the drop
+// in a client report on flush, past the scrubber.
+reporter.capture(new Error("Script error."), {});
+
 await reporter.flush(5_000);
 cache.disconnect();
 await database.drop();
