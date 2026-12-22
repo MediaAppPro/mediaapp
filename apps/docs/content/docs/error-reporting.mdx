@@ -146,10 +146,6 @@ email or name to an event. To keep Sentry from storing IP addresses whatever
 this setting is, turn on **Prevent Storing of IP Addresses** in each
 project's security and privacy settings.
 
-On Node.js the API also sends, once a minute, how many requests ended
-normally, with an error or with a crash, with the release and environment.
-These counts carry no request details. Bun does not send them.
-
 ## What is never sent
 
 Whatever the settings, the scrubber removes these wherever it recognises
