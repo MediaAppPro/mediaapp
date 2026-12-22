@@ -2,7 +2,8 @@
 // button with the unread count, just above the account's (#151). It opens a
 // panel beside the rail with the latest notifications grouped by what they
 // are about, "Mark all as read", and the ways to the inbox page and, as a
-// gear, to the settings. Below 1024px the bottom bar's Inbox entry opens the page.
+// gear, to the settings. Below 1024px the bottom bar's Inbox entry opens the
+// page.
 import { notificationRoutes } from "@mediaapp/shared";
 import {
   Button,

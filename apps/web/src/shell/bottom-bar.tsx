@@ -250,8 +250,8 @@ function ChoiceRow<T extends string>(props: {
  * The "More" sheet: the account menu's content (who is signed in, the
  * profile, the colour scheme and the language, the bug report and feedback
  * entries, "Sign out") with the destinations the bar has no room for. The
- * two report entries are always there. A report replaces the sheet's content; it does not
- * open a second sheet.
+ * two report entries are always there. A report replaces the sheet's
+ * content; it does not open a second sheet.
  */
 function MoreSheet(props: {
   rest: readonly Destination[];

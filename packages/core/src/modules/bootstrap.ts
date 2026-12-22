@@ -24,10 +24,10 @@ import type { ModuleRegistry } from "./registry.ts";
  * organization-scoped ones from the role and the workspace-scoped ones in
  * `workspace`, as `ctx.can()` resolves them; and the workspaces the user can
  * open, with those whose members they may manage (for the switcher's
- * "Manage members"); whether the user leads a team that is not archived (for
- * the way to the Teams settings); and whether the organization has more than one open
- * workspace, for every member, telling nothing else about the workspaces
- * they cannot open. A disabled module's permissions grant nothing.
+ * "Manage members"); whether the user leads a team that is not archived
+ * (for the way to the Teams settings); and whether the organization has more
+ * than one open workspace, for every member, telling nothing else about the
+ * workspaces they cannot open. A disabled module's permissions grant nothing.
  * `workspace` is the one the request's header named, already checked by
  * the guard.
  */
