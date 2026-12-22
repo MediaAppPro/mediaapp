@@ -186,6 +186,26 @@ describe("the rail's cards", () => {
     });
   }, 60_000);
 
+  it("say what the inbox is, and stay away once it was opened", async () => {
+    await opened("home", "en", 1280, async (page) => {
+      const card = page.locator(CARD);
+      const inbox = page.locator("[data-inbox-trigger]");
+      await inbox.hover();
+      await card.waitFor();
+      expect(await card.textContent()).toContain("What others did");
+      await inbox.click();
+      await page.locator('[data-slot="popover-content"]').waitFor();
+      await card.waitFor({ state: "detached" });
+      // Closing gives the focus back to the button; that opens no card.
+      await page.mouse.move(640, 20);
+      await page.keyboard.press("Escape");
+      await page.waitForTimeout(700);
+      expect(await card.count()).toBe(0);
+      await inbox.hover();
+      await card.waitFor();
+    });
+  }, 60_000);
+
   it("are not on a small screen", async () => {
     await opened("home", "en", 390, async (page) => {
       await page.getByRole("link", { name: "Items" }).first().hover();

@@ -130,7 +130,7 @@ Rim and lift:
 - Rail item card (`HoverCard`): icon, title and one line on what the item is
   for. It opens 300ms after the pointer rests on the item or the keyboard
   reaches it, stays while the pointer is on the item or the card, and closes
-  200ms after it left. No illustration.
+  100ms after it left. No illustration.
 - Focus: 2px `accent` outline, 2px offset, on every interactive element.
 
 ## 6. Sound

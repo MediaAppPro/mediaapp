@@ -1,3 +1,4 @@
+import { mergeProps } from "@base-ui/react/merge-props";
 import { PreviewCard as PreviewCardPrimitive } from "@base-ui/react/preview-card";
 import * as React from "react";
 import { cn } from "cn";
@@ -9,7 +10,7 @@ import {
 } from "../lib/motion.ts";
 import { useSmallScreen } from "../lib/screen.ts";
 
-/** What the trigger tells the card: it was pressed, or left again. */
+/** What the trigger tells the card: it was pressed, or reached anew. */
 const Press = React.createContext<(pressed: boolean) => void>(() => undefined);
 
 /**
@@ -34,10 +35,19 @@ function HoverCard({
   // It does not come back by itself once it may open again.
   if (off && open) setOpen(false);
   const pressed = React.useRef(false);
-  const press = React.useCallback((now: boolean) => {
-    pressed.current = now;
-    if (now) setOpen(false);
-  }, []);
+  // What the press opened gives the focus back when it closes; until then the
+  // press still counts, so the card does not open for that focus.
+  React.useEffect(() => {
+    if (disabled) pressed.current = true;
+  }, [disabled]);
+  const press = React.useCallback(
+    (now: boolean) => {
+      if (!now && disabled) return;
+      pressed.current = now;
+      if (now) setOpen(false);
+    },
+    [disabled],
+  );
   return (
     <Press.Provider value={press}>
       <PreviewCardPrimitive.Root
@@ -51,12 +61,12 @@ function HoverCard({
 }
 
 /**
- * The control the card is about, given as `render`. The card waits longer to
- * open than to close, so two neighbours never show theirs at once.
+ * The control the card is about, given as `render`. The card is closed and
+ * faded out before a neighbour's opens, so two never show at once.
  */
 function HoverCardTrigger({
   delay = 300,
-  closeDelay = 200,
+  closeDelay = 100,
   ...props
 }: PreviewCardPrimitive.Trigger.Props) {
   const press = React.useContext(Press);
@@ -65,10 +75,14 @@ function HoverCardTrigger({
       data-slot="hover-card-trigger"
       delay={delay}
       closeDelay={closeDelay}
-      onClick={() => press(true)}
-      onPointerLeave={() => press(false)}
-      onBlur={() => press(false)}
-      {...props}
+      {...mergeProps<"a">(
+        {
+          onClick: () => press(true),
+          onPointerEnter: () => press(false),
+          onBlur: () => press(false),
+        },
+        props as React.ComponentProps<"a">,
+      )}
     />
   );
 }

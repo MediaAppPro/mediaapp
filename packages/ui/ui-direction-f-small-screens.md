@@ -61,7 +61,7 @@ dark/Arabic for each of four screens), which are not kept in the repository.
 | People-by-hour timeline        | One row per person with a "day strip" (see below); details in a sheet                                               |
 | Several header buttons         | One primary action, full width, near the bottom or directly under the header; the rest inside "More" or a sheet     |
 | Hover states                   | None. Press states only                                                                                             |
-| Tooltip                        | None. Every icon-only button has an accessible name, and bar items have visible labels                              |
+| Tooltip, rail item card        | None. Every icon-only button has an accessible name, and bar items have visible labels                              |
 
 ### Bottom sheet
 
