@@ -33,6 +33,7 @@ interface ProbeResult {
   users: { alpha: string; beta: string };
   secrets: string[];
   events: ProbeEvent[];
+  itemTypes: string[];
 }
 
 const probe = fileURLToPath(new URL("./sentry-probe.ts", import.meta.url));
@@ -127,6 +128,14 @@ describe(`Reported errors keep their own scope (${runtimeName()})`, () => {
       expect(event.release).toBe("mediaapp@0.0.0-probe");
       expect(event.environment).toBe("probe");
     }
+  });
+
+  // Neither passes the scrubber. On Node.js the HTTP server channel would
+  // count every request as a session and send the counts on flush (Bun has
+  // no such channel), and on both runtimes the SDK would report the event it
+  // dropped in a client report.
+  it("sends only events: no request-session counts or client reports", () => {
+    expect(result.itemTypes).toEqual(["event"]);
   });
 
   it("sends no body, job data, password or session cookie", () => {
