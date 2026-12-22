@@ -481,6 +481,7 @@
   "app.workspaces.archive.label": "Archive {{name}}",
   "app.workspaces.archive.title": "Archive {{name}}?",
   "app.workspaces.archive.description": "Its members lose its pages. Everything in it is kept, its number too, and owners and admins can restore it.",
+  "app.workspaces.archive.last": "This leaves one open workspace: {{name}}. Every member of the organization who is not in it yet becomes a contributor there, and stays one after the archived workspace is restored.",
   "app.workspaces.restore": "Restore",
   "app.workspaces.restore.label": "Restore {{name}}",
   "app.workspaces.actions.for": "Actions for {{name}}",

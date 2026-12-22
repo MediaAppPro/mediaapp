@@ -47,6 +47,7 @@ import {
   type Workspace,
   archivable,
   createWorkspace,
+  leftOpenAlone,
   onlyOneOpen,
   updateWorkspace,
   workspaceName,
@@ -339,6 +340,25 @@ function WorkspaceItem(props: RowActions & { workspace: Workspace }) {
   );
 }
 
+/** What the archive dialog says before `workspace` is archived. */
+export function ArchiveDescription(props: {
+  workspaces: readonly Workspace[];
+  workspace: Workspace;
+}) {
+  const { t } = useTranslation();
+  const left = leftOpenAlone(props.workspaces, props.workspace);
+  return (
+    <DialogDescription>
+      {t("app.workspaces.archive.description")}
+      {left ? (
+        <span className="mbs-2 block">
+          {t("app.workspaces.archive.last", { name: workspaceName(t, left) })}
+        </span>
+      ) : null}
+    </DialogDescription>
+  );
+}
+
 /** What a dialog is open for. */
 type Asking =
   | { kind: "create" }
@@ -459,9 +479,10 @@ export function WorkspaceList(props: {
                 <DialogTitle>
                   {t("app.workspaces.archive.title", { name: shownName })}
                 </DialogTitle>
-                <DialogDescription>
-                  {t("app.workspaces.archive.description")}
-                </DialogDescription>
+                <ArchiveDescription
+                  workspaces={props.workspaces}
+                  workspace={shown.workspace}
+                />
               </DialogHeader>
               <DialogFooter>
                 <DialogClose render={<Button variant="secondary" />}>

@@ -565,6 +565,7 @@
   "app.workspaces.archive.label": "أرشفة {{name}}",
   "app.workspaces.archive.title": "أرشفة {{name}}؟",
   "app.workspaces.archive.description": "يفقد أعضاؤها صفحاتها. يُحفظ كل ما فيها ورقمها أيضًا، ويستطيع المالكون والمشرفون استعادتها.",
+  "app.workspaces.archive.last": "لا تبقى بعدها إلا مساحة عمل مفتوحة واحدة: {{name}}. ويصبح كل عضو في المؤسسة ليس فيها بعد مساهمًا فيها، ويبقى كذلك بعد استعادة مساحة العمل المؤرشفة.",
   "app.workspaces.restore": "استعادة",
   "app.workspaces.restore.label": "استعادة {{name}}",
   "app.workspaces.actions.for": "إجراءات {{name}}",
