@@ -343,6 +343,15 @@ Add the manifest to the web app's installed list in `apps/web/src/modules.ts`.
   Arabic, and a calendar or a written date uses the user's language. Their own
   strings, such as a dialog's "Close", are already translated.
 
+- **Tabs** all move the same way, so use the shared ones: `Tabs` for panels on
+  one page, `SegmentedControl` for a choice of one among a few, and `PageTabs`
+  for links between pages, each link with the `pageTab` look. Render
+  `PageTabs` in the component of the route its pages have in common, so that
+  it stays while they change. They are one line, which scrolls when they do
+  not fit. `CrossFade` fades from one content to the next, as when a filter
+  changes a list; the new content does not wait for it, and there is no fade
+  for people who ask for less motion.
+
 - **Small screens** (below 1024px) need no code of their own for the shell:
   the module's navigation entries go into the bottom bar, the first three
   shown and the rest under "More". On a small screen a `DropdownMenu`, a

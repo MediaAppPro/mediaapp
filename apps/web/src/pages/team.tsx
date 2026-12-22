@@ -50,7 +50,6 @@ import { useTranslation } from "react-i18next";
 import { ApiError } from "../api.ts";
 import { errorMessage } from "../explain.ts";
 import { autoDirection } from "../items/labels.ts";
-import { useSettingsTabs } from "../settings-tabs.ts";
 import {
   type TeamDetail,
   type TeamMemberOffer,
@@ -470,8 +469,6 @@ type Asking =
 export function TeamView(props: {
   data: TeamPageData;
   viewerId: string;
-  /** Whether the caller reaches it from the settings: owners and admins. */
-  settings: boolean;
   onEdit: (change: {
     name: string;
     description: string | null;
@@ -572,7 +569,6 @@ export function TeamView(props: {
       <TeamsHeader
         title={<bdi className="block truncate rtl:text-end">{team.name}</bdi>}
         {...(team.description ? { description: team.description } : {})}
-        settings={props.settings}
       >
         <Button
           variant="secondary"
@@ -820,7 +816,6 @@ export function TeamPage() {
   const data = route.useLoaderData();
   const { api, user } = route.useRouteContext();
   const router = useRouter();
-  const settings = useSettingsTabs().length > 0;
   if (!api || !user) return null;
   const teamId = data.detail.team.id;
   // A refusal may come from a page that is out of date: it is read again
@@ -840,7 +835,6 @@ export function TeamPage() {
     <TeamView
       data={data}
       viewerId={user.id}
-      settings={settings}
       onEdit={({ name, description }) =>
         after(
           updateTeam(api, teamId, {
@@ -866,8 +860,7 @@ export function TeamPage() {
 
 function Header() {
   const { t } = useTranslation();
-  const settings = useSettingsTabs().length > 0;
-  return <TeamsHeader title={t("app.teams.title")} settings={settings} />;
+  return <TeamsHeader title={t("app.teams.title")} />;
 }
 
 export function TeamLoading() {

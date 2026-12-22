@@ -1,8 +1,13 @@
 import { Tabs as TabsPrimitive } from "@base-ui/react/tabs";
 import { cn } from "cn";
 
-import { segmentIndicator, segmentItem, segmentTrack } from "./segment.ts";
-import { SlidingIndicator } from "./sliding-indicator.tsx";
+import {
+  segmentHover,
+  segmentIndicator,
+  segmentItem,
+  segmentTrack,
+} from "./segment.ts";
+import { HoverIndicator, SlidingIndicator } from "./sliding-indicator.tsx";
 
 function Tabs({
   className,
@@ -31,6 +36,7 @@ function TabsList({ className, children, ...props }: TabsPrimitive.List.Props) {
       {...props}
     >
       {children}
+      <HoverIndicator className={segmentHover} />
       <SlidingIndicator className={segmentIndicator} />
     </TabsPrimitive.List>
   );
@@ -50,7 +56,10 @@ function TabsContent({ className, ...props }: TabsPrimitive.Panel.Props) {
   return (
     <TabsPrimitive.Panel
       data-slot="tabs-content"
-      className={cn("flex-1", className)}
+      className={cn(
+        "flex-1 transition-opacity duration-fast ease-out starting:opacity-0",
+        className,
+      )}
       {...props}
     />
   );

@@ -128,7 +128,7 @@ describe("the settings a person is shown", () => {
       "Evening News",
     ]);
     const { html } = await renderAt("/settings/teams", manager);
-    expect(html).toMatch(/<nav aria-label="Settings"/);
+    expect(html).toMatch(/<nav [^>]*aria-label="Settings"/);
     expect(settingsLinks(html)).toEqual([
       "/settings/teams",
       "/settings/workspaces/1",

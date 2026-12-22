@@ -17,3 +17,6 @@ export const segmentItem =
 
 export const segmentIndicator =
   "rounded-full bg-card shadow-thumb inset-shadow-rim";
+
+/** The lighter background that follows the pointer along the track. */
+export const segmentHover = "bg-card/50";

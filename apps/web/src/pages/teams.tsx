@@ -20,6 +20,7 @@ import {
   ItemDescription,
   ItemGroup,
   ItemTitle,
+  CrossFade,
   PageHeader,
   SegmentedControl,
   SegmentedControlItem,
@@ -46,7 +47,6 @@ import { type ReactNode, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { checkForm, errorMessage } from "../explain.ts";
 import { isAdmin } from "../module-admin.ts";
-import { useSettingsTabs } from "../settings-tabs.ts";
 import {
   type TeamDetail,
   type TeamFilter,
@@ -60,23 +60,22 @@ import { TextField, focusFirstRefused } from "./text-field.tsx";
 
 const route = getRouteApi("/settings/teams");
 
-/**
- * The top of a teams page: with the way between the settings for whoever is
- * shown them, and the title alone for any other member.
- */
+/** The top of a teams page. */
 export function TeamsHeader(props: {
   title: ReactNode;
   description?: string;
-  settings: boolean;
   children?: ReactNode;
 }) {
-  const header = (actions: ReactNode) => (
-    <PageHeader title={props.title} description={props.description}>
-      {actions}
-    </PageHeader>
+  return (
+    <SettingsHeader
+      actions={props.children}
+      header={(actions) => (
+        <PageHeader title={props.title} description={props.description}>
+          {actions}
+        </PageHeader>
+      )}
+    />
   );
-  if (!props.settings) return header(props.children);
-  return <SettingsHeader actions={props.children} header={header} />;
 }
 
 /** The names of a team's leads, in the locale's list form; "No lead". */
@@ -217,8 +216,6 @@ export function TeamList(props: {
   data: TeamsPageData;
   /** Whether the caller may create teams: an owner or admin. */
   canManage: boolean;
-  /** Whether the caller reaches it from the settings: owners and admins. */
-  settings: boolean;
   onFilter: (filter: TeamFilter) => void;
   onCreate: (input: { name: string; description: string }) => Promise<void>;
 }) {
@@ -239,7 +236,6 @@ export function TeamList(props: {
       <TeamsHeader
         title={t("app.teams.title")}
         description={t("app.teams.description")}
-        settings={props.settings}
       >
         <Button
           disabled={!props.canManage}
@@ -276,83 +272,85 @@ export function TeamList(props: {
           </SegmentedControlItem>
         </SegmentedControl>
       </div>
-      {teams.length === 0 ? (
-        <EmptyState
-          title={t(
-            filter === "archived"
-              ? "app.teams.none.archived"
-              : "app.teams.none",
-          )}
-          description={
-            filter === "archived"
-              ? t("app.teams.none.archived.description")
-              : t(
-                  props.canManage
-                    ? "app.teams.none.description"
-                    : "app.teams.none.member",
-                )
-          }
-        />
-      ) : small ? (
-        <ItemGroup role="list" aria-label={t("app.teams.title")}>
-          {teams.map((team) => (
-            <Item key={team.id} role="listitem">
-              <ItemContent>
-                <ItemTitle className="flex">
-                  <TeamLink team={team} className="flex min-inline-0" />
-                </ItemTitle>
-                <ItemDescription>
-                  <bdi className="block truncate rtl:text-end">
-                    {leads(team)}
-                  </bdi>
-                </ItemDescription>
-                <ItemDescription>
-                  {team.archivedAt === null
-                    ? count(team)
-                    : `${count(team)}${t("app.items.list.separator")}${t("app.teams.archived")}`}
-                </ItemDescription>
-              </ItemContent>
-            </Item>
-          ))}
-        </ItemGroup>
-      ) : (
-        <Table aria-label={t("app.teams.title")}>
-          <TableHeader>
-            <TableRow>
-              <TableHead scope="col">{t("app.teams.name")}</TableHead>
-              <TableHead scope="col">{t("app.teams.leads")}</TableHead>
-              <TableHead scope="col">{t("app.teams.size")}</TableHead>
-              <TableHead scope="col">
-                <span className="sr-only">{t("app.workspaces.status")}</span>
-              </TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
+      <CrossFade on={filter}>
+        {teams.length === 0 ? (
+          <EmptyState
+            title={t(
+              filter === "archived"
+                ? "app.teams.none.archived"
+                : "app.teams.none",
+            )}
+            description={
+              filter === "archived"
+                ? t("app.teams.none.archived.description")
+                : t(
+                    props.canManage
+                      ? "app.teams.none.description"
+                      : "app.teams.none.member",
+                  )
+            }
+          />
+        ) : small ? (
+          <ItemGroup role="list" aria-label={t("app.teams.title")}>
             {teams.map((team) => (
-              <TableRow key={team.id}>
-                <TableCell>
-                  <TeamLink team={team} />
-                </TableCell>
-                <TableCell
-                  className={
-                    team.leadIds.length === 0 ? "text-muted-foreground" : ""
-                  }
-                >
-                  <bdi>{leads(team)}</bdi>
-                </TableCell>
-                <TableCell className="text-muted-foreground">
-                  {count(team)}
-                </TableCell>
-                <TableCell>
-                  {team.archivedAt === null ? null : (
-                    <Badge>{t("app.teams.archived")}</Badge>
-                  )}
-                </TableCell>
-              </TableRow>
+              <Item key={team.id} role="listitem">
+                <ItemContent>
+                  <ItemTitle className="flex">
+                    <TeamLink team={team} className="flex min-inline-0" />
+                  </ItemTitle>
+                  <ItemDescription>
+                    <bdi className="block truncate rtl:text-end">
+                      {leads(team)}
+                    </bdi>
+                  </ItemDescription>
+                  <ItemDescription>
+                    {team.archivedAt === null
+                      ? count(team)
+                      : `${count(team)}${t("app.items.list.separator")}${t("app.teams.archived")}`}
+                  </ItemDescription>
+                </ItemContent>
+              </Item>
             ))}
-          </TableBody>
-        </Table>
-      )}
+          </ItemGroup>
+        ) : (
+          <Table aria-label={t("app.teams.title")}>
+            <TableHeader>
+              <TableRow>
+                <TableHead scope="col">{t("app.teams.name")}</TableHead>
+                <TableHead scope="col">{t("app.teams.leads")}</TableHead>
+                <TableHead scope="col">{t("app.teams.size")}</TableHead>
+                <TableHead scope="col">
+                  <span className="sr-only">{t("app.workspaces.status")}</span>
+                </TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {teams.map((team) => (
+                <TableRow key={team.id}>
+                  <TableCell>
+                    <TeamLink team={team} />
+                  </TableCell>
+                  <TableCell
+                    className={
+                      team.leadIds.length === 0 ? "text-muted-foreground" : ""
+                    }
+                  >
+                    <bdi>{leads(team)}</bdi>
+                  </TableCell>
+                  <TableCell className="text-muted-foreground">
+                    {count(team)}
+                  </TableCell>
+                  <TableCell>
+                    {team.archivedAt === null ? null : (
+                      <Badge>{t("app.teams.archived")}</Badge>
+                    )}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
+      </CrossFade>
       <Dialog
         open={creating.open}
         onOpenChange={(open) => {
@@ -383,13 +381,11 @@ export function TeamsPage() {
   const { api, role } = route.useRouteContext();
   const navigate = useNavigate();
   const router = useRouter();
-  const settings = useSettingsTabs().length > 0;
   if (!api) return null;
   return (
     <TeamList
       data={data}
       canManage={isAdmin(role)}
-      settings={settings}
       onFilter={(filter) => {
         void navigate({
           to: "/settings/teams",
@@ -413,12 +409,10 @@ export function TeamsPage() {
 
 function Header() {
   const { t } = useTranslation();
-  const settings = useSettingsTabs().length > 0;
   return (
     <TeamsHeader
       title={t("app.teams.title")}
       description={t("app.teams.description")}
-      settings={settings}
     />
   );
 }

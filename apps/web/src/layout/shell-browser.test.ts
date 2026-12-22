@@ -1,0 +1,294 @@
+// What only a browser shows of the shell (#151).
+//
+// The rail's menus: while one is open
+// its tooltip stays away and the pointer on the icon does not move it, the
+// arrow keys reach every choice, and the bug report and feedback entries
+// are always there, on the rail and on the phone.
+//
+// Page tabs: they stay while their pages change, the new page is there at
+// once and only fades, and a row that does not fit scrolls.
+import { fileURLToPath } from "node:url";
+import { type Browser, type Page, chromium } from "playwright-core";
+import { type ViteDevServer, createServer } from "vite";
+
+const root = fileURLToPath(new URL("../..", import.meta.url));
+const POPUP =
+  '[data-slot="dropdown-menu-content"], [data-slot="popover-content"]';
+const TOOLTIP = '[data-slot="tooltip-content"]';
+
+let server: ViteDevServer;
+let browser: Browser;
+let address: string;
+
+beforeAll(async () => {
+  server = await createServer({
+    root,
+    configFile: `${root}/vite.config.ts`,
+    logLevel: "error",
+    server: { port: 5299, strictPort: false, forwardConsole: false },
+    optimizeDeps: { entries: ["layout.html"] },
+  });
+  await server.listen();
+  address = server.resolvedUrls?.local[0] ?? "";
+  browser = await chromium.launch({ channel: "chrome", headless: true });
+}, 120_000);
+
+afterAll(async () => {
+  await browser?.close();
+  await server?.close();
+});
+
+async function opened<T>(
+  name: string,
+  lng: string,
+  width: number,
+  step: (page: Page) => Promise<T>,
+  motion = false,
+): Promise<T> {
+  const page = await browser.newPage({
+    viewport: { width, height: 844 },
+    reducedMotion: motion ? "no-preference" : "reduce",
+  });
+  try {
+    await page.goto(`${address}layout.html?page=${name}&lng=${lng}`);
+    await page.waitForSelector("h1", { timeout: 30_000 });
+    return await step(page);
+  } finally {
+    await page.close();
+  }
+}
+
+describe("the rail's menus", () => {
+  for (const lng of ["en", "ar"]) {
+    for (const [name, trigger] of [
+      ["account-menu", "[data-account-trigger]"],
+      ["inbox-panel", "[data-inbox-trigger]"],
+      ["workspace-menu", "[data-workspace-switcher]"],
+    ] as const) {
+      it(`${name} in ${lng}: no tooltip over it, and it stays in place`, async () => {
+        await opened(name, lng, 1280, async (page) => {
+          const popup = page.locator(POPUP).first();
+          await popup.waitFor();
+          await page.mouse.move(640, 4);
+          // The entrance is over: the popup is where it stays.
+          await page.waitForTimeout(500);
+          const before = await popup.boundingBox();
+          await page.hover(trigger, { force: true });
+          // Longer than the tooltip's delay.
+          await page.waitForTimeout(700);
+          expect(await page.locator(TOOLTIP).count()).toBe(0);
+          expect(await popup.boundingBox()).toEqual(before);
+        });
+      }, 60_000);
+    }
+  }
+
+  it("has every account entry within reach of the arrow keys", async () => {
+    for (const [lng, onwards] of [
+      ["en", "ArrowRight"],
+      ["ar", "ArrowLeft"],
+    ] as const) {
+      await opened("account-menu", lng, 1280, async (page) => {
+        await page.locator(POPUP).waitFor();
+        const focused = () =>
+          page.evaluate(
+            () => document.activeElement?.getAttribute("data-slot") ?? "",
+          );
+        const index = () =>
+          page.evaluate(() =>
+            [...document.querySelectorAll('[role^="menuitem"]')].indexOf(
+              document.activeElement as Element,
+            ),
+          );
+        await page.keyboard.press("Home");
+        expect(await index()).toBe(0);
+        await page.keyboard.press("ArrowDown");
+        expect(await focused()).toBe("dropdown-menu-segment");
+        // Along the row, the way the language reads; then on from there.
+        await page.keyboard.press(onwards);
+        expect(await index()).toBe(2);
+        await page.keyboard.press("ArrowDown");
+        expect(await index()).toBe(3);
+        await page.keyboard.press("Enter");
+        expect(
+          await page
+            .locator('[role^="menuitem"]')
+            .nth(3)
+            .getAttribute("aria-checked"),
+        ).toBe("true");
+      });
+    }
+  }, 60_000);
+});
+
+describe("the bug report and feedback entries", () => {
+  it("are always in the account menu and in More", async () => {
+    const names = {
+      en: ["Report a bug", "Send feedback"],
+      ar: ["الإبلاغ عن خطأ", "إرسال ملاحظات"],
+    };
+    for (const lng of ["en", "ar"] as const) {
+      for (const [name, width] of [
+        ["account-menu", 1280],
+        ["more", 390],
+        ["more-workspaces-manager", 390],
+      ] as const) {
+        await opened(name, lng, width, async (page) => {
+          for (const entry of names[lng]) {
+            await page.getByText(entry, { exact: true }).waitFor();
+          }
+        });
+      }
+    }
+  }, 60_000);
+});
+
+describe("the page tabs", () => {
+  const tab = (path: string) => `[data-slot="page-tabs"] a[href="${path}"]`;
+
+  /** Opens a tab and reads the page as soon as the new one is there. */
+  const open = (page: Page, path: string, title: string) =>
+    page.evaluate(
+      async ({ selector, title }) => {
+        const nav = document.querySelector('[data-slot="page-tabs"]');
+        const link = document.querySelector<HTMLElement>(selector);
+        link?.focus();
+        link?.click();
+        const heading = () => document.querySelector("main h1:not([inert] *)");
+        while (heading()?.textContent !== title) {
+          await new Promise(requestAnimationFrame);
+        }
+        const picture = document.querySelector<HTMLElement>(
+          '[data-slot="cross-fade-picture"]',
+        );
+        return {
+          kept: nav === document.querySelector('[data-slot="page-tabs"]'),
+          focused: document.activeElement === link,
+          fading: picture !== null,
+          outOfReach:
+            picture === null ||
+            (picture.inert && picture.querySelector("[id], [name]") === null),
+          left: heading()?.getBoundingClientRect().left,
+        };
+      },
+      { selector: tab(path), title },
+    );
+
+  it("stay in place while the new page fades in, in both directions", async () => {
+    for (const [lng, title] of [
+      ["en", "Roles"],
+      ["ar", "الأدوار"],
+    ] as const) {
+      await opened(
+        "members",
+        lng,
+        1280,
+        async (page) => {
+          await page.locator(tab("/settings/roles")).waitFor();
+          const after = await open(page, "/settings/roles", title);
+          expect(after).toMatchObject({
+            kept: true,
+            focused: true,
+            fading: true,
+            outOfReach: true,
+          });
+          // The picture of the old page goes, and nothing moved sideways.
+          await page.waitForFunction(
+            () => !document.querySelector('[data-slot="cross-fade-picture"]'),
+          );
+          const at = await page
+            .locator("main h1")
+            .evaluate((h1) => h1.getBoundingClientRect().left);
+          expect(at).toBe(after.left);
+        },
+        true,
+      );
+    }
+  }, 60_000);
+
+  it("fade a list that has a fade of its own with its page", async () => {
+    await opened(
+      "teams",
+      "en",
+      1280,
+      async (page) => {
+        await page.locator("main table").waitFor();
+        const pictured = await page.evaluate(async (selector) => {
+          document.querySelector<HTMLElement>(selector)?.click();
+          for (;;) {
+            const picture = document.querySelector(
+              '[data-slot="cross-fade-picture"]',
+            );
+            if (picture) return picture.querySelector("table") !== null;
+            await new Promise(requestAnimationFrame);
+          }
+        }, tab("/settings/roles"));
+        expect(pictured).toBe(true);
+      },
+      true,
+    );
+  }, 60_000);
+
+  it("change the page without a fade for who asks for less motion", async () => {
+    await opened("members", "en", 1280, async (page) => {
+      await page.locator(tab("/settings/roles")).waitFor();
+      expect(await open(page, "/settings/roles", "Roles")).toMatchObject({
+        kept: true,
+        fading: false,
+      });
+    });
+  }, 60_000);
+
+  it("scroll in one line when they do not fit, to the current one", async () => {
+    for (const lng of ["en", "ar"]) {
+      await opened("members", lng, 390, async (page) => {
+        const row = page.locator('[data-slot="page-tabs"] > div');
+        await row.waitFor();
+        const ends = () =>
+          row.evaluate((element) => [
+            element.hasAttribute("data-more-start"),
+            element.hasAttribute("data-more-end"),
+          ]);
+        expect(await ends()).toEqual([false, true]);
+        await page
+          .locator(tab("/settings/access-history"))
+          .evaluate((link: HTMLElement) => link.click());
+        await page.waitForFunction(() => {
+          const row = document.querySelector('[data-slot="page-tabs"] > div');
+          const link = row?.querySelector('[aria-current="page"]');
+          if (!row || !link?.matches('[href="/settings/access-history"]')) {
+            return false;
+          }
+          const view = row.getBoundingClientRect();
+          const box = link.getBoundingClientRect();
+          return box.left >= view.left && box.right <= view.right;
+        });
+        expect((await ends())[0]).toBe(true);
+        // The page itself does not scroll sideways.
+        expect(
+          await page.evaluate(() => document.documentElement.scrollWidth),
+        ).toBe(390);
+      });
+    }
+  }, 60_000);
+
+  it("show a lighter background under the pointer, which follows it", async () => {
+    await opened("members", "ar", 1280, async (page) => {
+      const mark = page.locator(
+        '[data-slot="page-tabs"] [data-slot="hover-indicator"]',
+      );
+      for (const path of ["/settings/roles", "/settings/modules"]) {
+        await page.locator(tab(path)).hover();
+        const [over, link] = await Promise.all([
+          mark.boundingBox(),
+          page.locator(tab(path)).boundingBox(),
+        ]);
+        expect(over?.x).toBeCloseTo(link?.x ?? 0, 0);
+        expect(over?.width).toBeCloseTo(link?.width ?? 0, 0);
+        expect(await mark.getAttribute("data-shown")).toBe("");
+      }
+      await page.mouse.move(640, 700);
+      expect(await mark.getAttribute("data-shown")).toBeNull();
+    });
+  }, 60_000);
+});

@@ -44,7 +44,8 @@ dark/Arabic for each of four screens), which are not kept in the repository.
   "Sign out". The two feedback entries are always present, as on desktop.
 - The page header is one row: logo tile (44px), page title (20px) with one
   muted line under it, and at most two round buttons. Page-level tabs go
-  under it as a full-width segmented control.
+  under it as a full-width segmented control, which scrolls sideways in one
+  line when its tabs do not fit.
 - Page padding is 16px. Scrolling content gets enough bottom padding to clear
   the bar, and fades out behind it.
 - The logo mark is never mirrored in RTL; everything else mirrors.
