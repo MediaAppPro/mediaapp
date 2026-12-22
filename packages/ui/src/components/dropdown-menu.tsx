@@ -24,12 +24,17 @@ import {
   MenuSheetSubTrigger,
   MenuSheetTrigger,
 } from "./menu-sheet.tsx";
-import { segmentIndicator, segmentItem, segmentTrack } from "./segment.ts";
+import {
+  segmentHover,
+  segmentIndicator,
+  segmentItem,
+  segmentTrack,
+} from "./segment.ts";
 import {
   SegmentedControl,
   SegmentedControlItem,
 } from "./segmented-control.tsx";
-import { SlidingIndicator } from "./sliding-indicator.tsx";
+import { HoverIndicator, SlidingIndicator } from "./sliding-indicator.tsx";
 
 /*
  * Below 1024px the menu opens as the bottom sheet (menu-sheet.tsx). The root
@@ -382,6 +387,7 @@ function DropdownMenuSegments({
       {...props}
     >
       {children}
+      <HoverIndicator className={segmentHover} />
       <SlidingIndicator className={segmentIndicator} />
     </MenuPrimitive.RadioGroup>
   );

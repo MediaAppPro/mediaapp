@@ -2,8 +2,13 @@ import { Radio as RadioPrimitive } from "@base-ui/react/radio";
 import { RadioGroup as RadioGroupPrimitive } from "@base-ui/react/radio-group";
 import { cn } from "cn";
 
-import { segmentIndicator, segmentItem, segmentTrack } from "./segment.ts";
-import { SlidingIndicator } from "./sliding-indicator.tsx";
+import {
+  segmentHover,
+  segmentIndicator,
+  segmentItem,
+  segmentTrack,
+} from "./segment.ts";
+import { HoverIndicator, SlidingIndicator } from "./sliding-indicator.tsx";
 
 /**
  * A choice of one among a few, shown side by side: "Day / Week". It is a
@@ -22,6 +27,7 @@ function SegmentedControl({
       {...props}
     >
       {children}
+      <HoverIndicator className={segmentHover} />
       <SlidingIndicator className={segmentIndicator} />
     </RadioGroupPrimitive>
   );

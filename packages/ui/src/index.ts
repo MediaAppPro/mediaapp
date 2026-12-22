@@ -58,6 +58,8 @@ export { IconChip } from "./components/icon-chip.tsx";
 export { Input } from "./components/input.tsx";
 export { Logo } from "./components/logo.tsx";
 export { PageHeader, PageHeaderLabel } from "./components/page-header.tsx";
+export { PageTabs, pageTab } from "./components/page-tabs.tsx";
+export { CrossFade } from "./components/cross-fade.tsx";
 export { PasswordInput } from "./components/password-input.tsx";
 export { Switch } from "./components/switch.tsx";
 export {

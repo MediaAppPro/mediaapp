@@ -57,7 +57,6 @@ import { errorMessage } from "../explain.ts";
 import { Choice, NONE } from "../items/choice.tsx";
 import { isAdmin } from "../module-admin.ts";
 import { SessionRefresh } from "../refresh.ts";
-import { useSettingsTabs } from "../settings-tabs.ts";
 import type { TeamSummary } from "../team-admin.ts";
 import {
   type MemberOffer,
@@ -90,14 +89,10 @@ import { Failed, Loading } from "./states.tsx";
 
 const route = getRouteApi("/settings/workspaces/$number");
 
-/**
- * The top of the page, with the way between the settings for whoever is
- * shown them.
- */
+/** The top of the page. */
 function Header(props: {
   title: string;
   description?: string;
-  settings: boolean;
   children?: ReactNode;
 }) {
   const header = (actions: ReactNode) => (
@@ -109,7 +104,6 @@ function Header(props: {
       {actions}
     </PageHeader>
   );
-  if (!props.settings) return header(props.children);
   return <SettingsHeader actions={props.children} header={header} />;
 }
 
@@ -540,8 +534,6 @@ function usable(element: HTMLElement | null): element is HTMLElement {
 export function WorkspaceMemberList(props: {
   data: WorkspacePageData;
   viewerId: string;
-  /** Whether the caller reaches it from the settings: owners and admins. */
-  settings: boolean;
   onAdd: (userId: string, roleId: string) => Promise<void>;
   onChangeRole: (userId: string, roleId: string) => Promise<void>;
   onRemove: (userId: string) => Promise<void>;
@@ -635,7 +627,6 @@ export function WorkspaceMemberList(props: {
       <Header
         title={name}
         description={t("app.workspaces.number", { number: workspace.number })}
-        settings={props.settings}
       >
         <Button
           disabled={addBlocked !== null}
@@ -802,7 +793,6 @@ export function WorkspacePage() {
   const { api, user, role } = route.useRouteContext();
   const router = useRouter();
   const refresh = useContext(SessionRefresh);
-  const settings = useSettingsTabs().length > 0;
   if (!api || !user) return null;
   const { number } = data.workspace;
   const admin = isAdmin(role);
@@ -818,7 +808,6 @@ export function WorkspacePage() {
     <WorkspaceMemberList
       data={data}
       viewerId={user.id}
-      settings={settings}
       onAdd={async (userId, roleId) => {
         await addWorkspaceMember(api, number, userId, roleId).catch(refused);
         await router.invalidate();

@@ -9,7 +9,7 @@ import {
   enterStyle,
   useSmallScreen,
 } from "@mediaapp/ui";
-import { Link, Outlet, useLocation } from "@tanstack/react-router";
+import { Link, useLocation } from "@tanstack/react-router";
 import { HouseIcon, LayersIcon, SettingsIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -19,6 +19,7 @@ import { InboxButton } from "../notifications/panel.tsx";
 import { settingsHome, useSettingsTabs } from "../settings-tabs.ts";
 import { AccountMenu } from "./account-menu.tsx";
 import { BottomBar } from "./bottom-bar.tsx";
+import { PageFrame } from "./page-frame.tsx";
 import { ReportDialog, type ReportKind } from "./feedback.tsx";
 import { RailSwitcher } from "./workspace-switcher.tsx";
 
@@ -209,12 +210,12 @@ export function Shell(props: {
         {...(small ? { "data-surface": "shell" } : {})}
         className={
           small
-            ? "mx-auto flex max-inline-180 enter-rise flex-col gap-3.5 px-4 pbs-3.5 pbe-[calc(7.5rem+env(safe-area-inset-bottom))]"
-            : "flex min-inline-0 flex-1 enter-rise flex-col gap-4 rounded-3xl bg-card px-6 pbs-5 pbe-6 inset-shadow-rim"
+            ? "relative mx-auto flex max-inline-180 enter-rise flex-col gap-3.5 px-4 pbs-3.5 pbe-[calc(7.5rem+env(safe-area-inset-bottom))]"
+            : "relative flex min-inline-0 flex-1 enter-rise flex-col gap-4 rounded-3xl bg-card px-6 pbs-5 pbe-6 inset-shadow-rim"
         }
         style={enterStyle(small ? 0 : 1)}
       >
-        <Outlet />
+        <PageFrame />
       </main>
       {small ? (
         <BottomBar

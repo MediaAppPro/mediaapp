@@ -87,7 +87,7 @@ Rim and lift:
 | `ease-spring` | `cubic-bezier(.34, 1.3, .64, 1)` |
 | `dur-fast`    | 150ms (press, scale)             |
 | `dur-base`    | 200ms (colour, hover, lift)      |
-| `dur-glide`   | 280ms (sliding indicator)        |
+| `dur-glide`   | 200ms (sliding indicator)        |
 | `dur-enter`   | 500ms (page entrance)            |
 
 ## 5. Motion rules per element
@@ -108,6 +108,18 @@ Rim and lift:
   moves and resizes to the active item with `dur-glide` + `ease-spring`.
   It must measure the active item (any number of items, any label length) and
   work in RTL. One shared implementation in `packages/ui`.
+- Hover in tabs and segmented controls: one lighter background that appears
+  under the pointer and follows it from item to item, `dur-fast` +
+  `ease-out`. It lies under the sliding indicator and is not shown for a
+  finger.
+- Page tabs (`PageTabs`) stay in place while their pages change, so the
+  indicator slides from the page being left to the one being opened. They are
+  always one line. When they do not fit, the line scrolls: it fades at each
+  end that has more, a round button there scrolls it for a mouse, and the
+  current tab is brought into view. There is no overflow menu.
+- Content that changes in place (a page under its tabs, a filtered list, a
+  tab's panel): a cross-fade, `dur-fast` + `ease-out` (`CrossFade`). It never
+  slides, and the new content is there and usable from the first moment.
 - Page entrance: sections fade in and rise 12px, `dur-enter` + `ease-out`,
   staggered 55ms. Timeline blocks the same, 60ms stagger. Dots pop in
   (scale .4 → 1, 400ms, `ease-spring`, 18–40ms stagger). Runs once per page

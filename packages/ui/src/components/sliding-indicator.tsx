@@ -25,9 +25,8 @@ function sameBox(a: Box | null, b: Box | null): boolean {
   );
 }
 
-/** Where the active item is inside the track. Transforms do not count. */
-function measure(track: HTMLElement, selector: string): Box | null {
-  const active = track.querySelector<HTMLElement>(selector);
+/** Where an item is inside the track. Transforms do not count. */
+function measure(track: HTMLElement, active: HTMLElement | null): Box | null {
   if (!active) return null;
   let left = 0;
   let top = 0;
@@ -48,6 +47,20 @@ function measure(track: HTMLElement, selector: string): Box | null {
     height: active.offsetHeight,
     rtl,
   };
+}
+
+/** The place and size of an indicator over the box it marks. */
+function boxStyle(box: Box): React.CSSProperties {
+  return {
+    translate: `${box.rtl ? -box.start : box.start}px ${box.top}px`,
+    inlineSize: box.width,
+    blockSize: box.height,
+  };
+}
+
+/** Whether a node of a track is one of its indicators, not an item. */
+function isIndicator(node: Node): boolean {
+  return node instanceof HTMLElement && "indicator" in node.dataset;
 }
 
 /**
@@ -78,7 +91,7 @@ function SlidingIndicator({
     if (!indicator || !track) return;
 
     const update = () => {
-      const next = measure(track, selector);
+      const next = measure(track, track.querySelector<HTMLElement>(selector));
       setBox((previous) => (sameBox(previous, next) ? previous : next));
     };
     update();
@@ -88,14 +101,13 @@ function SlidingIndicator({
       resize.disconnect();
       resize.observe(track);
       for (const item of track.querySelectorAll("*")) {
-        if (item !== indicator) resize.observe(item);
+        if (!isIndicator(item)) resize.observe(item);
       }
     };
     watch();
 
     const mutation = new MutationObserver((records) => {
-      const own = (record: MutationRecord) => record.target === indicator;
-      if (records.every(own)) return;
+      if (records.every((record) => isIndicator(record.target))) return;
       if (records.some((record) => record.type === "childList")) watch();
       update();
     });
@@ -126,6 +138,7 @@ function SlidingIndicator({
       ref={ref}
       aria-hidden="true"
       data-slot="sliding-indicator"
+      data-indicator=""
       data-placed={placed ? "" : undefined}
       className={cn(
         "pointer-events-none absolute inset-bs-0 start-0 -z-1 ease-spring data-placed:transition-[translate,inline-size,block-size] data-placed:duration-glide",
@@ -133,13 +146,7 @@ function SlidingIndicator({
         className,
       )}
       style={{
-        ...(box
-          ? {
-              translate: `${box.rtl ? -box.start : box.start}px ${box.top}px`,
-              inlineSize: box.width,
-              blockSize: box.height,
-            }
-          : {}),
+        ...(box ? boxStyle(box) : {}),
         ...style,
       }}
       {...props}
@@ -147,4 +154,84 @@ function SlidingIndicator({
   );
 }
 
-export { SlidingIndicator };
+/** The items of a track that a pointer can choose. */
+const ITEM =
+  '[role="tab"], [role="radio"], [role="menuitemradio"], a[href], button';
+
+/**
+ * The lighter background under the pointer. It appears where the pointer
+ * enters the track, follows it from item to item, and fades when the
+ * pointer leaves. Put it in the track before the `SlidingIndicator`, which
+ * then lies over it on the active item. A finger does not hover.
+ */
+function HoverIndicator({ className, ...props }: React.ComponentProps<"span">) {
+  const ref = React.useRef<HTMLSpanElement>(null);
+  const [{ box, shown, follows }, setHover] = React.useState<{
+    box: Box | null;
+    shown: boolean;
+    /** It was there already, so it moves instead of appearing. */
+    follows: boolean;
+  }>({ box: null, shown: false, follows: false });
+
+  React.useEffect(() => {
+    const track = ref.current?.parentElement;
+    if (!track) return;
+    const hide = () =>
+      setHover((hover) =>
+        hover.shown ? { ...hover, shown: false, follows: false } : hover,
+      );
+    const over = (event: PointerEvent) => {
+      if (event.pointerType === "touch") return;
+      const item = (event.target as Element).closest<HTMLElement>(ITEM);
+      // Between two items it stays where it is.
+      if (!item || !track.contains(item)) return;
+      if (item.matches(':disabled, [aria-disabled="true"], [data-disabled]')) {
+        hide();
+        return;
+      }
+      const next = measure(track, item);
+      if (!next) return;
+      setHover((hover) =>
+        hover.shown && sameBox(hover.box, next)
+          ? hover
+          : { box: next, shown: true, follows: hover.shown },
+      );
+    };
+    track.addEventListener("pointerover", over);
+    track.addEventListener("pointerleave", hide);
+    return () => {
+      track.removeEventListener("pointerover", over);
+      track.removeEventListener("pointerleave", hide);
+    };
+  }, []);
+
+  return (
+    <span
+      ref={ref}
+      aria-hidden="true"
+      data-slot="hover-indicator"
+      data-indicator=""
+      data-shown={shown ? "" : undefined}
+      data-follows={follows ? "" : undefined}
+      className={cn(
+        "pointer-events-none absolute -z-1 rounded-full opacity-0 transition-opacity duration-fast ease-out data-follows:transition-[inset,inline-size,block-size,opacity] data-shown:opacity-100",
+        className,
+      )}
+      // From the start edge, not with a translation: choosing a language
+      // under the pointer turns the track around.
+      style={
+        box
+          ? {
+              insetInlineStart: box.start,
+              insetBlockStart: box.top,
+              inlineSize: box.width,
+              blockSize: box.height,
+            }
+          : undefined
+      }
+      {...props}
+    />
+  );
+}
+
+export { HoverIndicator, SlidingIndicator };

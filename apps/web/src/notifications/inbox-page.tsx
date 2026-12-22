@@ -11,11 +11,12 @@ import {
   DropdownMenuTrigger,
   EmptyState,
   ItemGroup,
+  CrossFade,
   PageHeader,
-  SlidingIndicator,
+  PageTabs,
+  pageTab,
   buttonVariants,
   useLocale,
-  useSmallScreen,
 } from "@mediaapp/ui";
 import {
   type ErrorComponentProps,
@@ -52,24 +53,16 @@ import {
 
 const route = getRouteApi("/inbox");
 
-const link =
-  "inline-flex min-block-11 items-center rounded-full px-4 text-sm font-medium text-muted-foreground transition-colors duration-base ease-out hover:text-foreground aria-[current=page]:bg-block aria-[current=page]:text-foreground";
-
-/** Below 1024px: equal segments on a full-width track, as tabs are. */
-const segment =
-  "flex min-block-11 min-inline-0 items-center justify-center rounded-full px-3 text-sm font-medium text-muted-foreground transition-colors duration-base ease-out aria-[current=page]:text-foreground";
-
 /** "Unread" and "All": the address says which. */
 function FilterNav() {
   const { t } = useTranslation();
-  const small = useSmallScreen();
-  const links = (className: string) => (
-    <>
+  return (
+    <PageTabs aria-label={t("app.inbox.filter")}>
       <Link
         to="/inbox"
         search={{ filter: "unread" }}
         activeOptions={{ includeSearch: true }}
-        className={className}
+        className={pageTab}
       >
         <span className="truncate">{t("app.inbox.filter.unread")}</span>
       </Link>
@@ -77,27 +70,11 @@ function FilterNav() {
         to="/inbox"
         search={{}}
         activeOptions={{ includeSearch: true, exact: true }}
-        className={className}
+        className={pageTab}
       >
         <span className="truncate">{t("app.inbox.filter.all")}</span>
       </Link>
-    </>
-  );
-  if (small) {
-    return (
-      <nav
-        aria-label={t("app.inbox.filter")}
-        className="relative isolate grid auto-cols-fr grid-flow-col rounded-full bg-muted p-1"
-      >
-        {links(segment)}
-        <SlidingIndicator className="rounded-full bg-card shadow-thumb inset-shadow-rim" />
-      </nav>
-    );
-  }
-  return (
-    <nav aria-label={t("app.inbox.filter")} className="flex flex-wrap gap-1">
-      {links(link)}
-    </nav>
+    </PageTabs>
   );
 }
 
@@ -305,101 +282,105 @@ export function Inbox(props: {
           </Link>
         </p>
       )}
-      {notifications.length === 0 ? (
-        <EmptyState
-          title={t(
-            props.filter === "unread"
-              ? "app.inbox.empty.unread.title"
-              : "app.inbox.empty.title",
-          )}
-          description={t(
-            props.filter === "unread"
-              ? "app.inbox.empty.unread"
-              : "app.inbox.empty.all",
-          )}
-        />
-      ) : (
-        groupByDay(notifications).map((day) => {
-          const name = dayName(t, locale, day.day);
-          return (
-            <section
-              key={day.key}
-              aria-label={name}
-              className="flex flex-col gap-2"
-            >
-              <h2 className="ps-1 text-sm font-semibold text-muted-foreground">
-                {name}
-              </h2>
-              <ItemGroup role="list" aria-label={name}>
-                {day.notifications.map((notification) => {
-                  const unread = notification.readAt === null;
-                  const { groupKey } = notification;
-                  return (
-                    <NotificationRow
-                      key={notification.id}
-                      text={words.text(notification)}
-                      detail={words.time(notification)}
-                      place={words.place(notification)}
-                      unread={unread}
-                      link={words.link(notification)}
-                      onOpen={(go) =>
-                        void open([notification], {
-                          go,
-                          onRead: (ids) =>
-                            setRead(ids, new Date().toISOString()),
-                        })
-                      }
-                      actions={
-                        <RowMenu
-                          unread={unread}
-                          canMute={groupKey !== null}
-                          muted={groupKey !== null && state.muted.has(groupKey)}
-                          onRead={(read) => markRead(notification, read)}
-                          onMute={() => {
-                            if (groupKey !== null) mute(groupKey);
-                          }}
-                        />
-                      }
-                    />
+      <CrossFade on={props.filter}>
+        {notifications.length === 0 ? (
+          <EmptyState
+            title={t(
+              props.filter === "unread"
+                ? "app.inbox.empty.unread.title"
+                : "app.inbox.empty.title",
+            )}
+            description={t(
+              props.filter === "unread"
+                ? "app.inbox.empty.unread"
+                : "app.inbox.empty.all",
+            )}
+          />
+        ) : (
+          groupByDay(notifications).map((day) => {
+            const name = dayName(t, locale, day.day);
+            return (
+              <section
+                key={day.key}
+                aria-label={name}
+                className="flex flex-col gap-2"
+              >
+                <h2 className="ps-1 text-sm font-semibold text-muted-foreground">
+                  {name}
+                </h2>
+                <ItemGroup role="list" aria-label={name}>
+                  {day.notifications.map((notification) => {
+                    const unread = notification.readAt === null;
+                    const { groupKey } = notification;
+                    return (
+                      <NotificationRow
+                        key={notification.id}
+                        text={words.text(notification)}
+                        detail={words.time(notification)}
+                        place={words.place(notification)}
+                        unread={unread}
+                        link={words.link(notification)}
+                        onOpen={(go) =>
+                          void open([notification], {
+                            go,
+                            onRead: (ids) =>
+                              setRead(ids, new Date().toISOString()),
+                          })
+                        }
+                        actions={
+                          <RowMenu
+                            unread={unread}
+                            canMute={groupKey !== null}
+                            muted={
+                              groupKey !== null && state.muted.has(groupKey)
+                            }
+                            onRead={(read) => markRead(notification, read)}
+                            onMute={() => {
+                              if (groupKey !== null) mute(groupKey);
+                            }}
+                          />
+                        }
+                      />
+                    );
+                  })}
+                </ItemGroup>
+              </section>
+            );
+          })
+        )}
+        {state.cursor ? (
+          <div>
+            <Button
+              variant="secondary"
+              disabled={loading}
+              aria-busy={loading}
+              onClick={() => {
+                const cursor = state.cursor;
+                if (!cursor) return;
+                // The list this page belongs to: once the filter changes, its
+                // answer, or its failure, is about another list.
+                const from = data;
+                setLoadingFor(from);
+                setFailure(null);
+                loadNotifications(api, props.filter, cursor)
+                  .then((page) =>
+                    setState((current) => withNextPage(current, from, page)),
+                  )
+                  .catch((error: unknown) => {
+                    if (from === shown.current) setFailure(error);
+                  })
+                  .finally(() =>
+                    setLoadingFor((current) =>
+                      current === from ? null : current,
+                    ),
                   );
-                })}
-              </ItemGroup>
-            </section>
-          );
-        })
-      )}
-      {state.cursor ? (
-        <div>
-          <Button
-            variant="secondary"
-            disabled={loading}
-            aria-busy={loading}
-            onClick={() => {
-              const cursor = state.cursor;
-              if (!cursor) return;
-              // The list this page belongs to: once the filter changes, its
-              // answer, or its failure, is about another list.
-              const from = data;
-              setLoadingFor(from);
-              setFailure(null);
-              loadNotifications(api, props.filter, cursor)
-                .then((page) =>
-                  setState((current) => withNextPage(current, from, page)),
-                )
-                .catch((error: unknown) => {
-                  if (from === shown.current) setFailure(error);
-                })
-                .finally(() =>
-                  setLoadingFor((current) =>
-                    current === from ? null : current,
-                  ),
-                );
-            }}
-          >
-            {t(loading ? "app.loading" : "app.inbox.load_more")}
-          </Button>
-        </div>
-      ) : null}
+              }}
+            >
+              {t(loading ? "app.loading" : "app.inbox.load_more")}
+            </Button>
+          </div>
+        ) : null}
+      </CrossFade>
     </>
   );
 }
