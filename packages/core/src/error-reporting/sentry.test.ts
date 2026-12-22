@@ -81,6 +81,8 @@ describe("the Sentry reporter", () => {
       "Http",
       "NodeFetch",
       "Fastify",
+      // Only with SENTRY_LOGS, which the probe sets.
+      "Pino",
       // Added by the SDK itself: v11 streams spans by default.
       "SpanStreaming",
     ]);

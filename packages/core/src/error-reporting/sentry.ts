@@ -51,6 +51,9 @@ export function dataCollectionFor(
   };
 }
 
+/** The pino levels sent as logs: the API's own level, `info`, and above. */
+export const LOG_LEVELS = ["info", "warn", "error", "fatal"] as const;
+
 /**
  * The integrations, listed instead of taken from the defaults, so an upgrade
  * cannot add one. No breadcrumbs: Bun has no per-request scope for them (it
@@ -59,7 +62,7 @@ export function dataCollectionFor(
  * capture is off: the API's error handler reports each 5xx error once, with
  * that request's tags and trace.
  */
-function integrationsFor() {
+function integrationsFor(config: Pick<ErrorReportingConfig, "logs">) {
   return [
     Sentry.eventFiltersIntegration(),
     Sentry.functionToStringIntegration(),
@@ -75,7 +78,45 @@ function integrationsFor() {
     Sentry.httpIntegration({ breadcrumbs: false }),
     Sentry.nativeNodeFetchIntegration({ breadcrumbs: false }),
     Sentry.fastifyIntegration({ shouldHandleError: () => false }),
+    // pino's records as Sentry logs, only with SENTRY_LOGS. pino keeps
+    // writing to stdout as before. No record becomes an issue: errors are
+    // reported once, by the error handler and the job listeners.
+    ...(config.logs
+      ? [
+          Sentry.pinoIntegration({
+            log: { levels: [...LOG_LEVELS] },
+            error: { levels: [] },
+          }),
+        ]
+      : []),
   ];
+}
+
+/**
+ * pino's `err` serializer keeps an error's own fields: a failed query's
+ * `params` and `query`, the database driver's `detail`, a Valkey command's
+ * `args`. A log record keeps only an error's type, message and stack, as an
+ * event does.
+ */
+function withErrorBasics<T extends { attributes?: Record<string, unknown> }>(
+  log: T,
+): T {
+  if (!log.attributes) return log;
+  const attributes = Object.fromEntries(
+    Object.entries(log.attributes).map(([key, value]) => {
+      if (
+        typeof value !== "object" ||
+        value === null ||
+        typeof (value as { message?: unknown }).message !== "string" ||
+        typeof (value as { stack?: unknown }).stack !== "string"
+      ) {
+        return [key, value];
+      }
+      const { type, message, stack } = value as Record<string, unknown>;
+      return [key, { type, message, stack }];
+    }),
+  );
+  return { ...log, attributes };
 }
 
 export function createSentryReporter(
@@ -92,7 +133,7 @@ export function createSentryReporter(
     release: options.release,
     dataCollection: dataCollectionFor(config),
     defaultIntegrations: false,
-    integrations: integrationsFor(),
+    integrations: integrationsFor(config),
     maxBreadcrumbs: 0,
     // 0 leaves tracing off; the trace headers are still read and sent on.
     ...(config.tracesSampleRate > 0
@@ -112,8 +153,10 @@ export function createSentryReporter(
     beforeSendSpan: (span) => scrubber.log(span),
     beforeBreadcrumb: (breadcrumb) => scrubber.breadcrumb(breadcrumb),
     // The SDK has no switch for logs: whatever calls `Sentry.logger` is
-    // sent. SENTRY_LOGS decides here.
-    beforeSendLog: (log) => (config.logs ? scrubber.log(log) : null),
+    // sent. SENTRY_LOGS decides here too, not only by adding pino's
+    // integration.
+    beforeSendLog: (log) =>
+      config.logs ? scrubber.log(withErrorBasics(log)) : null,
     ...(options.transport ? { transport: options.transport } : {}),
   });
 

@@ -138,7 +138,11 @@ export function buildApp(
       );
       if (translated.unmapped) {
         request.log.warn(
-          { betterAuthCode: translated.unmapped, path: request.url },
+          // The path without its query, as `auth.ts` logs it.
+          {
+            betterAuthCode: translated.unmapped,
+            path: request.url.split("?")[0],
+          },
           "Better Auth error without a mapped code",
         );
       }
