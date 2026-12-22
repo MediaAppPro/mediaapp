@@ -492,6 +492,33 @@ describe("teams in workspaces", () => {
     ).toHaveLength(1);
   });
 
+  it("says in the bootstrap who leads a team that is not archived", async () => {
+    const leads = async (who: Person) =>
+      (await call(who, "GET", "/api/organizations/current/bootstrap")).json()
+        .leadsTeam as boolean;
+    const change = (method: Method, url: string, body: object) =>
+      call("Owner", method, url, body as Record<string, unknown>);
+    const teamId = await newTeam(["Ann", "Ben"]);
+    expect(await leads("Ann")).toBe(false);
+    const lead = `/api/teams/${teamId}/members/${idOf("Ann")}`;
+    expect((await change("PATCH", lead, { isLead: true })).statusCode).toBe(
+      200,
+    );
+    expect(await leads("Ann")).toBe(true);
+    // An ordinary member of the same team, and the owner who made it.
+    expect(await leads("Ben")).toBe(false);
+    expect(await leads("Owner")).toBe(false);
+    for (const archived of [true, false]) {
+      const url = `/api/teams/${teamId}`;
+      expect((await change("PATCH", url, { archived })).statusCode).toBe(200);
+      expect(await leads("Ann")).toBe(!archived);
+    }
+    expect((await change("PATCH", lead, { isLead: false })).statusCode).toBe(
+      200,
+    );
+    expect(await leads("Ann")).toBe(false);
+  });
+
   it("gives nothing through an archived team, a team in an archived workspace, or an archived role", async () => {
     const teamId = await newTeam(["Ben"]);
     expect((await addTeam("Owner", 1, teamId, "contributor")).statusCode).toBe(

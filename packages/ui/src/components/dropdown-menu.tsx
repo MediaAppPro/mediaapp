@@ -24,6 +24,12 @@ import {
   MenuSheetSubTrigger,
   MenuSheetTrigger,
 } from "./menu-sheet.tsx";
+import { segmentIndicator, segmentItem, segmentTrack } from "./segment.ts";
+import {
+  SegmentedControl,
+  SegmentedControlItem,
+} from "./segmented-control.tsx";
+import { SlidingIndicator } from "./sliding-indicator.tsx";
 
 /*
  * Below 1024px the menu opens as the bottom sheet (menu-sheet.tsx). The root
@@ -69,6 +75,7 @@ function DropdownMenuTrigger({ ...props }: MenuPrimitive.Trigger.Props) {
 function DropdownMenuContent({
   align = "start",
   alignOffset = 0,
+  anchor,
   side = "bottom",
   sideOffset = 8,
   className,
@@ -76,7 +83,7 @@ function DropdownMenuContent({
 }: MenuPrimitive.Popup.Props &
   Pick<
     MenuPrimitive.Positioner.Props,
-    "align" | "alignOffset" | "side" | "sideOffset"
+    "align" | "alignOffset" | "anchor" | "side" | "sideOffset"
   >) {
   if (React.useContext(AsSheet)) return <MenuSheetContent {...props} />;
   return (
@@ -85,6 +92,7 @@ function DropdownMenuContent({
         className="isolate z-50 outline-none"
         align={align}
         alignOffset={alignOffset}
+        anchor={anchor}
         side={side}
         sideOffset={sideOffset}
       >
@@ -320,6 +328,95 @@ function DropdownMenuRadioItem({
   );
 }
 
+/**
+ * A choice of one among a few, side by side in one row of a menu: a
+ * segmented control whose segments are menu items, so the arrow keys reach
+ * them from the rows above and below, and the ones along the row move
+ * between them. It needs a label (`aria-label` or `aria-labelledby`).
+ */
+function DropdownMenuSegments({
+  className,
+  children,
+  value,
+  onValueChange,
+  ...props
+}: Omit<React.ComponentProps<"div">, "defaultValue" | "onChange" | "value"> & {
+  value: string;
+  onValueChange: (value: string) => void;
+}) {
+  const choose = (next: unknown) => onValueChange(next as string);
+  if (React.useContext(AsSheet)) {
+    return (
+      <SegmentedControl
+        className={className}
+        value={value}
+        onValueChange={choose}
+        aria-label={props["aria-label"]}
+        aria-labelledby={props["aria-labelledby"]}
+      >
+        {children}
+      </SegmentedControl>
+    );
+  }
+  return (
+    <MenuPrimitive.RadioGroup
+      data-slot="dropdown-menu-segments"
+      className={cn(segmentTrack, className)}
+      value={value}
+      onValueChange={choose}
+      onKeyDown={(event: React.KeyboardEvent<HTMLElement>) => {
+        if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+        const items = [
+          ...event.currentTarget.querySelectorAll<HTMLElement>(
+            '[role="menuitemradio"]',
+          ),
+        ];
+        const at = items.indexOf(event.target as HTMLElement);
+        if (at === -1) return;
+        const rtl = getComputedStyle(event.currentTarget).direction === "rtl";
+        const step = (event.key === "ArrowRight") === rtl ? -1 : 1;
+        event.preventDefault();
+        event.stopPropagation();
+        items[at + step]?.focus();
+      }}
+      {...props}
+    >
+      {children}
+      <SlidingIndicator className={segmentIndicator} />
+    </MenuPrimitive.RadioGroup>
+  );
+}
+
+function DropdownMenuSegment({
+  className,
+  ...props
+}: Omit<MenuPrimitive.RadioItem.Props, "className"> & { className?: string }) {
+  if (React.useContext(AsSheet)) {
+    const { value, children, lang } = props;
+    return (
+      <SegmentedControlItem
+        value={value}
+        lang={lang}
+        className={className}
+        aria-label={props["aria-label"]}
+      >
+        {children}
+      </SegmentedControlItem>
+    );
+  }
+  return (
+    <MenuPrimitive.RadioItem
+      data-slot="dropdown-menu-segment"
+      className={cn(
+        segmentItem,
+        "min-inline-11 px-0 data-checked:text-foreground data-highlighted:text-foreground",
+        className,
+      )}
+      {...props}
+    />
+  );
+}
+
 function DropdownMenuSeparator({
   className,
   ...props
@@ -371,6 +468,8 @@ export {
   DropdownMenuCheckboxItem,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
+  DropdownMenuSegment,
+  DropdownMenuSegments,
   DropdownMenuSeparator,
   DropdownMenuShortcut,
   DropdownMenuSub,

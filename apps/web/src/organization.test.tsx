@@ -136,6 +136,7 @@ async function load(
     emailSettings: false,
     ...inWorkspace(MAIN, [MAIN, NEWS, SPORT, ARCHIVED]),
     manageMembersIn: [],
+    leadsTeam: false,
     severalWorkspaces: false,
     ...bootstrap,
   };

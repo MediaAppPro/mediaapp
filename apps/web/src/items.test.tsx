@@ -252,6 +252,7 @@ async function renderAt(
     emailSettings: false,
     ...inWorkspace(MAIN),
     manageMembersIn: [],
+    leadsTeam: false,
     severalWorkspaces: false,
     ...bootstrap,
   };

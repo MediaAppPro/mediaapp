@@ -1,6 +1,5 @@
 import type { Role, SessionUser } from "@mediaapp/shared";
 import {
-  Button,
   Entrance,
   Logo,
   SlidingIndicator,
@@ -11,19 +10,13 @@ import {
   useSmallScreen,
 } from "@mediaapp/ui";
 import { Link, Outlet, useLocation } from "@tanstack/react-router";
-import {
-  BugIcon,
-  HouseIcon,
-  LayersIcon,
-  MessageSquareIcon,
-  SettingsIcon,
-} from "lucide-react";
-import { isAdmin } from "../module-admin.ts";
+import { HouseIcon, LayersIcon, SettingsIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { NavigationItem } from "../navigation.ts";
 import { type UnreadCount, useUnreadCount } from "../notifications/count.ts";
 import { InboxButton } from "../notifications/panel.tsx";
+import { settingsHome, useSettingsTabs } from "../settings-tabs.ts";
 import { AccountMenu } from "./account-menu.tsx";
 import { BottomBar } from "./bottom-bar.tsx";
 import { ReportDialog, type ReportKind } from "./feedback.tsx";
@@ -72,35 +65,11 @@ function RailLink(props: {
   );
 }
 
-/** A round button at the end of the rail. */
-function RailButton(props: {
-  label: string;
-  onClick: () => void;
-  children: ReactNode;
-}) {
-  return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <Button
-            variant="secondary"
-            size="icon"
-            aria-label={props.label}
-            onClick={props.onClick}
-          />
-        }
-      >
-        {props.children}
-      </TooltipTrigger>
-      <TooltipContent side="inline-end">{props.label}</TooltipContent>
-    </Tooltip>
-  );
-}
-
 /**
- * The icon rail: the logo and the workspace switcher, the Inbox with its unread count, the navigation
- * with the sliding indicator on the current page, and the bug report,
- * feedback and account buttons.
+ * The icon rail: the logo and the workspace switcher, the navigation with
+ * the sliding indicator on the current page, and at its end what is the
+ * person's own: the inbox with its unread count, and the account menu, which
+ * has the bug report and feedback entries.
  */
 function Rail(props: {
   navigation: readonly NavigationItem[];
@@ -112,6 +81,7 @@ function Rail(props: {
   onReport: (kind: ReportKind) => void;
 }) {
   const { t } = useTranslation();
+  const settings = settingsHome(props.role, useSettingsTabs());
   return (
     <aside
       className="sticky inset-bs-3 flex block-[calc(100dvb-1.5rem)] inline-18 shrink-0 enter-rise flex-col items-center justify-between gap-4 self-start py-2"
@@ -128,7 +98,6 @@ function Rail(props: {
         <RailSwitcher />
       </div>
       <div className="flex min-block-0 flex-col items-center gap-3">
-        <InboxButton count={props.unreadCount} />
         <nav
           aria-label={t("app.nav.label")}
           className="min-block-0 overflow-y-auto rounded-full [scrollbar-width:none]"
@@ -163,11 +132,11 @@ function Rail(props: {
                 </RailLink>
               );
             })}
-            {isAdmin(props.role) ? (
-              // The settings' first page, not `/settings`, which only sends
+            {settings ? (
+              // A page of the settings, not `/settings`, which only sends
               // there: a press adds no entry to the history of its own.
               <RailLink
-                to="/settings/members"
+                to={settings}
                 section="/settings"
                 label={t("app.nav.settings")}
               >
@@ -182,18 +151,7 @@ function Rail(props: {
         </nav>
       </div>
       <div className="flex shrink-0 flex-col items-center gap-2">
-        <RailButton
-          label={t("app.report.bug")}
-          onClick={() => props.onReport("bug")}
-        >
-          <BugIcon />
-        </RailButton>
-        <RailButton
-          label={t("app.report.feedback")}
-          onClick={() => props.onReport("feedback")}
-        >
-          <MessageSquareIcon />
-        </RailButton>
+        <InboxButton count={props.unreadCount} />
         <AccountMenu
           role={props.role}
           onReport={props.onReport}

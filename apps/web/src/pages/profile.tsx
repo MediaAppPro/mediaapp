@@ -11,6 +11,11 @@ import {
 import {
   Button,
   FieldGroup,
+  Item,
+  ItemContent,
+  ItemDescription,
+  ItemGroup,
+  ItemTitle,
   PageHeader,
   SegmentedControl,
   SegmentedControlItem,
@@ -18,15 +23,27 @@ import {
 } from "@mediaapp/ui";
 import { useForm } from "@tanstack/react-form";
 import { type ErrorComponentProps, getRouteApi } from "@tanstack/react-router";
-import { type ReactNode, useContext, useId, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useContext,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
+import type { Api } from "../api.ts";
 import { checkForm, errorMessage } from "../explain.ts";
 import { useChooseLocale } from "../language.ts";
+import { loadPeople } from "../items/data.ts";
 import type { Theme } from "../preferences.ts";
 import { ProfileSaver, type SaveProfile } from "../profile-saver.ts";
+import { useSettingsTabs } from "../settings-tabs.ts";
 import { useThemeChoice } from "../shell/theme-choice.ts";
+import { type TeamSummary, myTeams } from "../team-admin.ts";
 import { Failure } from "./entry.tsx";
 import { Failed, Loading } from "./states.tsx";
+import { leadNames } from "./teams.tsx";
 import { TextField, focusFirstRefused } from "./text-field.tsx";
 
 const route = getRouteApi("/account/profile");
@@ -239,12 +256,94 @@ export function ProfileView(props: { profile: Profile; save: SaveProfile }) {
   );
 }
 
+/** The teams someone is in, each with its leads; nothing without any. */
+export function MyTeams(props: {
+  teams: readonly TeamSummary[];
+  people: ReadonlyMap<string, string>;
+}) {
+  const { t } = useTranslation();
+  const locale = useLocale();
+  if (props.teams.length === 0) return null;
+  return (
+    <Part
+      title={t("app.profile.teams")}
+      description={t("app.profile.teams.help")}
+    >
+      <ItemGroup role="list" className="max-inline-md">
+        {props.teams.map((team) => (
+          <Item key={team.id} role="listitem">
+            <ItemContent>
+              <ItemTitle>
+                <bdi>{team.name}</bdi>
+              </ItemTitle>
+              <ItemDescription>
+                {team.leadIds.length === 0
+                  ? t("app.teams.no_lead")
+                  : t("app.profile.teams.led_by", {
+                      leads: leadNames(t, locale, team.leadIds, props.people),
+                    })}
+              </ItemDescription>
+            </ItemContent>
+          </Item>
+        ))}
+      </ItemGroup>
+    </Part>
+  );
+}
+
+/**
+ * Reads the person's teams once the page is there, which does not wait for
+ * them. Nothing is shown until they are known, so that someone in no team
+ * never sees the section come and go.
+ */
+function OwnTeams(props: { api: Api; userId: string }) {
+  const { t } = useTranslation();
+  const { api, userId } = props;
+  const [teams, setTeams] = useState<TeamSummary[]>([]);
+  const [people, setPeople] = useState<ReadonlyMap<string, string>>(new Map());
+  const [failure, setFailure] = useState<unknown>(null);
+  useEffect(() => {
+    let left = false;
+    Promise.all([myTeams(api, userId), loadPeople(api)]).then(
+      ([mine, names]) => {
+        if (left) return;
+        setPeople(names);
+        setTeams(mine);
+      },
+      (error: unknown) => {
+        if (!left) setFailure(error);
+      },
+    );
+    return () => {
+      left = true;
+    };
+  }, [api, userId]);
+  if (failure !== null) {
+    return (
+      <Part title={t("app.profile.teams")}>
+        <Failure>{errorMessage(t, failure)}</Failure>
+      </Part>
+    );
+  }
+  return <MyTeams teams={teams} people={people} />;
+}
+
 /** The page at `/account/profile`. */
 export function ProfilePage() {
   const profile = route.useLoaderData();
+  const { api, user } = route.useRouteContext();
   const save = useContext(ProfileSaver);
+  // Someone who is shown the settings has every team there.
+  const settings = useSettingsTabs().length > 0;
   if (!save) return null;
-  return <ProfileView profile={profile} save={save} />;
+  return (
+    <>
+      <ProfileView profile={profile} save={save} />
+      {api && user && !settings ? (
+        <OwnTeams api={api} userId={user.id} />
+      ) : null}
+    </>
+  );
 }
 
 export function ProfileLoading() {

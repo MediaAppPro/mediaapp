@@ -3,6 +3,7 @@
 // history. A workspace is named by its number in addresses and requests;
 // its id is never shown.
 import {
+  type Role,
   type AccessHistoryEntry,
   type AccessHistoryPage,
   type VisibleWorkspace,
@@ -12,6 +13,7 @@ import {
 } from "@mediaapp/shared";
 import type { TFunction } from "i18next";
 import type { Api } from "./api.ts";
+import { isAdmin } from "./module-admin.ts";
 
 export type Workspace = VisibleWorkspace;
 export type { WorkspaceMember, WorkspaceTeam };
@@ -331,9 +333,9 @@ export function afterTeamRemoved(
   data: Pick<WorkspaceMembers, "members">,
   viewerId: string,
   teamId: string,
-  settings: boolean,
+  role: Role,
 ): "reload" | "refresh" | "leave" {
-  if (settings) return "reload";
+  if (isAdmin(role)) return "reload";
   const self = data.members.find(({ userId }) => userId === viewerId);
   if (!self?.throughTeams.some((team) => team.teamId === teamId)) {
     return "reload";

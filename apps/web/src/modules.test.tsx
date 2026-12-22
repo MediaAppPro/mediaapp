@@ -25,6 +25,7 @@ const bootstrap: Bootstrap = {
   emailSettings: false,
   ...inWorkspace(MAIN),
   manageMembersIn: [],
+  leadsTeam: false,
   severalWorkspaces: false,
 };
 

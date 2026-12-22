@@ -36,6 +36,8 @@ export {
   DropdownMenuPortal,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
+  DropdownMenuSegment,
+  DropdownMenuSegments,
   DropdownMenuSeparator,
   DropdownMenuShortcut,
   DropdownMenuSub,

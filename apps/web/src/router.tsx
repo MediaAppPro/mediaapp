@@ -194,6 +194,8 @@ interface AppContext {
   workspaces: readonly VisibleWorkspace[];
   /** The numbers of those whose members the user may manage. */
   manageMembersIn: readonly number[];
+  /** Whether the user leads a team that is not archived. */
+  leadsTeam: boolean;
   /**
    * Whether the organization has more than one open workspace, including
    * ones the user cannot open.
@@ -561,8 +563,9 @@ function createRouteTree(moduleRoutes: {
     pendingComponent: AccessHistoryLoading,
     errorComponent: AccessHistoryFailed,
   });
-  // Teams (#103): every member reads all teams and their members. Owners
-  // and admins reach them from the settings; anyone else from their menu.
+  // Teams (#103): every member reads all teams and their members. The
+  // settings show the way to whoever has something to do there (see
+  // settings-tabs.ts); anyone else has the address.
   const teamsPage = createRoute({
     getParentRoute: () => root,
     path: "settings/teams",
@@ -804,6 +807,7 @@ export function createAppRouter(options: {
         | "workspaces"
         | "workspace"
         | "manageMembersIn"
+        | "leadsTeam"
         | "severalWorkspaces"
       >
     >;
@@ -881,6 +885,7 @@ export function createAppRouter(options: {
       emailSettings: bootstrap.emailSettings ?? false,
       workspaces,
       manageMembersIn: bootstrap.manageMembersIn ?? [],
+      leadsTeam: bootstrap.leadsTeam ?? false,
       severalWorkspaces: bootstrap.severalWorkspaces ?? false,
       ...(workspace ? { workspace } : {}),
       ...(switchWorkspace ? { switchWorkspace } : {}),

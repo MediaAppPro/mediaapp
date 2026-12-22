@@ -18,49 +18,59 @@ import {
   DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
+  DropdownMenuSegment,
+  DropdownMenuSegments,
   DropdownMenuSeparator,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
   useLocale,
 } from "@mediaapp/ui";
 import { Link } from "@tanstack/react-router";
 import {
-  BellIcon,
   BugIcon,
   CircleUserIcon,
   LanguagesIcon,
   LogOutIcon,
   MessageSquareIcon,
-  SunMoonIcon,
-  UserIcon,
-  UsersIcon,
-  UsersRoundIcon,
+  PaletteIcon,
 } from "lucide-react";
-import { useState } from "react";
+import { type ReactNode, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorMessage } from "../explain.ts";
 import { useChooseLocale } from "../language.ts";
-import { THEMES, type Theme } from "../preferences.ts";
+import type { Theme } from "../preferences.ts";
+import {
+  APPEARANCES,
+  languagesFit,
+  personInitials,
+} from "./account-choices.ts";
 import type { ReportKind } from "./feedback.tsx";
 import { useThemeChoice } from "./theme-choice.ts";
-import {
-  useWorkspaceManagement,
-  useWorkspaceSwitch,
-} from "./workspace-switcher.tsx";
+import { RailTrigger } from "./rail-trigger.tsx";
+
+/** A row of the menu that offers a choice: its icon, its name, the choice. */
+function ChoiceRow(props: {
+  id: string;
+  icon: ReactNode;
+  label: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="flex min-block-12 items-center gap-2.5 ps-3 pe-1 text-sm [&>svg]:block-4.5 [&>svg]:inline-4.5 [&>svg]:shrink-0">
+      {props.icon}
+      <span id={props.id} className="min-inline-0 flex-1">
+        {props.label}
+      </span>
+      {props.children}
+    </div>
+  );
+}
 
 /**
- * The account button at the end of the rail and its menu: who is signed in
- * and their role, their profile and notification settings, the language,
- * the colour scheme, the bug report and feedback entries, and "Sign out".
- * The two report entries are part of the shell and have no setting that
- * hides them.
+ * The account button at the end of the rail and its menu (#151), one level
+ * deep: who is signed in and their role, their profile, the colour scheme
+ * and the language as choices in the row, the bug report and feedback
+ * entries, and "Sign out". The two report entries are part of the shell and
+ * have no setting that hides them.
  */
 export function AccountMenu(props: {
   role: Role;
@@ -87,51 +97,67 @@ export function AccountMenu(props: {
   }
   const { user, onSignOut } = props;
   const [theme, chooseTheme] = useThemeChoice(setUnsaved);
-  // A workspace's members, for one who manages them there. The switcher
-  // offers them when it is shown; with one workspace, this menu does.
-  const switcher = useWorkspaceSwitch();
-  const { members } = useWorkspaceManagement();
-  const manageMembers = switcher ? undefined : members[0]?.number;
+  const [open, setOpen] = useState(false);
+  const anchor = useRef<HTMLSpanElement>(null);
+  const themeId = useId();
+  const languageId = useId();
+  const initials = user ? personInitials(user.name) : "";
 
   return (
     <>
-      <DropdownMenu>
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <DropdownMenuTrigger
-                render={
-                  <Button
-                    size="icon"
-                    aria-label={t("app.account.label")}
-                    className="bg-accent text-accent-foreground"
-                  />
-                }
-              />
-            }
-          >
-            <UserIcon />
-          </TooltipTrigger>
-          <TooltipContent side="inline-end">
-            {t("app.account.label")}
-          </TooltipContent>
-        </Tooltip>
+      <DropdownMenu open={open} onOpenChange={setOpen}>
+        <RailTrigger
+          open={open}
+          anchor={anchor}
+          label={t("app.account.label")}
+          render={
+            <DropdownMenuTrigger
+              data-account-trigger=""
+              render={
+                <Button
+                  size="icon"
+                  aria-label={t("app.account.label")}
+                  className="bg-accent text-accent-foreground"
+                />
+              }
+            />
+          }
+        >
+          {initials ? (
+            <span aria-hidden="true">{initials}</span>
+          ) : (
+            <CircleUserIcon />
+          )}
+        </RailTrigger>
         <DropdownMenuContent
           side="inline-end"
           align="end"
-          className="min-inline-56"
+          anchor={anchor}
+          className="min-inline-72"
         >
           <DropdownMenuGroup>
-            <DropdownMenuLabel className="flex flex-col gap-0.5">
-              {user ? (
-                <>
-                  <span className="truncate text-sm font-semibold text-foreground">
-                    {user.name}
-                  </span>
-                  <bdi className="truncate">{user.email}</bdi>
-                </>
+            <DropdownMenuLabel className="flex items-center gap-3">
+              {initials ? (
+                <span
+                  aria-hidden="true"
+                  className="flex block-10 inline-10 shrink-0 items-center justify-center rounded-full bg-block text-sm font-semibold text-foreground inset-shadow-rim"
+                >
+                  {initials}
+                </span>
               ) : null}
-              <span>{t(`app.role.${props.role}`)}</span>
+              <span className="flex min-inline-0 flex-col gap-0.5">
+                {user ? (
+                  <>
+                    <bdi className="max-inline-full self-start truncate text-sm font-semibold text-foreground">
+                      {user.name}
+                    </bdi>
+                    <bdi className="max-inline-full self-start truncate">
+                      {user.email}
+                    </bdi>
+                  </>
+                ) : null}
+                <span>{t(`app.role.${props.role}`)}</span>
+              </span>
             </DropdownMenuLabel>
           </DropdownMenuGroup>
           <DropdownMenuSeparator />
@@ -139,34 +165,35 @@ export function AccountMenu(props: {
             <CircleUserIcon />
             {t("app.profile.title")}
           </DropdownMenuItem>
-          <DropdownMenuItem render={<Link to="/account/notifications" />}>
-            <BellIcon />
-            {t("app.notifications.settings.title")}
-          </DropdownMenuItem>
-          <DropdownMenuItem render={<Link to="/settings/teams" />}>
-            <UsersRoundIcon />
-            {t("app.teams.title")}
-          </DropdownMenuItem>
-          {manageMembers === undefined ? null : (
-            <DropdownMenuItem
-              render={
-                <Link
-                  to="/settings/workspaces/$number"
-                  params={{ number: String(manageMembers) }}
-                />
-              }
+          <ChoiceRow
+            id={themeId}
+            icon={<PaletteIcon aria-hidden="true" />}
+            label={t("app.theme.label")}
+          >
+            <DropdownMenuSegments
+              aria-labelledby={themeId}
+              value={theme}
+              onValueChange={(value) => chooseTheme(value as Theme)}
             >
-              <UsersIcon />
-              {t("app.switcher.manage_members")}
-            </DropdownMenuItem>
-          )}
-          <DropdownMenuSub>
-            <DropdownMenuSubTrigger>
-              <LanguagesIcon />
-              {t("app.language.label")}
-            </DropdownMenuSubTrigger>
-            <DropdownMenuSubContent>
-              <DropdownMenuRadioGroup
+              {APPEARANCES.map(({ theme: option, Icon }) => (
+                <DropdownMenuSegment
+                  key={option}
+                  value={option}
+                  aria-label={t(`app.theme.${option}`)}
+                >
+                  <Icon aria-hidden="true" />
+                </DropdownMenuSegment>
+              ))}
+            </DropdownMenuSegments>
+          </ChoiceRow>
+          {languagesFit() ? (
+            <ChoiceRow
+              id={languageId}
+              icon={<LanguagesIcon aria-hidden="true" />}
+              label={t("app.language.label")}
+            >
+              <DropdownMenuSegments
+                aria-labelledby={languageId}
                 value={locale}
                 onValueChange={(value) => {
                   void chooseLocale(value as Locale).then((changed) =>
@@ -175,35 +202,23 @@ export function AccountMenu(props: {
                 }}
               >
                 {LOCALES.map((option) => (
-                  <DropdownMenuRadioItem
+                  <DropdownMenuSegment
                     key={option}
                     value={option}
                     lang={option}
+                    aria-label={t(`app.language.${option}`)}
                   >
-                    {t(`app.language.${option}`)}
-                  </DropdownMenuRadioItem>
+                    {t(`app.language.${option}.short`)}
+                  </DropdownMenuSegment>
                 ))}
-              </DropdownMenuRadioGroup>
-            </DropdownMenuSubContent>
-          </DropdownMenuSub>
-          <DropdownMenuSub>
-            <DropdownMenuSubTrigger>
-              <SunMoonIcon />
-              {t("app.theme.label")}
-            </DropdownMenuSubTrigger>
-            <DropdownMenuSubContent>
-              <DropdownMenuRadioGroup
-                value={theme}
-                onValueChange={(value) => chooseTheme(value as Theme)}
-              >
-                {THEMES.map((option) => (
-                  <DropdownMenuRadioItem key={option} value={option}>
-                    {t(`app.theme.${option}`)}
-                  </DropdownMenuRadioItem>
-                ))}
-              </DropdownMenuRadioGroup>
-            </DropdownMenuSubContent>
-          </DropdownMenuSub>
+              </DropdownMenuSegments>
+            </ChoiceRow>
+          ) : (
+            <DropdownMenuItem render={<Link to="/account/profile" />}>
+              <LanguagesIcon />
+              {t("app.language.label")}
+            </DropdownMenuItem>
+          )}
           <DropdownMenuSeparator />
           <DropdownMenuItem onClick={() => props.onReport("bug")}>
             <BugIcon />

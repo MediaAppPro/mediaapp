@@ -40,6 +40,7 @@ const member: Bootstrap = {
   workspaces: [],
   workspace: null,
   manageMembersIn: [],
+  leadsTeam: false,
   severalWorkspaces: false,
 };
 

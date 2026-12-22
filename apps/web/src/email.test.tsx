@@ -30,6 +30,7 @@ const bootstrap = (
   workspaces: [],
   workspace: null,
   manageMembersIn: [],
+  leadsTeam: false,
   severalWorkspaces: false,
 });
 

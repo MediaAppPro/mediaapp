@@ -237,6 +237,7 @@ const bootstrap = (role: Bootstrap["role"]): Bootstrap => ({
   workspaces: [workspace(1)],
   workspace: { id: workspace(1).id, number: 1 },
   manageMembersIn: [1],
+  leadsTeam: false,
   severalWorkspaces: true,
 });
 

@@ -23,7 +23,7 @@ import {
   type TeamWorkspaceGrant,
   splitAccessHistoryCursor,
 } from "@mediaapp/shared";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Database, Transaction } from "../db/client.ts";
 import { violatedConstraint } from "../db/errors.ts";
 import { accessHistory, membership, team, teamMember } from "../db/schema.ts";
@@ -382,6 +382,31 @@ async function leadsTeam(
       ),
     );
   return row?.isLead === true;
+}
+
+/** Whether `userId` leads a team of the organization that is not archived. */
+export async function leadsAnyTeam(
+  tx: Transaction,
+  orgId: string,
+  userId: string,
+): Promise<boolean> {
+  const rows = await tx
+    .select({ id: team.id })
+    .from(teamMember)
+    .innerJoin(
+      team,
+      and(eq(team.orgId, teamMember.orgId), eq(team.id, teamMember.teamId)),
+    )
+    .where(
+      and(
+        eq(teamMember.orgId, orgId),
+        eq(teamMember.userId, userId),
+        eq(teamMember.isLead, true),
+        isNull(team.archivedAt),
+      ),
+    )
+    .limit(1);
+  return rows.length > 0;
 }
 
 /**

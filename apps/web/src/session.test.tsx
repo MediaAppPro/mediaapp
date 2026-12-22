@@ -123,6 +123,7 @@ const bootstrap: Bootstrap = {
   workspaces: [],
   workspace: null,
   manageMembersIn: [],
+  leadsTeam: false,
   severalWorkspaces: false,
 };
 
