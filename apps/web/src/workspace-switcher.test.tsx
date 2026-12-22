@@ -65,6 +65,7 @@ const member = (
   permissions: [ITEM_PERMISSIONS.read],
   emailSettings: false,
   manageMembersIn: [],
+  leadsTeam: false,
   severalWorkspaces: false,
   ...workspaces,
 });
@@ -152,7 +153,7 @@ describe("the workspace switcher", () => {
   it("sits under the logo with the workspace's initials and name", async () => {
     const { html } = await renderAt("/", member(inWorkspace(NEWS, SEVERAL)));
     expect(html).toMatch(
-      /aria-label="MediaApp"[^>]*>.*?<\/a><button[^>]*aria-label="Workspace: Evening News. Switch workspace"[^>]*data-workspace-switcher=""[^>]*><span aria-hidden="true">EN<\/span>/s,
+      /aria-label="MediaApp"[^>]*>.*?<\/a><span[^>]*><button[^>]*aria-label="Workspace: Evening News. Switch workspace"[^>]*data-workspace-switcher=""[^>]*><span aria-hidden="true">EN<\/span>/s,
     );
     const arabic = await renderAt("/", member(inWorkspace(MAIN, SEVERAL)), {
       locale: "ar",

@@ -209,6 +209,7 @@ const bootstrap = (
   workspaces,
   workspace: workspaces[0] ? { id: workspaces[0].id, number: 1 } : null,
   manageMembersIn: [],
+  leadsTeam: false,
   severalWorkspaces: false,
 });
 

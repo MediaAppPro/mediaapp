@@ -143,6 +143,7 @@ describe("bootstrap response", () => {
       ],
       workspace: null,
       manageMembersIn: [0],
+      leadsTeam: false,
       severalWorkspaces: false,
       emailSettings: true,
     });

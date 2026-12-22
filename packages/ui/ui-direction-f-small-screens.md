@@ -36,12 +36,12 @@ dark/Arabic for each of four screens), which are not kept in the repository.
   shared sliding indicator (`strong` fill).
 - Module navigation entries are never in the bar. They are listed on the
   Home page and in the "More" sheet.
-- "More" opens a bottom sheet with, in this order: the account (name,
-  organization and role, sign out); the modules' navigation entries, the
-  notification settings and the organization pages (members, modules,
-  settings); language; appearance; "Report a bug", "Send feedback" and the
-  version / update row. The two feedback entries are always present, as on
-  desktop.
+- "More" opens a bottom sheet with what the desktop account menu has and
+  the destinations the bar has no room for, in this order: who is signed in
+  (name, email, organization role); the modules' navigation entries, the
+  profile and, for whoever is shown them, the settings; appearance and
+  language, each a choice in its row; "Report a bug" and "Send feedback";
+  "Sign out". The two feedback entries are always present, as on desktop.
 - The page header is one row: logo tile (44px), page title (20px) with one
   muted line under it, and at most two round buttons. Page-level tabs go
   under it as a full-width segmented control.

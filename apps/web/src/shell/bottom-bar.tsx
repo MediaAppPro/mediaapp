@@ -26,8 +26,6 @@ import {
 import { Link, useLocation } from "@tanstack/react-router";
 import type { TFunction } from "i18next";
 import {
-  BellIcon,
-  BlocksIcon,
   BugIcon,
   CheckIcon,
   ChevronRightIcon,
@@ -37,20 +35,31 @@ import {
   InboxIcon,
   LayersIcon,
   LayoutGridIcon,
+  LanguagesIcon,
   LogOutIcon,
   MessageSquareIcon,
+  PaletteIcon,
+  SettingsIcon,
   UsersIcon,
-  UsersRoundIcon,
 } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorMessage } from "../explain.ts";
 import { useChooseLocale } from "../language.ts";
-import { isAdmin } from "../module-admin.ts";
 import type { NavigationItem } from "../navigation.ts";
 import { CountBadge } from "../notifications/parts.tsx";
 import type { Theme } from "../preferences.ts";
 import { Failure } from "../pages/entry.tsx";
+import {
+  type SettingsTab,
+  settingsHome,
+  useSettingsTabs,
+} from "../settings-tabs.ts";
+import {
+  APPEARANCES,
+  languagesFit,
+  personInitials,
+} from "./account-choices.ts";
 import type { ReportKind } from "./feedback.tsx";
 import { useThemeChoice } from "./theme-choice.ts";
 import {
@@ -60,9 +69,6 @@ import {
 } from "./workspace-switcher.tsx";
 import { workspaceName } from "../workspace-admin.ts";
 
-/** The colour schemes in the order the sheet offers them. */
-const APPEARANCES: readonly Theme[] = ["light", "dark", "system"];
-
 /** A destination of the bar or the sheet: where it leads and its icon. */
 export interface Destination {
   key: string;
@@ -70,6 +76,8 @@ export interface Destination {
   label: string;
   icon: ReactNode;
   exact?: boolean;
+  /** The part of the app it opens, when that is more than its page. */
+  section?: string;
   /** Its name for screen readers, when that says more than the label. */
   name?: string;
 }
@@ -100,7 +108,7 @@ const sheetRow =
 /** Rows on the well colour, in one block. */
 function Block({ children }: { children: ReactNode }) {
   return (
-    <div className="flex flex-col overflow-hidden rounded-group bg-well inset-shadow-rim">
+    <div className="flex shrink-0 flex-col overflow-hidden rounded-group bg-well inset-shadow-rim">
       {children}
     </div>
   );
@@ -123,13 +131,14 @@ function RowContent(props: { icon: ReactNode; label: ReactNode }) {
 /**
  * The top of the sheet (#105, section 7): the workspaces to switch to, the
  * current one checked, with names in full, and the pages that manage them.
- * Nothing while the person can open one workspace only, but a manager's
- * way to their workspace's members.
+ * Nothing while the person can open one workspace only: Settings then has
+ * the way to its members.
  */
 function WorkspaceRows(props: { onDone: () => void }) {
   const { t } = useTranslation();
   const offer = useWorkspaceSwitch();
   const manage = useWorkspaceManagement();
+  if (!offer) return null;
   const label = t("app.workspaces.title");
   const rows: ReactNode[] = [];
   for (const workspace of manage.members) {
@@ -143,15 +152,12 @@ function WorkspaceRows(props: { onDone: () => void }) {
       >
         <RowContent
           icon={<UsersIcon aria-hidden="true" />}
-          label={
-            // Named when there are several workspaces to choose from.
-            <ManageMembersLabel workspace={workspace} named={offer !== null} />
-          }
+          label={<ManageMembersLabel workspace={workspace} />}
         />
       </Link>,
     );
   }
-  if (offer && manage.workspaces) {
+  if (manage.workspaces) {
     rows.push(
       <Link
         key="workspaces"
@@ -166,73 +172,73 @@ function WorkspaceRows(props: { onDone: () => void }) {
       </Link>,
     );
   }
-  if (!offer && rows.length === 0) return null;
   return (
     <div className="flex flex-col gap-2">
-      {offer ? (
-        <>
-          <span className="ps-1 type-secondary text-muted-foreground">
-            {label}
-          </span>
-          <Block>
-            {offer.workspaces.map((workspace) => {
-              const current = workspace.id === offer.current.id;
-              return (
-                <button
-                  key={workspace.id}
-                  type="button"
-                  className={sheetRow}
-                  {...(current ? { "aria-current": "true" } : {})}
-                  onClick={() => {
-                    props.onDone();
-                    offer.choose(workspace);
-                  }}
-                >
-                  <span className="min-inline-0 flex-1 py-3 break-words">
-                    <bdi dir="auto">{workspaceName(t, workspace)}</bdi>
-                  </span>
-                  {current ? (
-                    <CheckIcon aria-hidden="true" className="text-primary" />
-                  ) : null}
-                </button>
-              );
-            })}
-          </Block>
-        </>
-      ) : null}
+      <span className="ps-1 type-secondary text-muted-foreground">{label}</span>
+      <Block>
+        {offer.workspaces.map((workspace) => {
+          const current = workspace.id === offer.current.id;
+          return (
+            <button
+              key={workspace.id}
+              type="button"
+              className={sheetRow}
+              {...(current ? { "aria-current": "true" } : {})}
+              onClick={() => {
+                props.onDone();
+                offer.choose(workspace);
+              }}
+            >
+              <span className="min-inline-0 flex-1 py-3 break-words">
+                <bdi dir="auto">{workspaceName(t, workspace)}</bdi>
+              </span>
+              {current ? (
+                <CheckIcon aria-hidden="true" className="text-primary" />
+              ) : null}
+            </button>
+          );
+        })}
+      </Block>
       {rows.length > 0 ? <Block>{rows}</Block> : null}
     </div>
   );
 }
 
-/** A labelled choice of one, as a full-width segmented control. */
-function Choice<T extends string>(props: {
+/** A choice in a row of the sheet: its icon, its name and the choice. */
+function ChoiceRow<T extends string>(props: {
+  icon: ReactNode;
   label: string;
   value: T;
-  options: readonly T[];
-  name: (option: T) => string;
-  lang?: (option: T) => string;
+  options: readonly {
+    value: T;
+    name: string;
+    lang?: string;
+    content: ReactNode;
+  }[];
   onChange: (value: T) => void;
 }) {
   const id = useId();
   return (
-    <div className="flex flex-col gap-2">
-      <span id={id} className="ps-1 type-secondary text-muted-foreground">
+    <div className={sheetRow}>
+      {props.icon}
+      <span id={id} className="min-inline-0 flex-1">
         {props.label}
       </span>
       <SegmentedControl
         aria-labelledby={id}
         value={props.value}
         onValueChange={(value) => props.onChange(value as T)}
-        className="grid inline-full"
+        className="-me-2 my-1 shrink-0 max-lg:inline-grid max-lg:inline-fit"
       >
         {props.options.map((option) => (
           <SegmentedControlItem
-            key={option}
-            value={option}
-            {...(props.lang ? { lang: props.lang(option) } : {})}
+            key={option.value}
+            value={option.value}
+            aria-label={option.name}
+            className="min-inline-12 px-0"
+            {...(option.lang ? { lang: option.lang } : {})}
           >
-            {props.name(option)}
+            {option.content}
           </SegmentedControlItem>
         ))}
       </SegmentedControl>
@@ -241,10 +247,10 @@ function Choice<T extends string>(props: {
 }
 
 /**
- * The "More" sheet: the account with "Sign out", the destinations the bar
- * has no room for and the organization's pages, the language, the colour
- * scheme, and the bug report and feedback entries. The two report entries
- * are always there. A report replaces the sheet's content; it does not
+ * The "More" sheet: the account menu's content (who is signed in, the
+ * profile, the colour scheme and the language, the bug report and feedback
+ * entries, "Sign out") with the destinations the bar has no room for. The
+ * two report entries are always there. A report replaces the sheet's content; it does not
  * open a second sheet.
  */
 function MoreSheet(props: {
@@ -315,39 +321,24 @@ function MoreSheet(props: {
                 aria-hidden="true"
                 className="flex block-11 inline-11 shrink-0 items-center justify-center rounded-full bg-accent text-base font-semibold text-accent-foreground inset-shadow-rim"
               >
-                {user ? Array.from(user.name)[0] : null}
+                {user ? personInitials(user.name) : null}
               </span>
               <div className="flex min-inline-0 flex-1 flex-col">
                 {user ? (
-                  <bdi className="truncate font-semibold">{user.name}</bdi>
+                  <>
+                    <bdi className="max-inline-full self-start truncate font-semibold">
+                      {user.name}
+                    </bdi>
+                    <bdi className="max-inline-full self-start truncate type-secondary text-muted-foreground">
+                      {user.email}
+                    </bdi>
+                  </>
                 ) : null}
                 <span className="truncate type-secondary text-muted-foreground">
                   {t(`app.role.${props.role}`)}
                 </span>
               </div>
-              {onSignOut ? (
-                <Button
-                  variant="secondary"
-                  onClick={() => {
-                    setSignOutFailure(null);
-                    onSignOut().catch((error: unknown) =>
-                      setSignOutFailure(error),
-                    );
-                  }}
-                >
-                  <LogOutIcon aria-hidden="true" className="rtl:-scale-x-100" />
-                  {t("app.sign_out")}
-                </Button>
-              ) : null}
             </div>
-            {signOutFailure === null ? null : (
-              <Failure>
-                <span className="block font-medium">
-                  {t("app.sign_out.failed")}
-                </span>
-                {errorMessage(t, signOutFailure)}
-              </Failure>
-            )}
             {props.rest.length > 0 ? (
               <nav aria-label={label}>
                 <Block>
@@ -373,33 +364,56 @@ function MoreSheet(props: {
                 </Block>
               </nav>
             ) : null}
-            <Choice
-              label={t("app.language.label")}
-              value={locale}
-              options={LOCALES}
-              name={(option) => t(`app.language.${option}`)}
-              lang={(option) => option}
-              onChange={(next: Locale) => {
-                setUnsaved(null);
-                setLanguageFailed(false);
-                void chooseLocale(next).then((changed) =>
-                  setLanguageFailed(!changed),
-                );
-              }}
-            />
+            <Block>
+              <ChoiceRow
+                icon={<PaletteIcon aria-hidden="true" />}
+                label={t("app.theme.label")}
+                value={theme}
+                options={APPEARANCES.map(({ theme: value, Icon }) => ({
+                  value: value as Theme,
+                  name: t(`app.theme.${value}`),
+                  content: <Icon aria-hidden="true" />,
+                }))}
+                onChange={(next) => {
+                  setUnsaved(null);
+                  chooseTheme(next);
+                }}
+              />
+              {languagesFit() ? (
+                <ChoiceRow
+                  icon={<LanguagesIcon aria-hidden="true" />}
+                  label={t("app.language.label")}
+                  value={locale}
+                  options={LOCALES.map((value) => ({
+                    value,
+                    name: t(`app.language.${value}`),
+                    lang: value,
+                    content: t(`app.language.${value}.short`),
+                  }))}
+                  onChange={(next: Locale) => {
+                    setUnsaved(null);
+                    setLanguageFailed(false);
+                    void chooseLocale(next).then((changed) =>
+                      setLanguageFailed(!changed),
+                    );
+                  }}
+                />
+              ) : (
+                <Link
+                  to="/account/profile"
+                  className={sheetRow}
+                  onClick={() => setOpen(false)}
+                >
+                  <RowContent
+                    icon={<LanguagesIcon aria-hidden="true" />}
+                    label={t("app.language.label")}
+                  />
+                </Link>
+              )}
+            </Block>
             {languageFailed ? (
               <Failure>{t("app.language.failed")}</Failure>
             ) : null}
-            <Choice
-              label={t("app.theme.label")}
-              value={theme}
-              options={APPEARANCES}
-              name={(option) => t(`app.theme.${option}`)}
-              onChange={(next) => {
-                setUnsaved(null);
-                chooseTheme(next);
-              }}
-            />
             {unsaved === null ? null : (
               <Failure>
                 <span className="block font-medium">
@@ -426,6 +440,31 @@ function MoreSheet(props: {
                 {t("app.report.feedback")}
               </button>
             </Block>
+            {signOutFailure === null ? null : (
+              <Failure>
+                <span className="block font-medium">
+                  {t("app.sign_out.failed")}
+                </span>
+                {errorMessage(t, signOutFailure)}
+              </Failure>
+            )}
+            {onSignOut ? (
+              <Block>
+                <button
+                  type="button"
+                  className={sheetRow}
+                  onClick={() => {
+                    setSignOutFailure(null);
+                    onSignOut().catch((error: unknown) =>
+                      setSignOutFailure(error),
+                    );
+                  }}
+                >
+                  <LogOutIcon aria-hidden="true" className="rtl:-scale-x-100" />
+                  {t("app.sign_out")}
+                </button>
+              </Block>
+            ) : null}
             {/* For keyboards and screen readers; a finger drags or taps
                 outside. Seen only while it has the focus. */}
             <SheetClose
@@ -448,14 +487,16 @@ function MoreSheet(props: {
 /**
  * What the bar and the "More" sheet lead to. The bar is always Home, Items
  * (for those who read items) and Inbox, whatever modules are on; the
- * modules' entries, the profile, the notification settings and the
- * organization's pages are in "More". Home lists the modules' entries too.
+ * modules' entries, the profile and, for whoever is shown them, the settings
+ * are in "More". Home lists the modules' entries too.
  */
 export function shellDestinations(input: {
   t: TFunction;
   items: boolean;
   navigation: readonly NavigationItem[];
   role: Role;
+  /** The person's settings (see settings-tabs.ts). */
+  settings: readonly SettingsTab[];
   unreadCount: number | null;
 }): { bar: Destination[]; rest: Destination[] } {
   const { t } = input;
@@ -502,6 +543,7 @@ export function shellDestinations(input: {
       icon: entryIcon(item, label),
     };
   });
+  const settings = settingsHome(input.role, input.settings);
   const own: Destination[] = [
     {
       key: "profile",
@@ -509,36 +551,19 @@ export function shellDestinations(input: {
       label: t("app.profile.title"),
       icon: <CircleUserIcon aria-hidden="true" />,
     },
-    {
-      key: "notification-settings",
-      to: "/account/notifications",
-      label: t("app.notifications.settings.title"),
-      icon: <BellIcon aria-hidden="true" />,
-    },
-    {
-      key: "teams",
-      to: "/settings/teams",
-      label: t("app.teams.title"),
-      icon: <UsersRoundIcon aria-hidden="true" />,
-    },
+    ...(settings
+      ? [
+          {
+            key: "settings",
+            to: settings,
+            section: "/settings",
+            label: t("app.nav.settings"),
+            icon: <SettingsIcon aria-hidden="true" />,
+          },
+        ]
+      : []),
   ];
-  const organization: Destination[] = isAdmin(input.role)
-    ? [
-        {
-          key: "members",
-          to: "/settings/members",
-          label: t("app.members.title"),
-          icon: <UsersIcon aria-hidden="true" />,
-        },
-        {
-          key: "modules",
-          to: "/settings/modules",
-          label: t("app.modules.title"),
-          icon: <BlocksIcon aria-hidden="true" />,
-        },
-      ]
-    : [];
-  return { bar, rest: [...modules, ...own, ...organization] };
+  return { bar, rest: [...modules, ...own] };
 }
 
 /**
@@ -566,6 +591,7 @@ export function BottomBar(props: {
     items: props.items,
     navigation: props.navigation,
     role: props.role,
+    settings: useSettingsTabs(),
     unreadCount: props.unreadCount,
   });
   // One destination is current: the longest path the page is within, so a
@@ -574,7 +600,7 @@ export function BottomBar(props: {
     .filter((destination) =>
       destination.exact
         ? pathname === destination.to
-        : within(pathname, destination.to),
+        : within(pathname, destination.section ?? destination.to),
     )
     .sort((a, b) => b.to.length - a.to.length)[0];
   const inMore = current !== undefined && rest.includes(current);

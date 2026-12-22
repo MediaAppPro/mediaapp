@@ -46,6 +46,7 @@ import { type ReactNode, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { checkForm, errorMessage } from "../explain.ts";
 import { isAdmin } from "../module-admin.ts";
+import { useSettingsTabs } from "../settings-tabs.ts";
 import {
   type TeamDetail,
   type TeamFilter,
@@ -60,8 +61,8 @@ import { TextField, focusFirstRefused } from "./text-field.tsx";
 const route = getRouteApi("/settings/teams");
 
 /**
- * The top of a teams page. Owners and admins reach it from the settings,
- * whose way between pages it keeps; any other member sees the title alone.
+ * The top of a teams page: with the way between the settings for whoever is
+ * shown them, and the title alone for any other member.
  */
 export function TeamsHeader(props: {
   title: ReactNode;
@@ -382,13 +383,13 @@ export function TeamsPage() {
   const { api, role } = route.useRouteContext();
   const navigate = useNavigate();
   const router = useRouter();
+  const settings = useSettingsTabs().length > 0;
   if (!api) return null;
-  const admin = isAdmin(role);
   return (
     <TeamList
       data={data}
-      canManage={admin}
-      settings={admin}
+      canManage={isAdmin(role)}
+      settings={settings}
       onFilter={(filter) => {
         void navigate({
           to: "/settings/teams",
@@ -412,12 +413,12 @@ export function TeamsPage() {
 
 function Header() {
   const { t } = useTranslation();
-  const { role } = route.useRouteContext();
+  const settings = useSettingsTabs().length > 0;
   return (
     <TeamsHeader
       title={t("app.teams.title")}
       description={t("app.teams.description")}
-      settings={isAdmin(role)}
+      settings={settings}
     />
   );
 }

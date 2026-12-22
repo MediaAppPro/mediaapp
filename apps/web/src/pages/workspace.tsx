@@ -55,7 +55,9 @@ import { useTranslation } from "react-i18next";
 import { ApiError } from "../api.ts";
 import { errorMessage } from "../explain.ts";
 import { Choice, NONE } from "../items/choice.tsx";
+import { isAdmin } from "../module-admin.ts";
 import { SessionRefresh } from "../refresh.ts";
+import { useSettingsTabs } from "../settings-tabs.ts";
 import type { TeamSummary } from "../team-admin.ts";
 import {
   type MemberOffer,
@@ -89,9 +91,8 @@ import { Failed, Loading } from "./states.tsx";
 const route = getRouteApi("/settings/workspaces/$number");
 
 /**
- * The top of the page. Owners and admins reach it from the settings, whose
- * way between pages it keeps; a member who manages the workspace's members
- * sees the title alone.
+ * The top of the page, with the way between the settings for whoever is
+ * shown them.
  */
 function Header(props: {
   title: string;
@@ -801,9 +802,10 @@ export function WorkspacePage() {
   const { api, user, role } = route.useRouteContext();
   const router = useRouter();
   const refresh = useContext(SessionRefresh);
+  const settings = useSettingsTabs().length > 0;
   if (!api || !user) return null;
   const { number } = data.workspace;
-  const settings = role === "owner" || role === "admin";
+  const admin = isAdmin(role);
   // A refusal may come from a list that is out of date: it is read again
   // while the refusal is shown.
   const refused = (error: unknown): never => {
@@ -829,7 +831,7 @@ export function WorkspacePage() {
         await removeWorkspaceMember(api, number, userId).catch(refused);
         // Someone who leaves a workspace they are not an owner or admin
         // of no longer has its page, nor what it gave them.
-        if (userId === user.id && !settings) {
+        if (userId === user.id && !admin) {
           await router.navigate({ to: "/", replace: true });
           await refresh?.();
           return;

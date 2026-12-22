@@ -37,6 +37,7 @@ const bootstrap: Bootstrap = {
   permissions: [],
   emailSettings: false,
   manageMembersIn: [],
+  leadsTeam: false,
   severalWorkspaces: true,
   ...inWorkspace(null, [MAIN]),
 };

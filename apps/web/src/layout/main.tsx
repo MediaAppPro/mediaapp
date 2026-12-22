@@ -185,7 +185,7 @@ function fakeApi(mode: "answer" | "wait" | "fail"): Api {
     }
     if (route === teamRoutes.getTeam) {
       return layoutTeam(
-        page === "team-lead"
+        page === "team-lead" || page === "profile-member"
           ? "lead"
           : page === "team-member"
             ? "member"
@@ -345,6 +345,7 @@ const owner = (modules: string[]): Bootstrap => ({
   emailSettings: true,
   ...inWorkspace(layoutWorkspaces(true)),
   manageMembersIn: [],
+  leadsTeam: false,
   severalWorkspaces: false,
 });
 
@@ -487,6 +488,12 @@ const inside: Partial<Record<LayoutPage, Inside>> = {
     bootstrap: memberOfOne,
     api: "answer",
   },
+  // A lead: Settings, with the Teams tab alone.
+  "teams-lead": {
+    path: "/settings/teams",
+    bootstrap: { ...memberOfOne, leadsTeam: true },
+    api: "answer",
+  },
   team: {
     path: `/settings/teams/${layoutTeams(false)[0]?.id ?? ""}`,
     bootstrap: owner(ALL),
@@ -495,7 +502,7 @@ const inside: Partial<Record<LayoutPage, Inside>> = {
   // A lead: changes ordinary members, not leads; a workspace is hidden.
   "team-lead": {
     path: `/settings/teams/${layoutTeams(false)[0]?.id ?? ""}`,
-    bootstrap: memberOfOne,
+    bootstrap: { ...memberOfOne, leadsTeam: true },
     api: "answer",
   },
   // Any other member: reads it, every action off with its reason.
@@ -594,6 +601,15 @@ const inside: Partial<Record<LayoutPage, Inside>> = {
     api: "answer",
   },
   profile: { path: "/account/profile", bootstrap: owner(ALL), api: "answer" },
+  // An ordinary member's, with the teams they are in.
+  "profile-member": {
+    path: "/account/profile",
+    bootstrap: memberOfOne,
+    api: "answer",
+  },
+  // The account menu from the rail; below 1024px, "More" has its content.
+  "account-menu": { path: "/items", bootstrap: owner(ALL), api: "answer" },
+  more: { path: "/items", bootstrap: owner(ALL), api: "answer" },
 };
 
 /** A page before the app: the steps of the session. */
@@ -660,7 +676,12 @@ if (root && app) {
   if (page === "workspace-menu" || page === "workspace-menu-manager") {
     press("[data-workspace-switcher]");
   }
-  if (page === "more-workspaces" || page === "more-workspaces-manager") {
+  if (page === "account-menu") press("[data-account-trigger]");
+  if (
+    page === "more" ||
+    page === "more-workspaces" ||
+    page === "more-workspaces-manager"
+  ) {
     press("[data-more-trigger]");
   }
   if (page === "item-move") press("[data-move-item]");

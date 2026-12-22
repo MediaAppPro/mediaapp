@@ -7,6 +7,7 @@ import {
   listVisibleWorkspaces,
   workspaceGrantsIn,
 } from "../workspaces/access.ts";
+import { leadsAnyTeam } from "../teams/teams.ts";
 import { hasSeveralOpenWorkspaces } from "../workspaces/workspaces.ts";
 import { CORE_PERMISSIONS } from "./core-permissions.ts";
 import type {
@@ -23,7 +24,8 @@ import type { ModuleRegistry } from "./registry.ts";
  * organization-scoped ones from the role and the workspace-scoped ones in
  * `workspace`, as `ctx.can()` resolves them; and the workspaces the user can
  * open, with those whose members they may manage (for the switcher's
- * "Manage members"); and whether the organization has more than one open
+ * "Manage members"); whether the user leads a team that is not archived (for
+ * the way to the Teams settings); and whether the organization has more than one open
  * workspace, for every member, telling nothing else about the workspaces
  * they cannot open. A disabled module's permissions grant nothing.
  * `workspace` is the one the request's header named, already checked by
@@ -42,10 +44,11 @@ export async function loadBootstrap(
     | "permissions"
     | "workspaces"
     | "manageMembersIn"
+    | "leadsTeam"
     | "severalWorkspaces"
   >
 > {
-  const { rows, workspaces, grantsIn, severalWorkspaces } =
+  const { rows, workspaces, grantsIn, leadsTeam, severalWorkspaces } =
     await asWorkspaceUser(services.db, orgId, user.id, async (tx) => {
       const visible = await listVisibleWorkspaces(tx, orgId);
       return {
@@ -64,6 +67,7 @@ export async function loadBootstrap(
           orgId,
           visible.map(({ id }) => id),
         ),
+        leadsTeam: await leadsAnyTeam(tx, orgId, user.id),
         severalWorkspaces: await hasSeveralOpenWorkspaces(tx, orgId),
       };
     });
@@ -97,6 +101,7 @@ export async function loadBootstrap(
         );
       })
       .map(({ number }) => number),
+    leadsTeam,
     severalWorkspaces,
   };
 }

@@ -38,6 +38,11 @@ export const bootstrapResponse = z.object({
    */
   manageMembersIn: z.array(z.number().int().min(0)).max(10_000),
   /**
+   * Whether the user leads a team that is not archived. The web app shows
+   * such a member the Teams settings; it grants nothing.
+   */
+  leadsTeam: z.boolean(),
+  /**
    * Whether the organization has more than one open (not archived)
    * workspace, for every member, including one who can open only some of
    * them. Nothing else about the workspaces they cannot open is given.

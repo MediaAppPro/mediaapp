@@ -22,6 +22,7 @@ const member: Bootstrap = {
   emailSettings: false,
   ...inWorkspace(MAIN),
   manageMembersIn: [],
+  leadsTeam: false,
   severalWorkspaces: false,
 };
 
@@ -99,13 +100,18 @@ describe("the app shell", () => {
     );
   });
 
-  it("always has the bug report and feedback entries", async () => {
-    // Whatever the role, and with no module turned on.
+  it("keeps the inbox and the account at the end of the rail, and no report icons", async () => {
+    // The bug report and feedback entries are in the account menu, which a
+    // browser opens; whatever the role, and with no module turned on.
     for (const role of ROLES) {
       const html = await renderAt("/", { ...member, role, modules: [] });
-      expect(tagWith(html, 'aria-label="Report a bug"')).toContain("<button");
-      expect(tagWith(html, 'aria-label="Send feedback"')).toContain("<button");
-      expect(tagWith(html, 'aria-label="Account"')).toContain("<button");
+      const rail = html.slice(0, html.indexOf("</aside>"));
+      expect(rail).not.toContain('aria-label="Report a bug"');
+      expect(rail).not.toContain('aria-label="Send feedback"');
+      expect(tagWith(rail, 'aria-label="Account"')).toContain("<button");
+      expect(rail).toMatch(
+        /<\/nav>.*aria-label="Inbox"[^>]*>.*aria-label="Account"/s,
+      );
     }
   });
 
@@ -113,8 +119,7 @@ describe("the app shell", () => {
     const html = await renderAt("/w/0/notes/list", member, "ar");
     expect(html).toContain('<nav aria-label="الرئيسية"');
     expect(html).toContain('aria-label="الصفحة الرئيسية"');
-    expect(html).toContain('aria-label="الإبلاغ عن خطأ"');
-    expect(html).toContain('aria-label="إرسال ملاحظات"');
+    expect(html).toContain('aria-label="الإشعارات"');
     expect(html).toContain('aria-label="الحساب"');
     expect(html).toContain(">كل الملاحظات<");
   });

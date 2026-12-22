@@ -67,6 +67,7 @@ const member: Bootstrap = {
   workspaces: [],
   workspace: null,
   manageMembersIn: [],
+  leadsTeam: false,
   severalWorkspaces: false,
 };
 
@@ -111,6 +112,7 @@ describe("the bottom bar", () => {
         items: true,
         navigation,
         role: "member",
+        settings: [],
         unreadCount: 3,
       });
       expect(bar.map((destination) => destination.key)).toEqual([
@@ -122,9 +124,6 @@ describe("the bottom bar", () => {
       expect(rest.map((destination) => destination.key)).toEqual([
         ...navigation.map((item) => item.key),
         "profile",
-        "notification-settings",
-        // Every member reads the teams (#103).
-        "teams",
       ]);
     }
   });
@@ -136,6 +135,7 @@ describe("the bottom bar", () => {
       items: false,
       navigation: [entry(1)],
       role: "owner",
+      settings: [],
       unreadCount: null,
     });
     expect(bar.map((destination) => destination.key)).toEqual([
@@ -152,6 +152,7 @@ describe("the bottom bar", () => {
         items: true,
         navigation: [],
         role: "member",
+        settings: [],
         unreadCount,
       }).bar.find((destination) => destination.key === "inbox");
     expect(inbox(4)?.name).toBe("Inbox, 4 unread");
@@ -159,21 +160,19 @@ describe("the bottom bar", () => {
     expect(inbox(null)?.label).toBe("Inbox");
   });
 
-  it("puts the organization's pages in More for owners and admins", async () => {
+  it("puts the settings in More for whoever is shown them", async () => {
     const i18n = await createI18n("ar", installed);
     const { rest } = shellDestinations({
       t: i18n.t,
       items: true,
       navigation: [],
       role: "admin",
+      settings: [{ to: "/settings/organization", label: "" }],
       unreadCount: null,
     });
     expect(rest.map((destination) => destination.label)).toEqual([
       "الملف الشخصي",
-      "إعدادات الإشعارات",
-      "الفرق",
-      "الأعضاء",
-      "الوحدات",
+      "الإعدادات",
     ]);
   });
 });

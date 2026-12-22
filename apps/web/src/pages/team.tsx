@@ -50,7 +50,7 @@ import { useTranslation } from "react-i18next";
 import { ApiError } from "../api.ts";
 import { errorMessage } from "../explain.ts";
 import { autoDirection } from "../items/labels.ts";
-import { isAdmin } from "../module-admin.ts";
+import { useSettingsTabs } from "../settings-tabs.ts";
 import {
   type TeamDetail,
   type TeamMemberOffer,
@@ -818,8 +818,9 @@ export function TeamView(props: {
 /** The page: the team, with its changes sent to the server. */
 export function TeamPage() {
   const data = route.useLoaderData();
-  const { api, user, role } = route.useRouteContext();
+  const { api, user } = route.useRouteContext();
   const router = useRouter();
+  const settings = useSettingsTabs().length > 0;
   if (!api || !user) return null;
   const teamId = data.detail.team.id;
   // A refusal may come from a page that is out of date: it is read again
@@ -839,7 +840,7 @@ export function TeamPage() {
     <TeamView
       data={data}
       viewerId={user.id}
-      settings={isAdmin(role)}
+      settings={settings}
       onEdit={({ name, description }) =>
         after(
           updateTeam(api, teamId, {
@@ -865,8 +866,8 @@ export function TeamPage() {
 
 function Header() {
   const { t } = useTranslation();
-  const { role } = route.useRouteContext();
-  return <TeamsHeader title={t("app.teams.title")} settings={isAdmin(role)} />;
+  const settings = useSettingsTabs().length > 0;
+  return <TeamsHeader title={t("app.teams.title")} settings={settings} />;
 }
 
 export function TeamLoading() {

@@ -1,8 +1,8 @@
 // The Inbox entry of the desktop rail (#92, "The shell entry"): a round
-// button with the unread count, above the navigation. It opens a panel
-// beside the rail with the latest notifications grouped by what they are
-// about, "Mark all as read", and the ways to the inbox page and to the
-// settings. Below 1024px the bottom bar's Inbox entry opens the page.
+// button with the unread count, just above the account's (#151). It opens a
+// panel beside the rail with the latest notifications grouped by what they
+// are about, "Mark all as read", and the ways to the inbox page and, as a
+// gear, to the settings. Below 1024px the bottom bar's Inbox entry opens the page.
 import { notificationRoutes } from "@mediaapp/shared";
 import {
   Button,
@@ -11,17 +11,15 @@ import {
   PopoverContent,
   PopoverTitle,
   PopoverTrigger,
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
   buttonVariants,
 } from "@mediaapp/ui";
 import { Link, useRouteContext } from "@tanstack/react-router";
-import { InboxIcon } from "lucide-react";
+import { InboxIcon, SettingsIcon } from "lucide-react";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorMessage } from "../explain.ts";
 import { Failure } from "../pages/entry.tsx";
+import { RailTrigger } from "../shell/rail-trigger.tsx";
 import {
   type InboxData,
   PANEL_LIMIT,
@@ -101,6 +99,7 @@ export function InboxButton(props: { count: number | null }) {
     from: "__root__",
   });
   const [open, setOpen] = useState(false);
+  const anchor = useRef<HTMLSpanElement>(null);
   const [shown, setShown] = useState<Shown>({ status: "loading" });
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<unknown>(null);
@@ -174,34 +173,33 @@ export function InboxButton(props: { count: number | null }) {
         }
       }}
     >
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <PopoverTrigger
-              data-inbox-trigger=""
-              render={
-                <Button
-                  variant="secondary"
-                  size="icon"
-                  aria-label={name}
-                  className="relative"
-                />
-              }
-            />
-          }
-        >
-          <InboxIcon aria-hidden="true" />
-          <span className="absolute -inset-be-0.5 -inset-e-0.5">
-            <CountBadge count={props.count} />
-          </span>
-        </TooltipTrigger>
-        <TooltipContent side="inline-end">
-          {t("app.inbox.title")}
-        </TooltipContent>
-      </Tooltip>
+      <RailTrigger
+        open={open}
+        anchor={anchor}
+        label={t("app.inbox.title")}
+        render={
+          <PopoverTrigger
+            data-inbox-trigger=""
+            render={
+              <Button
+                variant="secondary"
+                size="icon"
+                aria-label={name}
+                className="relative"
+              />
+            }
+          />
+        }
+      >
+        <InboxIcon aria-hidden="true" />
+        <span className="absolute -inset-bs-1.5 -inset-e-1.5">
+          <CountBadge count={props.count} />
+        </span>
+      </RailTrigger>
       <PopoverContent
         side="inline-end"
-        align="start"
+        align="end"
+        anchor={anchor}
         sideOffset={12}
         className="inline-[min(24rem,calc(100vi-7rem))] gap-3"
       >
@@ -257,7 +255,7 @@ export function InboxButton(props: { count: number | null }) {
             onRead={markRead}
           />
         )}
-        <div className="flex flex-wrap items-center gap-2 border-bs pbs-3">
+        <div className="flex items-center justify-between gap-2 border-bs pbs-3">
           <Link
             to="/inbox"
             className={buttonVariants({ variant: "secondary" })}
@@ -267,10 +265,11 @@ export function InboxButton(props: { count: number | null }) {
           </Link>
           <Link
             to="/account/notifications"
-            className={buttonVariants({ variant: "ghost" })}
+            aria-label={t("app.inbox.settings")}
+            className={buttonVariants({ variant: "secondary", size: "icon" })}
             onClick={() => setOpen(false)}
           >
-            {t("app.inbox.settings")}
+            <SettingsIcon aria-hidden="true" />
           </Link>
         </div>
       </PopoverContent>

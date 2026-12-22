@@ -16,9 +16,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
   PageHeaderLabel,
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
 } from "@mediaapp/ui";
 import {
   Link,
@@ -27,7 +24,7 @@ import {
   useRouter,
 } from "@tanstack/react-router";
 import { ChevronDownIcon, LayoutGridIcon, UsersIcon } from "lucide-react";
-import type { ReactNode } from "react";
+import { type ReactNode, type RefObject, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { isAdmin } from "../module-admin.ts";
 import {
@@ -36,6 +33,7 @@ import {
   workspaceNumberIn,
 } from "../workspace-choice.ts";
 import { workspaceName } from "../workspace-admin.ts";
+import { RailTrigger } from "./rail-trigger.tsx";
 
 /**
  * A workspace's initials for the rail: the first letters of its first two
@@ -130,23 +128,15 @@ export function useWorkspaceManagement(): WorkspaceManagement {
   return workspaceManagement(useRouteContext({ from: "__root__" }));
 }
 
-/**
- * A way to one workspace's members. With several workspaces to choose
- * from, the workspace's name goes under "Manage members".
- */
-export function ManageMembersLabel(props: {
-  workspace: VisibleWorkspace;
-  named: boolean;
-}) {
+/** "Manage members", with the workspace's name under it. */
+export function ManageMembersLabel(props: { workspace: VisibleWorkspace }) {
   const { t } = useTranslation();
   return (
     <span className="flex min-inline-0 flex-1 flex-col">
       <span>{t("app.switcher.manage_members")}</span>
-      {props.named ? (
-        <span className="type-secondary break-words text-muted-foreground">
-          <bdi dir="auto">{workspaceName(t, props.workspace)}</bdi>
-        </span>
-      ) : null}
+      <span className="type-secondary break-words text-muted-foreground">
+        <bdi dir="auto">{workspaceName(t, props.workspace)}</bdi>
+      </span>
     </span>
   );
 }
@@ -156,16 +146,22 @@ function WorkspaceMenu(props: {
   offer: WorkspaceSwitch;
   trigger: ReactNode;
   side: "inline-end" | "bottom";
+  /** What the menu is placed against, when that is not its trigger. */
+  anchor?: RefObject<HTMLElement | null>;
+  onOpenChange?: (open: boolean) => void;
 }) {
   const { t } = useTranslation();
   const { offer } = props;
   const manage = useWorkspaceManagement();
   return (
-    <DropdownMenu>
+    <DropdownMenu
+      {...(props.onOpenChange ? { onOpenChange: props.onOpenChange } : {})}
+    >
       {props.trigger}
       <DropdownMenuContent
         side={props.side}
         align="start"
+        {...(props.anchor ? { anchor: props.anchor } : {})}
         className="min-inline-72 max-inline-[min(24rem,calc(100vi-2rem))]"
       >
         <DropdownMenuGroup>
@@ -201,7 +197,7 @@ function WorkspaceMenu(props: {
                 }
               >
                 <UsersIcon />
-                <ManageMembersLabel workspace={workspace} named />
+                <ManageMembersLabel workspace={workspace} />
               </DropdownMenuItem>
             ))}
             {manage.workspaces ? (
@@ -221,34 +217,36 @@ function WorkspaceMenu(props: {
 export function RailSwitcher() {
   const { t } = useTranslation();
   const offer = useWorkspaceSwitch();
+  const [open, setOpen] = useState(false);
+  const anchor = useRef<HTMLSpanElement>(null);
   if (!offer) return null;
   const name = workspaceName(t, offer.current);
   return (
     <WorkspaceMenu
       offer={offer}
       side="inline-end"
+      anchor={anchor}
+      onOpenChange={setOpen}
       trigger={
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <DropdownMenuTrigger
-                render={
-                  <Button
-                    variant="secondary"
-                    aria-label={t("app.switcher.label", { name })}
-                    data-workspace-switcher=""
-                    className="block-12 inline-12 rounded-xl text-sm font-semibold"
-                  />
-                }
-              />
-            }
-          >
-            <span aria-hidden="true">{initialsOf(name)}</span>
-          </TooltipTrigger>
-          <TooltipContent side="inline-end">
-            <bdi dir="auto">{name}</bdi>
-          </TooltipContent>
-        </Tooltip>
+        <RailTrigger
+          open={open}
+          anchor={anchor}
+          label={<bdi dir="auto">{name}</bdi>}
+          render={
+            <DropdownMenuTrigger
+              render={
+                <Button
+                  variant="secondary"
+                  aria-label={t("app.switcher.label", { name })}
+                  data-workspace-switcher=""
+                  className="block-12 inline-12 rounded-xl text-sm font-semibold"
+                />
+              }
+            />
+          }
+        >
+          <span aria-hidden="true">{initialsOf(name)}</span>
+        </RailTrigger>
       }
     />
   );

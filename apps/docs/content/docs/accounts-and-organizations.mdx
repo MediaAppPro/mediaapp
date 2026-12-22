@@ -45,7 +45,8 @@ If you belong to one organization, it opens. If you belong to several, you
 choose the one to work in each time you sign in. If you belong to none, the
 page says so; ask an administrator for an invitation.
 
-**Sign out** is in the account menu, at the end of the rail. It ends the
+**Sign out** is in the account menu, at the end of the rail, and at the end
+of "More" on a small screen. It ends the
 session on the server and loads the sign-in page afresh.
 
 Your session is stored in PostgreSQL, with Valkey as a fast cache in front of
@@ -77,6 +78,9 @@ setting).
   in the account menu, and are saved to your profile. They follow you to every
   device you sign in on, and the device remembers them too, so the next visit
   opens in them.
+- **My teams** lists the teams you are in, each with its leads. It is there for
+  a member who has no **Settings** in the rail, and only when they are in a
+  team.
 - Before you sign in, a device uses its own choice, or your browser's
   languages. A language chosen while you pick an organization is saved to
   your profile too. A language or appearance you have never chosen while signed in
@@ -95,7 +99,15 @@ Every member has one role in an organization:
 | `member` | Use the organization's modules.                        |
 
 Owners and admins manage members on the **Members** page under **Settings**
-in the rail. Other members do not see the entry.
+in the rail. **Settings** shows only the pages where you have something to
+do:
+
+| Who                                             | What Settings shows                          |
+| ----------------------------------------------- | -------------------------------------------- |
+| Owners and admins                               | Every page                                   |
+| A member who manages the members of a workspace | **Teams**, and that workspace's members page |
+| A member who leads a team                       | **Teams**                                    |
+| Any other member                                | Nothing: there is no **Settings** entry      |
 
 - The page lists every member with their role and the day they joined. Your
   own row is marked.
