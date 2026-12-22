@@ -212,6 +212,21 @@ export function onlyOneOpen(workspaces: readonly Workspace[]): boolean {
 }
 
 /**
+ * The one workspace left open once `archiving` is archived, or undefined
+ * when several are. The server then adds every member of the organization
+ * who is not in it yet, as contributor, and restoring takes no one out.
+ */
+export function leftOpenAlone(
+  workspaces: readonly Workspace[],
+  archiving: Workspace,
+): Workspace | undefined {
+  const [left, ...others] = workspaces.filter(
+    (one) => !one.archived && one.number !== archiving.number,
+  );
+  return others.length === 0 ? left : undefined;
+}
+
+/**
  * Whether the server says no one leaves the workspace: the caller may
  * always remove themselves, except from the organization's only open
  * workspace, where `canRemove` is false for everyone. This is how a member

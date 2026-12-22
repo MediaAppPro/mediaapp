@@ -269,15 +269,21 @@ export function Session(props: SessionOptions & { initial: Opened }) {
     );
   };
   // A workspace chosen in the app: the session is read again for it, and
-  // the app is built anew from what it says (#105, section 3).
+  // the app is built anew from what it says (#105, section 3). Only while
+  // the app is open: on a step before it, the tab may still name the
+  // workspace of whoever used it last, and its refusal goes to the step,
+  // which reads again without one and finishes itself (#149).
   const { workspace } = props;
+  const appOpen = router !== null;
   useEffect(
     () =>
-      workspace?.subscribe(() => {
-        void settle(rereadSession(api));
-      }),
+      appOpen
+        ? workspace?.subscribe(() => {
+            void settle(rereadSession(api));
+          })
+        : undefined,
     // `settle` only reads the props it was built with.
-    [workspace, api],
+    [workspace, api, appOpen],
   );
   const leave = async () => {
     await signOut(api);

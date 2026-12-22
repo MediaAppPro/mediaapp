@@ -15,18 +15,22 @@ import {
   teamRoutes,
   workspaceRoutes,
 } from "@mediaapp/shared";
+import { Dialog } from "@mediaapp/ui";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { renderToString } from "react-dom/server";
+import { I18nextProvider } from "react-i18next";
 import { type Api, ApiError } from "./api.ts";
 import { App } from "./app.tsx";
 import { EXPLAINED_ERRORS, errorMessage } from "./explain.ts";
 import { createI18n } from "./i18n.ts";
+import { ArchiveDescription } from "./pages/workspaces.tsx";
 import { createAppRouter } from "./router.tsx";
 import {
   afterTeamRemoved,
   archivable,
   defaultRole,
   describeChange,
+  leftOpenAlone,
   memberOffer,
   noOneLeaves,
   onlyOneOpen,
@@ -568,6 +572,35 @@ describe("Settings → Workspaces", () => {
     );
     expect(arabic.html).toContain("مساحات العمل");
     expect(arabic.html).toContain("الجميع في مساحة العمل الوحيدة");
+  });
+
+  it("says before archiving that everyone joins the one workspace left open", async () => {
+    const archiving = async (workspaces: VisibleWorkspace[], locale: Locale) =>
+      renderToString(
+        <I18nextProvider i18n={await createI18n(locale, [])}>
+          <Dialog open>
+            <ArchiveDescription
+              workspaces={workspaces}
+              workspace={workspace(1)}
+            />
+          </Dialog>
+        </I18nextProvider>,
+      ).replace(/[\u2068\u2069]/g, "");
+    // Workspace 2 is archived already: only the main one stays open.
+    const last = await archiving(several, "en");
+    expect(last).toContain("Its members lose its pages.");
+    expect(last).toContain("This leaves one open workspace: Workspace.");
+    expect(last).toContain(
+      "becomes a contributor there, and stays one after the archived workspace is restored.",
+    );
+    const arabic = await archiving(several, "ar");
+    expect(arabic).toContain("ويصبح كل عضو في المؤسسة ليس فيها بعد مساهمًا");
+    expect(arabic).toContain("ويبقى كذلك بعد استعادة مساحة العمل المؤرشفة");
+    // Two stay open: no one is added anywhere.
+    const three = [workspace(0), workspace(1), workspace(2)];
+    expect(await archiving(three, "en")).not.toContain("contributor");
+    expect(leftOpenAlone(several, workspace(1))).toEqual(workspace(0));
+    expect(leftOpenAlone(three, workspace(1))).toBeUndefined();
   });
 
   it("is not found for members", async () => {
