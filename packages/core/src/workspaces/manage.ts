@@ -1078,10 +1078,10 @@ async function readHistory(
            ${where === undefined ? sql`` : sql`and ${where}`}
            ${
              after
-               ? sql`and (h.at, h.id) < (${after.at}::timestamptz, ${after.id}::uuid)`
+               ? sql`and h.seq < (select c.seq from core.access_history c where c.org_id = ${orgId} and c.id = ${after.id}::uuid)`
                : sql``
            }
-         order by h.at desc, h.id desc
+         order by h.seq desc
          limit ${limit + 1}`,
   );
   const page = rows.slice(0, limit);
