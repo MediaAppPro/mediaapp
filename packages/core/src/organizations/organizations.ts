@@ -322,6 +322,62 @@ export function listMemberNames(
   );
 }
 
+/** A membership as a change to it reads it. */
+interface MemberRole {
+  userId: string;
+  role: Role;
+}
+
+/**
+ * The roles of the two people a change is about, where they are members.
+ * With `lock`, the rows are locked for the rest of the transaction, together
+ * with the organization's owners when `owners` is set. Every change takes
+ * these locks here and in user-id order, so a removal and a role change
+ * touching the same people wait for each other and never deadlock.
+ */
+function readRoles(
+  tx: Transaction,
+  orgId: string,
+  ids: readonly string[],
+  lock?: { owners: boolean },
+): Promise<MemberRole[]> {
+  const those = inArray(membership.userId, [...ids]);
+  const rows = tx
+    .select({ userId: membership.userId, role: membership.role })
+    .from(membership)
+    .where(
+      and(
+        eq(membership.orgId, orgId),
+        lock?.owners ? or(those, eq(membership.role, "owner")) : those,
+      ),
+    )
+    .orderBy(membership.userId);
+  return lock ? rows.for("update") : rows;
+}
+
+/**
+ * Refuses a change `actorId` may not make to `userId`, and returns the
+ * target's role. A plain member may change no one else, and is refused
+ * before the target is looked at: the answer never tells them whether an id
+ * belongs to the organization.
+ */
+function requireMayChange(
+  rows: readonly MemberRole[],
+  actorId: string,
+  userId: string,
+  may: (actor: Role, target: Role, self: boolean) => boolean,
+): Role {
+  const denied = () => new CoreError("error.permission.denied", 403);
+  const self = actorId === userId;
+  const actor = rows.find((row) => row.userId === actorId);
+  if (!actor) throw new CoreError("error.organization.not_member", 403);
+  if (actor.role === "member" && !self) throw denied();
+  const target = rows.find((row) => row.userId === userId);
+  if (!target) throw new CoreError("error.organization.member_not_found", 404);
+  if (!may(actor.role, target.role, self)) throw denied();
+  return target.role;
+}
+
 /**
  * Whether `actor` may give `target` the role `next`. No one grants or
  * touches a role above their own: an owner may give anyone any role; an
@@ -345,6 +401,9 @@ export function mayChangeRole(
  * the role, so two changes at once cannot slip past the check or leave the
  * organization without an owner.
  *
+ * A change that is refused is refused first, by a plain read of both roles,
+ * so a request with no right to it never touches the member's cached role.
+ *
  * Valkey is not touched while the transaction is open. The member's cached
  * role is held empty (`holdRole`) in two steps around it:
  *
@@ -356,9 +415,9 @@ export function mayChangeRole(
  *    even when the transaction waited long for its locks. A failure here is
  *    reported and not raised: the change has happened.
  *
- * A change that is then refused, or changes nothing, leaves the hold in
- * place for its lifetime; that member's role is read from PostgreSQL until
- * it ends.
+ * A change that is refused only then (the last owner, or a role that changed
+ * in between), or changes nothing, leaves the hold in place for its
+ * lifetime; that member's role is read from PostgreSQL until it ends.
  */
 export async function changeMemberRole(
   services: MembershipServices,
@@ -367,37 +426,26 @@ export async function changeMemberRole(
   userId: string,
   role: Role,
 ): Promise<void> {
+  const ids = [actorId, userId];
+  const may = (actor: Role, target: Role, self: boolean) =>
+    mayChangeRole(actor, target, role, self);
+  requireMayChange(
+    await withOrgContext(services.db, orgId, (tx) => readRoles(tx, orgId, ids)),
+    actorId,
+    userId,
+    may,
+  );
   const key = membershipKey(orgId, userId);
   await holdRole(services, key);
   try {
     await withOrgContext(services.db, orgId, async (tx) => {
-      // The organization's owners are locked too, in one order for every
-      // caller. The last-owner rule is checked at commit, where two owners
-      // stepping down at once would each still see the other as an owner;
-      // with the lock the second one waits and is then refused.
-      const rows = await tx
-        .select({ userId: membership.userId, role: membership.role })
-        .from(membership)
-        .where(
-          and(
-            eq(membership.orgId, orgId),
-            or(
-              inArray(membership.userId, [actorId, userId]),
-              eq(membership.role, "owner"),
-            ),
-          ),
-        )
-        .orderBy(membership.userId)
-        .for("update");
-      const actor = rows.find((row) => row.userId === actorId);
-      const target = rows.find((row) => row.userId === userId);
-      if (!actor) throw new CoreError("error.organization.not_member", 403);
-      if (!target)
-        throw new CoreError("error.organization.member_not_found", 404);
-      if (!mayChangeRole(actor.role, target.role, role, actorId === userId)) {
-        throw new CoreError("error.permission.denied", 403);
-      }
-      if (target.role === role) return;
+      // The organization's owners are locked too. The last-owner rule is
+      // checked at commit, where two owners stepping down at once would each
+      // still see the other as an owner; with the lock the second one waits
+      // and is then refused.
+      const rows = await readRoles(tx, orgId, ids, { owners: true });
+      const current = requireMayChange(rows, actorId, userId, may);
+      if (current === role) return;
       await tx
         .update(membership)
         .set({ role })
@@ -428,9 +476,9 @@ export function mayRemoveMember(
  * are read and locked in the transaction that deletes, so a role change in
  * between cannot slip past the check.
  *
- * The member's cached role is held empty before the transaction and again
- * after the commit, and Valkey is not touched in between, exactly as in
- * `changeMemberRole`. A request of the removed member that was under way
+ * As in `changeMemberRole`, a refused removal is refused before Valkey is
+ * touched; then the member's cached role is held empty before the
+ * transaction and again after the commit, and not touched in between. A request of the removed member that was under way
  * cannot cache the role it read, and if Valkey is down the removal fails
  * with nothing removed.
  */
@@ -440,33 +488,21 @@ export async function removeMember(
   actorId: string,
   userId: string,
 ): Promise<void> {
+  const ids = [actorId, userId];
+  requireMayChange(
+    await withOrgContext(services.db, orgId, (tx) => readRoles(tx, orgId, ids)),
+    actorId,
+    userId,
+    mayRemoveMember,
+  );
   const key = membershipKey(orgId, userId);
   await holdRole(services, key);
   try {
     await withOrgContext(services.db, orgId, async (tx) => {
       // The person's teams first, then the membership rows (#103).
       await lockTeamsOf(tx, orgId, userId);
-      // Locked in user-id order, as `changeMemberRole` locks, so a removal
-      // and a role change touching the same people cannot deadlock.
-      const rows = await tx
-        .select({ userId: membership.userId, role: membership.role })
-        .from(membership)
-        .where(
-          and(
-            eq(membership.orgId, orgId),
-            inArray(membership.userId, [actorId, userId]),
-          ),
-        )
-        .orderBy(membership.userId)
-        .for("update");
-      const actor = rows.find((row) => row.userId === actorId);
-      const target = rows.find((row) => row.userId === userId);
-      if (!actor) throw new CoreError("error.organization.not_member", 403);
-      if (!target)
-        throw new CoreError("error.organization.member_not_found", 404);
-      if (!mayRemoveMember(actor.role, target.role, actorId === userId)) {
-        throw new CoreError("error.permission.denied", 403);
-      }
+      const rows = await readRoles(tx, orgId, ids, { owners: false });
+      requireMayChange(rows, actorId, userId, mayRemoveMember);
       // The workspace and team memberships go with the membership, by
       // cascade; the access history records them first, and each team the
       // person leaves gets its `teams.member.removed` event (#103).
