@@ -95,6 +95,8 @@ describe("validateManifest", () => {
       // Core's own pages in the web app.
       "inbox",
       "account",
+      // The page an invitation link opens.
+      "invite",
       // The first part of workspace-level pages, `/w/<number>/...`.
       "w",
     ];

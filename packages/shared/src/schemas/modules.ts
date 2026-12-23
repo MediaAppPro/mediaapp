@@ -14,8 +14,9 @@ export const moduleId = z
  * Ids no module may take: schema names PostgreSQL or core already uses, the
  * names of capabilities core declares or provides, whose permission keys
  * and search sources are core's, the names of core's own features, and the
- * first part of core's own pages in the web app (`/w/<number>/...`
- * included), where a module's pages (`/<id>`) would collide with them. The
+ * first part of core's own pages in the web app (`/w/<number>/...`,
+ * `/settings/...` and the invitation link `/invite` included), where a
+ * module's pages (`/<id>`) would collide with them. The
  * server manifest check and the web module check both refuse them.
  */
 export const RESERVED_MODULE_IDS: readonly string[] = [
@@ -25,6 +26,7 @@ export const RESERVED_MODULE_IDS: readonly string[] = [
   "drizzle",
   "inbox",
   "information-schema",
+  "invite",
   "items",
   "notifications",
   "programmes",
