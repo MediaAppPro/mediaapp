@@ -16,7 +16,9 @@ import {
   type ItemsFound,
   type ListedItem,
   SEARCH_CAPABILITY,
+  SEARCH_LIMIT_MAX,
   type Search,
+  type SearchResult,
   id as idSchema,
   itemCursor,
   itemFilter,
@@ -484,6 +486,63 @@ async function getItems(
   };
 }
 
+/**
+ * How many batches of matches one request reads while it looks for items
+ * that pass the source filters: at most this many times `SEARCH_LIMIT_MAX`.
+ */
+const SOURCE_FILTER_BATCHES = 10;
+
+/**
+ * A page of a text search with a source filter, which the search provider
+ * does not know (#108). The matches are read a batch at a time and filtered
+ * here until the page is full, so a page is not empty while a later match
+ * passes. It holds one batch and one page of items, never every match.
+ *
+ * After `SOURCE_FILTER_BATCHES` batches it answers with what it found, which
+ * may be nothing, and the cursor to look on from. A page with no
+ * `nextCursor` is always the last.
+ */
+async function sourceFilteredPage({
+  query,
+  matching,
+  cursor,
+  limit,
+}: {
+  query(from: string | undefined, size: number): Promise<SearchResult>;
+  matching(ids: readonly string[]): Promise<ListedItem[]>;
+  cursor: string | undefined;
+  limit: number;
+}): Promise<ItemPage> {
+  const page: ListedItem[] = [];
+  let from = cursor;
+  /** The cursor that follows the page's last item. */
+  let afterLast = async (): Promise<string | null> => null;
+  for (let batch = 0; batch < SOURCE_FILTER_BATCHES; batch++) {
+    const start = from;
+    const { hits, nextCursor } = await query(start, SEARCH_LIMIT_MAX);
+    const found = await matching(hits.map((hit) => hit.id));
+    const taken = found.slice(0, limit - page.length);
+    const last = taken.at(-1);
+    if (last) {
+      page.push(...taken);
+      // A cursor is the provider's own and only ends a result, so the one
+      // inside a batch comes from asking for the batch up to that item.
+      const size = hits.findIndex((hit) => hit.id === last.id) + 1;
+      afterLast = async () =>
+        size === hits.length
+          ? nextCursor
+          : (await query(start, size)).nextCursor;
+    }
+    // Another match than the page holds: only then is there a next page.
+    if (found.length > taken.length) {
+      return { items: page, nextCursor: await afterLast() };
+    }
+    if (nextCursor === null) return { items: page, nextCursor: null };
+    from = nextCursor;
+  }
+  return { items: page, nextCursor: from ?? null };
+}
+
 async function listItems(
   ctx: ModuleContext,
   filterInput: unknown = {},
@@ -536,36 +595,50 @@ async function listItems(
     if (filter.programmeId) filters["programme"] = filter.programmeId;
     if (filter.season !== undefined) filters["season"] = filter.season;
     if (filter.madeFromKindId) filters["madeFromKind"] = filter.madeFromKindId;
-    const result = await search.query({
-      text,
-      sources: [ITEMS_SEARCH_SOURCE],
-      filters,
-      limit,
-      ...(cursor === undefined ? {} : { cursor }),
-    });
-    const ids = result.hits.map((hit) => hit.id);
-    const { rows, depths, homes } = await ctx.db.tx(async (tx) => {
-      const depths = filter.madeFromId
-        ? await descendants(tx, orgId, filter.madeFromId)
-        : undefined;
-      if (ids.length === 0) return { rows: [], depths, homes: new Map() };
-      const rows = await tx
-        .select()
-        .from(items)
-        .where(and(...conditions, inArray(items.id, ids)));
-      return { rows, depths, homes: await homesOfRows(tx, orgId, rows) };
-    });
-    const byId = new Map(rows.map((row) => [row.id, row]));
-    return {
-      items: ids.flatMap((id): ListedItem[] => {
+    const query = (from: string | undefined, size: number) =>
+      search.query({
+        text,
+        sources: [ITEMS_SEARCH_SOURCE],
+        filters,
+        limit: size,
+        ...(from === undefined ? {} : { cursor: from }),
+      });
+    const { madeFromId } = filter;
+    const depths = madeFromId
+      ? await ctx.db.tx((tx) => descendants(tx, orgId, madeFromId))
+      : undefined;
+    if (depths?.size === 0) return { items: [], nextCursor: null };
+    /** The items among `hits` that pass every filter, best match first. */
+    const matching = async (hits: readonly string[]): Promise<ListedItem[]> => {
+      const ids = depths ? hits.filter((id) => depths.has(id)) : hits;
+      if (ids.length === 0) return [];
+      const { rows, homes } = await ctx.db.tx(async (tx) => {
+        const rows = await tx
+          .select()
+          .from(items)
+          .where(and(...conditions, inArray(items.id, ids)));
+        return { rows, homes: await homesOfRows(tx, orgId, rows) };
+      });
+      const byId = new Map(rows.map((row) => [row.id, row]));
+      return ids.flatMap((id): ListedItem[] => {
         const row = byId.get(id);
         if (!row) return [];
-        if (!depths) return [toItem(row, homes)];
-        const depth = depths.get(id);
-        return depth === undefined ? [] : [{ ...toItem(row, homes), depth }];
-      }),
-      nextCursor: result.nextCursor,
+        const depth = depths?.get(id);
+        const item = toItem(row, homes);
+        return [depth === undefined ? item : { ...item, depth }];
+      });
     };
+
+    // The provider does not know the source filters: they are not equality
+    // on one attribute.
+    if (filter.hasNoSource === undefined && !filter.madeFromId) {
+      const result = await query(cursor, limit);
+      return {
+        items: await matching(result.hits.map((hit) => hit.id)),
+        nextCursor: result.nextCursor,
+      };
+    }
+    return sourceFilteredPage({ query, matching, cursor, limit });
   }
 
   if (cursor !== undefined) {

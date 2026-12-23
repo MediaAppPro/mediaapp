@@ -142,15 +142,28 @@ export function listQuery(search: ItemSearch, cursor?: string) {
   };
 }
 
-/** The next page of the list, and the sources it names. */
+/**
+ * The next page of the list, and the sources it names. The server looks
+ * through a limited number of matches per request, so an empty page that is
+ * not the last is followed on: the page is empty only when nothing is left.
+ * An aborted `signal` stops the search for one.
+ */
 export async function loadItemPage(
   api: Api,
   search: ItemSearch,
   cursor?: string,
+  signal?: AbortSignal,
 ): Promise<Pick<ItemListData, "items" | "nextCursor" | "related">> {
-  const page = await api(itemRoutes.listItems, {
-    query: listQuery(search, cursor) as never,
-  });
+  const read = (from?: string) =>
+    api(itemRoutes.listItems, { query: listQuery(search, from) as never });
+  let page = await read(cursor);
+  while (
+    page.items.length === 0 &&
+    page.nextCursor !== null &&
+    !signal?.aborted
+  ) {
+    page = await read(page.nextCursor);
+  }
   const related = await itemsById(api, [
     ...page.items.map((item) => item.madeFromId),
     search.madeFrom,
@@ -161,9 +174,10 @@ export async function loadItemPage(
 export async function loadItemList(
   api: Api,
   search: ItemSearch,
+  signal?: AbortSignal,
 ): Promise<ItemListData> {
   const [page, lists] = await Promise.all([
-    loadItemPage(api, search),
+    loadItemPage(api, search, undefined, signal),
     loadLists(api),
   ]);
   return { ...lists, ...page, search };

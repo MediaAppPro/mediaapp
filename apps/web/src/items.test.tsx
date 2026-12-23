@@ -34,6 +34,7 @@ import { createI18n, loadModuleMessages } from "./i18n.ts";
 import {
   currentProposal,
   latestSeason,
+  loadItemPage,
   loadNextEpisode,
   loadSeasonPage,
   parseItemSearch,
@@ -431,6 +432,29 @@ describe("the items pages", () => {
     expect(arabic).toContain("الموسم 4");
     expect(arabic).toContain("عنصر واحد");
     expect(arabic).toContain("بلا موسم");
+  });
+
+  it("looks on past an empty page that is not the last, until it is told to stop", async () => {
+    const asked: (string | undefined)[] = [];
+    const answers = (last: boolean) =>
+      (async (route: unknown, options?: { query?: { cursor?: string } }) => {
+        if (route !== itemRoutes.listItems) return { items: [], missing: [] };
+        asked.push(options?.query?.cursor);
+        return last && asked.length === 3
+          ? { items: [mine], nextCursor: "after" }
+          : { items: [], nextCursor: `next-${asked.length}` };
+      }) as unknown as Api;
+    const search = { q: "promo", noSource: true as const };
+    const page = await loadItemPage(answers(true), search);
+    expect(page.items).toEqual([mine]);
+    expect(page.nextCursor).toBe("after");
+    expect(asked).toEqual([undefined, "next-1", "next-2"]);
+
+    asked.length = 0;
+    const left = new AbortController();
+    left.abort();
+    await loadItemPage(answers(false), search, undefined, left.signal);
+    expect(asked).toEqual([undefined]);
   });
 
   it("drops a next page that arrives after the filters changed", () => {

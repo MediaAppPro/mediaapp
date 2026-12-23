@@ -23,6 +23,7 @@ import {
   DEFAULT_LINK_KINDS,
   EPISODE_MAX,
   type Item,
+  type ItemFilter,
   type ItemInput,
   type Items,
   type Search,
@@ -1193,6 +1194,120 @@ describe("items", () => {
       expect(
         (await items.list({ text: "behind", typeId: types["video"] })).items,
       ).toEqual([]);
+    });
+
+    describe("with a source filter (#108)", () => {
+      let sourceId: string;
+      let derived: string[];
+      /** Made from nothing; each matches "promo" after every derived item. */
+      let standalone: string[];
+
+      const pages = async (filter: ItemFilter) => {
+        const items = await asOwner();
+        const found: string[][] = [];
+        let cursor: string | undefined;
+        do {
+          const page = await items.list(filter, cursor);
+          found.push(page.items.map((item) => item.id));
+          cursor = page.nextCursor ?? undefined;
+        } while (cursor !== undefined);
+        return found;
+      };
+
+      beforeAll(async () => {
+        const items = await asOwner();
+        sourceId = (await create({ title: "The long interview" })).id;
+        const made = await items.createMany(
+          Array.from({ length: 105 }, (_, n) => ({
+            title: `Promo ${n}`,
+            madeFromId: sourceId,
+            madeFromKindId: kinds["cut"] as string,
+          })),
+        );
+        derived = made.map((item) => item.id);
+        const alone = await items.createMany(
+          Array.from({ length: 5 }, () => ({ title: "Promotional reel" })),
+        );
+        standalone = alone.map((item) => item.id);
+        await eventually(async () => {
+          const found = await pages({ text: "promo", limit: 100 });
+          return found.flat().length === 110;
+        });
+      });
+
+      it("finds the items made from nothing on the first page", async () => {
+        const all = (await pages({ text: "promo", limit: 100 })).flat();
+        // The case itself: a page of matches without one that passes.
+        expect(all.slice(0, 105).sort()).toEqual([...derived].sort());
+        const found = await pages({ text: "promo", hasNoSource: true });
+        expect(found).toEqual([all.slice(105)]);
+        expect([...(found[0] ?? [])].sort()).toEqual([...standalone].sort());
+      });
+
+      it("goes on after the page's last item, in the order of the search", async () => {
+        const all = (await pages({ text: "promo", limit: 100 })).flat();
+        expect(
+          await pages({ text: "promo", hasNoSource: true, limit: 2 }),
+        ).toEqual([all.slice(105, 107), all.slice(107, 109), all.slice(109)]);
+        // Two batches of matches, pages that end inside and across them, and
+        // no empty page after the last match although others follow.
+        expect(
+          await pages({ text: "promo", hasNoSource: false, limit: 35 }),
+        ).toEqual([all.slice(0, 35), all.slice(35, 70), all.slice(70, 105)]);
+      });
+
+      it("finds what was made from an item behind other matches", async () => {
+        const middle = standalone[0] as string;
+        const version = await create({
+          title: "Promotional reel, shortened for the evening",
+          madeFromId: middle,
+          madeFromKindId: kinds["cut"] as string,
+        });
+        const items = await asOwner();
+        await eventually(async () =>
+          (await items.list({ text: "shortened" })).items.some(
+            (item) => item.id === version.id,
+          ),
+        );
+        const page = await items.list({ text: "promo", madeFromId: middle });
+        expect(page.items.map(({ id, depth }) => [id, depth])).toEqual([
+          [version.id, 1],
+        ]);
+        expect(page.nextCursor).toBeNull();
+        expect(
+          (await pages({ text: "promo", madeFromId: sourceId, limit: 35 })).map(
+            (one) => one.length,
+          ),
+        ).toEqual([35, 35, 35]);
+        expect(
+          await items.list({ text: "promo", madeFromId: version.id }),
+        ).toEqual({ items: [], nextCursor: null });
+      });
+
+      it("looks through a limited number of matches per request, and says there is more", async () => {
+        const last = await create({ title: "Bulkheads" });
+        const items = await asOwner();
+        await eventually(
+          async () => (await items.list({ text: "bulk" })).items.length === 1,
+        );
+        // Better matches whose items are gone, as when the index is behind.
+        await withOrgContext(database.client.db, orgA, (tx) =>
+          tx.execute(
+            sql`insert into core.search_documents (org_id, source, id, text)
+                select ${orgA}::uuid, 'items.item', gen_random_uuid()::text, 'bulk'
+                from generate_series(1, 1100)`,
+          ),
+        );
+        const first = await items.list({ text: "bulk", hasNoSource: true });
+        expect(first.items).toEqual([]);
+        expect(first.nextCursor).not.toBeNull();
+        const second = await items.list(
+          { text: "bulk", hasNoSource: true },
+          first.nextCursor ?? undefined,
+        );
+        expect(second.items.map((item) => item.id)).toEqual([last.id]);
+        expect(second.nextCursor).toBeNull();
+      });
     });
 
     it("refuses U+0000 in titles and names", async () => {
