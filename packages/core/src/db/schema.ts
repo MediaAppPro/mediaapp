@@ -306,6 +306,13 @@ export const outbox = coreSchema
       kind: text("kind", { enum: ["event", "job"] }).notNull(),
       name: text("name").notNull(),
       body: jsonb("body").notNull(),
+      /**
+       * The order the rows were written in, which the relay claims them by:
+       * `created_at` is the same for every row of one transaction.
+       */
+      seq: bigint("seq", { mode: "number" })
+        .notNull()
+        .generatedAlwaysAsIdentity(),
       createdAt: timestamp("created_at", { withTimezone: true })
         .notNull()
         .defaultNow(),
@@ -316,6 +323,7 @@ export const outbox = coreSchema
     },
     (table) => [
       index("outbox_available_idx").on(table.availableAt),
+      index("outbox_seq_idx").on(table.seq),
       check("outbox_kind", sql`${table.kind} in ('event', 'job')`),
       pgPolicy("outbox_current", {
         for: "all",

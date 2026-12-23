@@ -191,23 +191,40 @@ export function createModuleRuntime({
       : workspaceOfOrganization(services.db, orgId, workspaceId);
 
   async function relayOnce(): Promise<number> {
-    // 1. Claim a batch in a short transaction.
+    // 1. Claim a batch in a short transaction, in the order the rows were
+    // written (module contract, section 10). Relays claim one at a time, and
+    // a row waits while another relay still holds an earlier one of its
+    // organization, so neither a second relay nor a failed hand-over lets a
+    // later row pass an earlier one.
     const claimed = await asRelay(services.db, async (tx) => {
+      await tx.execute(
+        sql`select pg_advisory_xact_lock(hashtextextended('core.outbox_relay', 0))`,
+      );
       const { rows } = await tx.execute<{
         id: string;
         kind: "event" | "job";
         body: unknown;
       }>(sql`
-        update core.outbox
-        set available_at = now() + make_interval(secs => ${LEASE_SECONDS})
-        where id in (
-          select id from core.outbox
-          where available_at <= now()
-          order by created_at
+        with due as materialized (
+          -- Picked once, in a CTE: as a subquery of the update, PostgreSQL
+          -- may run it again for every row and pick others each time.
+          select o.id from core.outbox o
+          where o.available_at <= now()
+            and not exists (
+              select 1 from core.outbox held
+              where held.org_id = o.org_id and held.seq < o.seq
+                and held.available_at > now()
+            )
+          order by o.seq
           limit ${batchSize}
           for update skip locked
+        ), claimed as (
+          update core.outbox o
+          set available_at = now() + make_interval(secs => ${LEASE_SECONDS})
+          from due where o.id = due.id
+          returning o.id, o.kind, o.body, o.seq
         )
-        returning id, kind, body`);
+        select id, kind, body from claimed order by seq`);
       return rows;
     });
     if (claimed.length === 0) return 0;

@@ -427,7 +427,7 @@ describe("teams in workspaces", () => {
       sql`select name, body->'payload' as payload from core.outbox
            where kind = 'event' and name like 'teams.workspace.%'
              and body->'payload'->>'teamId' = ${teamId}
-           order by created_at, id`,
+           order by seq`,
     );
     expect(events).toEqual([
       {
