@@ -634,6 +634,7 @@ const before: Partial<Record<LayoutPage, SessionState | "failed">> = {
     },
     user: null,
   },
+  "invitation-reopen": { status: "invitation-reopen" },
   organizations: {
     status: "organizations",
     user,

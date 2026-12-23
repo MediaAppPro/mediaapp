@@ -18,6 +18,7 @@ export type {
 export {
   INVITATION_DAYS,
   INVITATION_DELIVERIES,
+  INVITATION_EMAIL_INTERVAL,
   INVITATION_RENEWALS,
   type InvitationDelivery,
   type InvitationRenewal,

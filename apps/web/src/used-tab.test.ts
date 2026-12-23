@@ -178,6 +178,46 @@ const HOME = {
   before: NEWS.id,
 };
 
+/** What the tab's address and history hold. */
+const kept = (page: Page) =>
+  page.evaluate(() => ({
+    address: location.href,
+    state: JSON.stringify(history.state),
+    entries: history.length,
+  }));
+
+describe("an invitation link in the address", () => {
+  it("is gone once read, and a reload asks for the link again", async () => {
+    const page = await usedTab(INVITE, { signedIn: false });
+    try {
+      const join = page.getByRole("button", {
+        name: "Create account and join",
+      });
+      await join.waitFor();
+      await page.waitForURL(`${address}invite`);
+      const { address: shown, state, entries } = await kept(page);
+      expect(shown).toBe(`${address}invite`);
+      expect(state).not.toContain("one-time-secret");
+
+      await page.reload();
+      const again = page.getByRole("heading", {
+        name: "Open your invitation link again",
+      });
+      await again.waitFor();
+      expect((await kept(page)).entries).toBe(entries);
+
+      // The same link opened in this tab again shows the invitation.
+      await page.evaluate((link) => {
+        location.href = `/${link}`;
+      }, INVITE);
+      await join.waitFor();
+      await page.waitForURL(`${address}invite`);
+    } finally {
+      await page.context().close();
+    }
+  }, 60_000);
+});
+
 describe("a tab another person worked in", () => {
   it("opens the home page for someone who creates an account to join", async () => {
     const page = await usedTab(INVITE, { signedIn: false });

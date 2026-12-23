@@ -60,6 +60,7 @@ export const LAYOUT_PAGES = [
   "sign-in",
   "setup",
   "invitation",
+  "invitation-reopen",
   "organizations",
   "load-failed",
 ] as const;

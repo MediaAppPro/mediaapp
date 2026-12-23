@@ -162,6 +162,14 @@ export async function renewInvitation(
   );
 }
 
+/** Withdraws a pending invitation: its link stops working. */
+export async function revokeInvitation(
+  api: Api,
+  invitationId: string,
+): Promise<void> {
+  await api(accountRoutes.revokeInvitation, { params: { invitationId } });
+}
+
 /**
  * Where the email of an invitation just made stands. Until the list shows
  * it, it is queued.

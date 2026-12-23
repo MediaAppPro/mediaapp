@@ -80,6 +80,16 @@ describe("the invitation email", () => {
       emailing ? { encryptionKey: TEST_KEY } : undefined,
     );
 
+  /** Lets the time pass in which an address gets no second email. */
+  const passInterval = (email: string) =>
+    withOrgContext(db(), orgId, (tx) =>
+      tx.execute(
+        sql`update core.email_deliveries
+               set created_at = created_at - interval '1 hour'
+             where recipient = ${email}`,
+      ),
+    );
+
   /** The queued job of an invitation, as the outbox holds it. */
   const jobOf = async (invitationId: string) => {
     const { rows } = await withOrgContext(db(), orgId, (tx) =>
@@ -212,6 +222,7 @@ describe("the invitation email", () => {
   it("sends nothing for an invitation replaced before its job runs", async () => {
     const recipient = "twice@example.com";
     const first = await invite(recipient);
+    await passInterval(recipient);
     const second = await invite(recipient);
     const transport = fakeTransport();
 
@@ -329,6 +340,7 @@ describe("the invitation email", () => {
     try {
       for (const [language, recipient, locale] of cases) {
         await setDefault(language);
+        await passInterval(recipient);
         const { id } = await invite(recipient);
         const { body, job } = await onlyJobOf(id);
         expect({ language, recipient, locale: body.data["locale"] }).toEqual({

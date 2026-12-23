@@ -57,7 +57,12 @@ export type SessionState =
       link: InvitationLink;
       invitation: Invitation | null;
       user: SessionUser | null;
-    };
+    }
+  /**
+   * At the invitation page with no link: it was loaded again after the link
+   * was taken out of the address.
+   */
+  | { status: "invitation-reopen" };
 
 /** What an invitation link carries: the organization and a one-time token. */
 export interface InvitationLink {
@@ -339,10 +344,15 @@ export async function setUp(
 }
 
 /** The path of an invitation link, as the server writes it. */
-const INVITATION_PATH = "/invite";
+export const INVITATION_PATH = "/invite";
+
+/** Whether an address is the invitation page's, with a link or without. */
+export function isInvitationPage(address: { pathname: string }): boolean {
+  return address.pathname.replace(/\/+$/, "") === INVITATION_PATH;
+}
 
 /**
- * The invitation link in an address, or null when the address is not one.
+ * The invitation link in an address, or null when the address holds none.
  * The organization and the token are in the fragment, which the browser
  * never sends; the page sends them only in a request body. A link with a
  * part missing is still a link: it is refused and the page says the
@@ -352,8 +362,9 @@ export function invitationLinkOf(address: {
   pathname: string;
   hash: string;
 }): InvitationLink | null {
-  if (address.pathname.replace(/\/+$/, "") !== INVITATION_PATH) return null;
-  const values = new URLSearchParams(address.hash.replace(/^#/, ""));
+  const fragment = address.hash.replace(/^#/, "");
+  if (!isInvitationPage(address) || fragment === "") return null;
+  const values = new URLSearchParams(fragment);
   return { org: values.get("org") ?? "", token: values.get("token") ?? "" };
 }
 
@@ -384,6 +395,29 @@ export async function loadInvitation(
     invitation,
     user: current?.user ?? null,
   };
+}
+
+/**
+ * Where the person stands when the page opens: at an invitation, or where
+ * their session is. The link's token does not stay in the address bar, the
+ * browser's history or anything that copies the address: once the server has
+ * answered for the link, `forget` takes it out, and from then on it is only
+ * in the page's memory. When the server could not be asked the link stays,
+ * so that trying again, which loads the page again, still finds it.
+ */
+export async function loadStart(
+  api: Api,
+  address: { pathname: string; hash: string },
+  forget: () => void,
+): Promise<SessionState> {
+  const link = invitationLinkOf(address);
+  if (link) {
+    const state = await loadInvitation(api, link);
+    forget();
+    return state;
+  }
+  if (isInvitationPage(address)) return { status: "invitation-reopen" };
+  return loadSession(api);
 }
 
 /**

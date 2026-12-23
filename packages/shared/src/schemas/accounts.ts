@@ -35,6 +35,12 @@ export const INVITATION_DELIVERIES = [
 ] as const;
 export type InvitationDelivery = (typeof INVITATION_DELIVERIES)[number];
 
+/**
+ * How long after an invitation email no second one goes to the same address
+ * in the organization, in seconds.
+ */
+export const INVITATION_EMAIL_INTERVAL = 60;
+
 /** How a renewed invitation reaches the person: emailed, or a link to copy. */
 export const INVITATION_RENEWALS = ["email", "link"] as const;
 export type InvitationRenewal = (typeof INVITATION_RENEWALS)[number];
@@ -178,6 +184,16 @@ export const accountRoutes = defineRoutes({
       params: z.strictObject({ invitationId: id }),
       body: z.strictObject({ by: z.enum(INVITATION_RENEWALS) }),
       response: { 201: madeInvitation },
+    },
+  },
+
+  // Withdraws a pending invitation: its link stops working.
+  revokeInvitation: {
+    method: "DELETE",
+    url: "/api/organizations/current/invitations/:invitationId",
+    schema: {
+      params: z.strictObject({ invitationId: id }),
+      response: { 204: z.undefined() },
     },
   },
 

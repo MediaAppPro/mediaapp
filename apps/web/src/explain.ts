@@ -30,6 +30,7 @@ export const EXPLAINED_ERRORS: readonly string[] = [
   "error.invitation.email_unverified",
   "error.invitation.invalid",
   "error.invitation.not_found",
+  "error.invitation.sent_recently",
   "error.invitation.sign_in_required",
   "error.item.cycle",
   "error.item.episode_taken",

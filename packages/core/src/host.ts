@@ -236,6 +236,7 @@ export {
   listInvitations,
   previewInvitation,
   renewInvitation,
+  revokeInvitation,
 } from "./organizations/invitations.ts";
 export type {
   AcceptingUser,
@@ -244,6 +245,7 @@ export type {
   InvitationInput,
   InvitationPreview,
   InvitationRenewal,
+  InvitationRevocation,
   PendingInvitation,
 } from "./organizations/invitations.ts";
 export {

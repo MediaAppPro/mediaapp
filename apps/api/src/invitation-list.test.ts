@@ -1,5 +1,5 @@
 // Pending invitations and where their emails stand, Resend and Copy link
-// (#104, step 6). Email is a fake transport passed in; nothing is sent.
+// (#104, step 6), and Revoke (#71). Email is a fake transport passed in; nothing is sent.
 import {
   type Cache,
   invitationDelivery,
@@ -7,7 +7,7 @@ import {
   syncMultiTenant,
   withOrgContext,
 } from "@mediaapp/core/host";
-import { accountRoutes } from "@mediaapp/shared";
+import { INVITATION_EMAIL_INTERVAL, accountRoutes } from "@mediaapp/shared";
 import { sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import {
@@ -43,7 +43,7 @@ describe("pending invitations", () => {
 
   const request = (
     app: FastifyInstance,
-    method: "GET" | "POST",
+    method: "GET" | "POST" | "DELETE",
     url: string,
     cookie?: string,
     payload?: Record<string, unknown>,
@@ -307,6 +307,97 @@ describe("pending invitations", () => {
     ]);
   });
 
+  /** Moves the emails sent to an address `seconds` into the past. */
+  const age = (email: string, seconds: number) =>
+    withOrgContext(database.client.db, orgId, (tx) =>
+      tx.execute(
+        sql`update core.email_deliveries
+               set created_at = created_at - make_interval(secs => ${seconds})
+             where recipient = ${email}`,
+      ),
+    );
+
+  const emailsTo = async (email: string) => {
+    const { rows } = await withOrgContext(database.client.db, orgId, (tx) =>
+      tx.execute<{ count: number }>(
+        sql`select count(*)::int as count from core.email_deliveries
+             where recipient = ${email}`,
+      ),
+    );
+    return rows[0]?.count;
+  };
+
+  it("sends no second email to an address a moment after the first", async () => {
+    const email = "twice@example.com";
+    const resend = (id: string) =>
+      request(mailing, "POST", renewUrl(id), owner, { by: "email" });
+    const inviteAgain = () =>
+      request(mailing, "POST", INVITATIONS, owner, { email, role: "admin" });
+    const first = await invite(mailing, email);
+    for (const response of [await resend(first.id), await inviteAgain()]) {
+      expect(response.statusCode).toBe(429);
+      expect(response.json()).toEqual({
+        code: "error.invitation.sent_recently",
+        params: {},
+      });
+    }
+    // Refused, nothing changed: the first invitation and its link stand.
+    expect(await opens(first.link ?? "")).toBe(true);
+    expect(await listed(email)).toMatchObject({ id: first.id, role: "member" });
+
+    // Copy link works, and does not open a way around the wait.
+    const copied = await request(mailing, "POST", renewUrl(first.id), owner, {
+      by: "link",
+    });
+    expect(copied.statusCode).toBe(201);
+    expect(await opens(copied.json().link)).toBe(true);
+    expect((await resend(copied.json().id)).statusCode).toBe(429);
+    // Neither does revoking.
+    const revoked = await request(
+      mailing,
+      "DELETE",
+      `${INVITATIONS}/${copied.json().id}`,
+      owner,
+    );
+    expect(revoked.statusCode).toBe(204);
+    expect((await inviteAgain()).statusCode).toBe(429);
+    expect(await emailsTo(email)).toBe(1);
+
+    // Another address is not held back, and this one only for a while.
+    await invite(mailing, "someone-else@example.com");
+    await age(email, INVITATION_EMAIL_INTERVAL + 1);
+    expect((await inviteAgain()).statusCode).toBe(201);
+    expect(await emailsTo(email)).toBe(2);
+  });
+
+  it("sends one email when it is asked for several times at once", async () => {
+    const inviteAll = await Promise.all(
+      Array.from({ length: 5 }, () =>
+        request(mailing, "POST", INVITATIONS, owner, {
+          email: "at-once@example.com",
+          role: "member",
+        }),
+      ),
+    );
+    expect(inviteAll.map((response) => response.statusCode).sort()).toEqual([
+      201, 429, 429, 429, 429,
+    ]);
+    expect(await emailsTo("at-once@example.com")).toBe(1);
+
+    await age("at-once@example.com", INVITATION_EMAIL_INTERVAL + 1);
+    const { id = "" } = (await listed("at-once@example.com")) ?? {};
+    const resendAll = await Promise.all(
+      Array.from({ length: 5 }, () =>
+        request(mailing, "POST", renewUrl(id), owner, { by: "email" }),
+      ),
+    );
+    // The others find the invitation replaced.
+    expect(resendAll.map((response) => response.statusCode).sort()).toEqual([
+      201, 404, 404, 404, 404,
+    ]);
+    expect(await emailsTo("at-once@example.com")).toBe(2);
+  });
+
   it("does not resend where email is not set up", async () => {
     const first = await invite(plain, "no-mail@example.com");
     const response = await request(plain, "POST", renewUrl(first.id), owner, {
@@ -359,7 +450,62 @@ describe("pending invitations", () => {
     expect(allowed.statusCode).toBe(201);
   });
 
-  it("renews no invitation of another organization", async () => {
+  const revoke = (id: string, cookie?: string) =>
+    request(plain, "DELETE", `${INVITATIONS}/${id}`, cookie);
+
+  it("revokes a pending invitation, whose link then opens nothing", async () => {
+    const pending = await invite(plain, "revoked@example.com");
+    const response = await revoke(pending.id, admin);
+    expect(response.statusCode).toBe(204);
+    expect(response.body).toBe("");
+    expect(await opens(pending.link ?? "")).toBe(false);
+    expect(await listed("revoked@example.com")).toBeUndefined();
+    const accepted = await request(
+      plain,
+      "POST",
+      "/api/invitations/accept",
+      undefined,
+      { ...valuesOf(pending.link ?? ""), name: "Late", password: PASSWORD },
+    );
+    expect(accepted.statusCode).toBe(400);
+    expect(accepted.json().code).toBe("error.invitation.invalid");
+    // The address can be invited again.
+    const again = await invite(plain, "revoked@example.com");
+    expect(await opens(again.link ?? "")).toBe(true);
+  });
+
+  it("revokes no invitation that was revoked, accepted or never existed", async () => {
+    const pending = await invite(plain, "revoke-twice@example.com");
+    expect((await revoke(pending.id, owner)).statusCode).toBe(204);
+    const used = await invite(plain, "joined@example.com");
+    await join(used.link ?? "", "Joined");
+    for (const id of [
+      pending.id,
+      used.id,
+      "0198f2c4-7b8e-7a51-9b3c-2f4d6e8a0c99",
+    ]) {
+      const response = await revoke(id, owner);
+      expect(response.statusCode).toBe(404);
+      expect(response.json().code).toBe("error.invitation.not_found");
+    }
+  });
+
+  it("lets no one revoke above their own role, and a member nothing", async () => {
+    const forOwner = await invite(plain, "co-owner@example.com", "owner");
+    const forMember = await invite(plain, "kept@example.com");
+    for (const [id, cookie, status] of [
+      [forOwner.id, admin, 403],
+      [forMember.id, member, 403],
+      [forMember.id, undefined, 401],
+    ] as const) {
+      expect((await revoke(id, cookie)).statusCode).toBe(status);
+    }
+    expect(await opens(forOwner.link ?? "")).toBe(true);
+    expect(await opens(forMember.link ?? "")).toBe(true);
+    expect((await revoke(forOwner.id, owner)).statusCode).toBe(204);
+  });
+
+  it("renews and revokes no invitation of another organization", async () => {
     const created = await request(plain, "POST", "/api/organizations", owner, {
       name: "Beta",
       slug: "beta",
@@ -382,6 +528,7 @@ describe("pending invitations", () => {
     );
     expect(response.statusCode).toBe(404);
     expect(response.json().code).toBe("error.invitation.not_found");
+    expect((await revoke(elsewhere.id, owner)).statusCode).toBe(404);
     expect(await opens(elsewhere.link ?? "")).toBe(true);
     expect((await list(plain)).raw).not.toContain("other@example.com");
   });

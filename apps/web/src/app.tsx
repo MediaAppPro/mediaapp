@@ -15,7 +15,7 @@ import { errorMessage } from "./explain.ts";
 import { loadModuleMessages } from "./i18n.ts";
 import { directionOf } from "./locale.ts";
 import { EntryPage } from "./pages/entry.tsx";
-import { InvitationPage } from "./pages/invitation.tsx";
+import { InvitationPage, InvitationReopen } from "./pages/invitation.tsx";
 import { Organizations } from "./pages/organizations.tsx";
 import { applyProfile } from "./profile.ts";
 import { ProfileSaver, createSaveProfile } from "./profile-saver.ts";
@@ -377,6 +377,8 @@ export function Session(props: SessionOptions & { initial: Opened }) {
         onLeave={props.leave ?? leaveToStart}
       />
     );
+  } else if (state.status === "invitation-reopen") {
+    page = <InvitationReopen onLeave={props.leave ?? leaveToStart} />;
   } else if (state.status === "organizations") {
     const { user } = state;
     page = (

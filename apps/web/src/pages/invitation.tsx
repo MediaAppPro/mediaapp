@@ -196,6 +196,22 @@ function SignInForm(props: {
 }
 
 /**
+ * The invitation page without its link, as after a reload: the link was
+ * taken out of the address when it was read, so it has to be opened again.
+ */
+export function InvitationReopen(props: { onLeave: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <EntryPage title={t("app.invitation.reopen.title")}>
+      <p className="text-sm">{t("app.invitation.reopen")}</p>
+      <Button variant="secondary" onClick={props.onLeave}>
+        {t("app.invitation.leave")}
+      </Button>
+    </EntryPage>
+  );
+}
+
+/**
  * The page an invitation link opens. It shows what is being joined, then
  * asks for the least it needs: a name and a password from someone new, the
  * password from someone who has an account, one press from someone signed

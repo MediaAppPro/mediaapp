@@ -1349,6 +1349,10 @@ describe("organizations and invitations", () => {
         "DELETE",
         "/api/organizations/current/members/00000000-0000-0000-0000-000000000000",
       ],
+      [
+        "DELETE",
+        "/api/organizations/current/invitations/00000000-0000-0000-0000-000000000000",
+      ],
       ["POST", "/api/invitations/accept", {}],
     ];
 

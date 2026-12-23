@@ -207,7 +207,7 @@ once, with the button that copies it.
   right to left. Numbers use Latin digits in both languages.
 - The subject is "Invitation to join _organization_ on MediaApp", with the
   organization's name on one line.
-- When the invitation is replaced, used or has expired before the email is
+- When the invitation is replaced, revoked, used or has expired before the email is
   sent, nothing is sent.
 - The link and its token are never stored with the email, and never logged.
 
@@ -223,13 +223,21 @@ passes, until it is sent or not delivered.
   shows its link once.
 - **Copy link** shows a new link once, with a button that copies it, and
   sends no email.
+- **Revoke** withdraws the invitation, after asking: its link stops working at
+  once, also in an email already sent.
 
-Both replace the invitation with a new one for the same address and role:
+**Resend** and **Copy link** replace the invitation with a new one for the same address and role:
 the earlier link, and the link in an earlier email, stop working. Inviting
 the same address again does the same. Only the roles you may invite with can
-be renewed, so an admin cannot renew an invitation to be an owner. An
-invitation that was accepted or replaced in the meantime is answered with
-`error.invitation.not_found`.
+be renewed or revoked, so an admin cannot touch an invitation to be an owner.
+An invitation that was accepted, replaced or revoked in the meantime is
+answered with `error.invitation.not_found`.
+
+A second invitation email to the same address within a minute is refused with
+status 429 and `error.invitation.sent_recently`, whether it comes from
+**Resend** or from inviting the address again, and nothing changes. **Copy
+link** keeps working, and an email that was not delivered can be sent again at
+once.
 
 Only owners and admins can read the list. It holds no link and no token, and
 of the email only where it stands.
@@ -240,6 +248,13 @@ server, so they stay out of the access logs of the API and of any proxy in
 front of it. The page sends them to the API only in a request body. A link in
 the older form `/invite?org=…&token=…` no longer works; invite the person
 again.
+
+Once the page has read the link, it removes the part after the `#`, so the
+token does not stay in the address bar or the browser's history. Loading the
+page again then has no link to read: it asks the person to open the link they
+were sent again, which still works until the invitation is used. When the
+server cannot be reached the link stays in the address, and trying again
+works.
 
 The link opens a page that shows the organization, the email address and the
 role. What it asks for depends on who opens it:
@@ -255,7 +270,7 @@ role. What it asks for depends on who opens it:
 - **Someone signed in with another address** sees both addresses and a "Sign
   out" button; the invitation stays valid for the right person.
 
-A link that is unknown, expired, used or replaced opens a page that says the
+A link that is unknown, expired, used, revoked or replaced opens a page that says the
 invitation is not valid, without saying which.
 
 An invitation:
@@ -265,7 +280,7 @@ An invitation:
 - works only for the invited email address (`error.invitation.email_mismatch`
   otherwise, and the invitation stays valid for the right person);
 - is answered with `error.invitation.invalid` when it is unknown, expired,
-  used or replaced, without saying which.
+  used, revoked or replaced, without saying which.
 
 ## Workspaces
 
@@ -292,6 +307,7 @@ belongs to it. Owners and admins manage them under **Settings**:
 | `POST /api/organizations/current/invitations`           | Invite someone                                                         |
 | `GET /api/organizations/current/invitations`            | The pending invitations, for owners and admins                         |
 | `POST /api/organizations/current/invitations/:id/renew` | Resend with `{ "by": "email" }`, or a new link with `{ "by": "link" }` |
+| `DELETE /api/organizations/current/invitations/:id`     | Revoke a pending invitation                                            |
 | `GET /api/organizations/current/members`                | The members, for owners and admins                                     |
 | `GET /api/organizations/current/member-names`           | The members' ids and names, for every member                           |
 | `PATCH /api/organizations/current/members/:id`          | Change a member's role with `{ "role": "admin" }`                      |
