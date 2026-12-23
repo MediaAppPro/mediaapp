@@ -1292,6 +1292,114 @@ describe("organizations and invitations", () => {
       await restoreOwners(first, second);
     });
 
+    it("tells a plain member nothing about who else is a member", async () => {
+      // One is a member of the organization, one of another, one of none.
+      const targets = [
+        await userId("admin2@epsilon.example"),
+        await userId("owner2@gamma.example"),
+        crypto.randomUUID(),
+      ];
+      const self = await userId("member1@epsilon.example");
+      const services = { db: database.client.db, cache };
+      expect(await roleOf("member1@epsilon.example")).toBe("member");
+      for (const target of targets) {
+        for (const attempt of [
+          () => changeMemberRole(services, orgD, self, target, "member"),
+          () => removeMember(services, orgD, self, target),
+        ]) {
+          await expect(attempt()).rejects.toMatchObject({
+            code: "error.permission.denied",
+            status: 403,
+          });
+        }
+      }
+      const response = await request(
+        "PATCH",
+        `${MEMBERS}/${crypto.randomUUID()}`,
+        member,
+        { role: "admin" },
+      );
+      await expectRefused(response, 403, "error.permission.denied");
+    });
+
+    it("leaves the cached role alone when it refuses", async () => {
+      const services = { db: database.client.db, cache };
+      const plain = await userId("member1@epsilon.example");
+      const target = await userId("admin2@epsilon.example");
+      const boss = await userId("owner@example.com");
+      const stranger = crypto.randomUUID();
+      const key = (id: string) => `membership:${orgD}:${id}`;
+      await cache.del(key(target));
+      expect(await findRole(services, orgD, target)).toBe("owner");
+      for (const attempt of [
+        () => changeMemberRole(services, orgD, plain, target, "member"),
+        () => removeMember(services, orgD, plain, target),
+        () => changeMemberRole(services, orgD, boss, stranger, "member"),
+        () => removeMember(services, orgD, boss, stranger),
+      ]) {
+        await expect(attempt()).rejects.toMatchObject({
+          code: expect.stringMatching(/denied|member_not_found/) as unknown,
+        });
+        expect(await cache.get(key(target))).toBe("owner");
+        expect(await cache.exists(key(stranger))).toBe(0);
+      }
+    });
+
+    /** Waits until `count` statements wait for a lock in this database. */
+    const waitingForLocks = async (count: number) => {
+      const deadline = Date.now() + 3_000;
+      for (;;) {
+        const { rows } = await database.client.pool.query(
+          "select count(*)::int as n from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'",
+        );
+        if (rows[0].n >= count) return;
+        if (Date.now() > deadline) throw new Error("nothing waits for a lock");
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+    };
+
+    it("runs a removal and a role change against each other without a deadlock", async () => {
+      // Each acts on the other, so both lock the same two rows.
+      const pair = [
+        await userId("owner@example.com"),
+        await userId("admin2@epsilon.example"),
+      ].sort() as [string, string];
+      const services = { db: database.client.db, cache };
+      for (const [remover, changer] of [pair, [pair[1], pair[0]] as const]) {
+        await restoreOwners(...pair);
+        // Hold the row both take first until both wait. One that had taken
+        // the other row by then would deadlock with the one ahead of it.
+        const running = await withOrgContext(
+          database.client.db,
+          orgD,
+          async (tx) => {
+            await tx.execute(
+              sql`select 1 from core.membership where org_id = ${orgD} and user_id = ${pair[0]} for update`,
+            );
+            const change = changeMemberRole(
+              services,
+              orgD,
+              changer,
+              remover,
+              "member",
+            );
+            await waitingForLocks(1);
+            const removal = removeMember(services, orgD, remover, changer);
+            await waitingForLocks(2);
+            return { settled: Promise.allSettled([change, removal]) };
+          },
+        );
+        const [change, removal] = await running.settled;
+        expect(change.status).toBe("fulfilled");
+        // The remover is no longer an owner by the time it is their turn.
+        expect(removal).toMatchObject({
+          status: "rejected",
+          reason: { code: "error.permission.denied" },
+        });
+      }
+      await restoreOwners(...pair);
+    });
+
     it("answers for someone who is not a member, and for a role that does not exist", async () => {
       const outsider = await userId("owner2@gamma.example");
       const second = await signIn("admin2@epsilon.example");
