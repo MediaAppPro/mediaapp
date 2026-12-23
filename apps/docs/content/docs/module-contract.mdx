@@ -377,6 +377,9 @@ Used to tell others that something happened.
   When order matters, it compares the source's version or `occurredAt` and
   ignores an event older than what it already has, as section 9 requires for
   reconciliation.
+- An event tells a module that something changed; the handler reads what it
+  needs from the database (another module's data through its capability), which
+  already holds it, because the event was written in the same transaction.
 - Payload schemas only gain optional fields. A breaking change is a new
   version of the event, published alongside the old one for a transition
   period.
