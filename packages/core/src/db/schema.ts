@@ -3,6 +3,7 @@
 // migration that follows the generated one.
 import { type AnyColumn, type SQL, sql } from "drizzle-orm";
 import {
+  bigint,
   type AnyPgColumn,
   boolean,
   check,
@@ -1382,6 +1383,14 @@ export const accessHistory = coreSchema
         .notNull()
         .references(() => organization.orgId, { onDelete: "cascade" }),
       at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+      /**
+       * The order the rows were written in, which the history is read by:
+       * `at` is the same for every row of one transaction. Counted over all
+       * organizations, so it never leaves the server.
+       */
+      seq: bigint("seq", { mode: "number" })
+        .notNull()
+        .generatedAlwaysAsIdentity(),
       /** The person who made the change; null when no person caused it. */
       actorId: uuid("actor_id").references(() => user.id, {
         onDelete: "set null",
@@ -1399,9 +1408,9 @@ export const accessHistory = coreSchema
         table.orgId,
         table.subjectType,
         table.subjectId,
-        table.at,
+        table.seq,
       ),
-      index("access_history_at_idx").on(table.orgId, table.at),
+      index("access_history_seq_idx").on(table.orgId, table.seq),
       check(
         "access_history_subject_type",
         sql`${table.subjectType} in ('workspace', 'workspace_role', 'team')`,
