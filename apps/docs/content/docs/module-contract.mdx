@@ -365,11 +365,21 @@ Used to tell others that something happened.
 - Written to the outbox table in the same transaction as the data change, then
   relayed to BullMQ.
 - Delivery is at-least-once. Every handler must be idempotent.
-- Delivery order is not guaranteed, not even for two events from the same
-  emitter. A handler never assumes that one event arrives before another.
+- Events are handed to the queue in the order they were written: the events of
+  one transaction, and the events of one organization. Of two transactions
+  that overlap in time, neither counts as first. Nothing is promised between
+  organizations.
+- Handlers do not wait for each other. Core runs several at once, so the
+  handler of a later event can start or finish before that of an earlier one.
+  A delivery that fails is tried up to five times, with a growing wait, and
+  later events do not wait for it; after the last try it is not delivered
+  again. So a handler never assumes that one event arrives before another.
   When order matters, it compares the source's version or `occurredAt` and
   ignores an event older than what it already has, as section 9 requires for
   reconciliation.
+- An event tells a module that something changed; the handler reads what it
+  needs from the database (another module's data through its capability), which
+  already holds it, because the event was written in the same transaction.
 - Payload schemas only gain optional fields. A breaking change is a new
   version of the event, published alongside the old one for a transition
   period.

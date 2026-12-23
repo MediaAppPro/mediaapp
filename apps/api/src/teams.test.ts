@@ -79,7 +79,7 @@ describe("teams", () => {
     asCore<{ name: string; payload: Record<string, unknown> }>(
       sql`select name, body->'payload' as payload from core.outbox
            where kind = 'event' and body->'payload'->>'teamId' = ${teamId}
-           order by created_at, id`,
+           order by seq`,
     );
 
   /** The no-lead notifications for the team in the outbox. */
