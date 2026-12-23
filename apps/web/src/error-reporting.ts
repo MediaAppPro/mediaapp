@@ -82,6 +82,8 @@ export function startErrorReporting(
     integrations: integrations(),
     tracePropagationTargets: TRACE_TARGETS,
     tracesSampleRate: settings.tracesSampleRate,
+    // No counts of dropped events: they are sent past the scrubber.
+    sendClientReports: false,
     beforeSend(event, hint) {
       const error = hint.originalException;
       if (isExpected(error)) return null;

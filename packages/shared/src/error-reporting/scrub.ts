@@ -38,11 +38,51 @@ export interface Scrubber {
   addSecret(value: string): void;
 }
 
-// A key that names a secret: its value is replaced whatever it is. Matched
-// against the whole key and its last dotted segment, so
-// `req.headers.authorization` and `authorization` both match.
-const SECRET_KEY =
-  /auth|token|secret|session|passw|pwd|cookie|jwt|bearer|csrf|xsrf|credential|verifier|saml|dsn|key|smtp|database[-_]?url|cache[-_]?url|^sid$/i;
+// A key names a secret when one of its words does: `api_key`, `apiKey`,
+// `auth` and `req.headers.authorization` do; `author`, `keyboard` and
+// `monkey` only contain the letters. Its value is replaced whatever it is.
+// Names written together (`authtoken`, `sessionid`) are one word here, so a
+// word also counts when a secret word is part of it; the lookarounds leave
+// out the ordinary words that contain one (author, authentic, secretary,
+// possession, tokenizer).
+const SECRET_WORD =
+  /token(?!i[sz])|secret(?!ar)|(?<!pos|ob)session|passw|passphrase|passcode|pwd|cookie|credential|bearer|csrf|xsrf|verifier|jwt|jwk|saml|smtp|auth(?!or|entic)|authori[sz]ation|authentication|dsns?$|^sid$|(?:access|api|encryption|hmac|master|private|public|secret|shared|signing|ssh)key|^key(?:data|file|hash|id|pair|phrase|ring|store|value)s?$/;
+
+// A word that ends in `key` is a secret (`apikey`, `streamkey`) unless it is
+// one of these.
+const KEY_WORD = /keys?$/;
+const ORDINARY_KEY_WORD = /^(?:don|hoc|hot|joc|lac|mon|tur|val|whis)keys?$/;
+
+// Names of two words, which may be written with a separator or a capital.
+const SECRET_NAME = /(?:database|cache)[-_]?url|pass[-_ ]?word/i;
+
+/** The parts of a key between separators and digits, in lower case. */
+function partsOf(key: string): string[] {
+  return key.toLowerCase().split(/[^\p{L}]+/u);
+}
+
+/** The words of a key, in lower case: `clientAPIKey2` is client, api, key. */
+function wordsOf(key: string): string[] {
+  const spaced = key
+    .replace(/(\p{Ll})(\p{Lu})/gu, "$1 $2")
+    .replace(/(\p{Lu})(\p{Lu}\p{Ll})/gu, "$1 $2");
+  return partsOf(spaced);
+}
+
+function namesSecret(name: string): boolean {
+  // A separator may be URL-encoded: `session%5Ftoken`.
+  const key = name.replace(/%[0-9a-f]{2}/gi, " ");
+  return (
+    SECRET_NAME.test(key) ||
+    // Also with the capitals ignored, for a name in odd case (`tOKEN`).
+    partsOf(key).some((part) => SECRET_WORD.test(part)) ||
+    wordsOf(key).some(
+      (word) =>
+        SECRET_WORD.test(word) ||
+        (KEY_WORD.test(word) && !ORDINARY_KEY_WORD.test(word)),
+    )
+  );
+}
 
 // A key that holds a request body, a file or a query string: its value is
 // replaced.
@@ -92,9 +132,21 @@ const URL_PARAMETER = /(^|[?#&;\s])([^=&#\s"'<>?]{1,64})=([^&#\s"'<>]*)/g;
 const JSON_PAIR =
   /"([^"\\]{1,64})"(\s{0,8}:\s{0,8})"((?:[^"\\]|\\.){0,4096})"/g;
 
-// An Authorization header, or a bearer or basic credential, written as text.
+// An Authorization header, or a bearer credential, written as text.
 const AUTHORIZATION =
-  /\b((?:proxy-)?authorization\s{0,8}[:=]\s{0,8}(?:(?:bearer|basic|token)\s{1,8})?|bearer\s{1,8}|basic\s{1,8}(?=[a-z0-9+/]{8,}))[^\s,;"'<>]{1,4096}/gi;
+  /\b((?:proxy-)?authorization\s{0,8}[:=]\s{0,8}(?:(?:bearer|basic|token)\s{1,8})?|bearer\s{1,8})[^\s,;"'<>]{1,4096}/gi;
+
+// `Basic <credential>` without the header's name; see `basicCredential`.
+const BASIC = /\b(basic\s{1,8})(?=[a-z0-9+/]{8,})([^\s,;"'<>]{1,4096})/gi;
+
+// Words in one case, such as `validation`, `Username/password` or `FAILED.`.
+const PLAIN_WORDS =
+  /^(?:[A-Z]?[a-z]+(?:[-/][a-z]+)*|[A-Z]+(?:[-/][A-Z]+)*)[.:!?)\]]{0,3}$/;
+
+// A Basic credential is `user:password` in base64. In words like the above,
+// the colon can only be encoded as these two letters, at this place in a
+// group of four; every other encoding of it has a digit or mixed case.
+const ENCODED_COLON = /^(?:.{4})*.[jz][o-r]/;
 
 // Links whose last path segment is a token.
 const TOKEN_PATH =
@@ -131,6 +183,12 @@ const IPV6 =
 // read when the envelope is built and is never part of the payload, so it
 // passes through untouched, by reference.
 const SDK_METADATA = "sdkProcessingMetadata";
+
+// An event lists the installed packages with their versions under `modules`.
+// A package's name is not a secret's name (`better-auth`), so a version there
+// is kept; anything else is treated as in any other field.
+const MODULES = "modules";
+const VERSION = /^\d{1,5}(?:\.\d{1,5}){2}(?:-[a-z]{1,8}(?:\.\d{1,5}){0,2})?$/;
 
 // The most items of an array and fields of an object that are kept.
 const MAX_ITEMS = 1000;
@@ -235,6 +293,14 @@ function proseSecret(
     : `${word}${separator}${value}`;
 }
 
+// `Basic validation failed` stays readable: a word that cannot be a
+// credential is left alone.
+function basicCredential(match: string, scheme: string, value: string): string {
+  return PLAIN_WORDS.test(value) && !ENCODED_COLON.test(value)
+    ? match
+    : `${scheme}${FILTERED}`;
+}
+
 export function createScrubber(options: ScrubOptions): Scrubber {
   // Longest first, so a secret that contains another is replaced whole.
   let secrets: string[] = [];
@@ -263,12 +329,7 @@ export function createScrubber(options: ScrubOptions): Scrubber {
   function isSecret(key: string): boolean {
     if (!key) return false;
     const [name] = nameOf(key, "");
-    return (
-      SECRET_KEY.test(key) ||
-      SECRET_KEY.test(name) ||
-      BODY_KEY.test(key) ||
-      BODY_KEY.test(name)
-    );
+    return namesSecret(key) || BODY_KEY.test(key) || BODY_KEY.test(name);
   }
 
   function isUrl(key: string): boolean {
@@ -283,6 +344,7 @@ export function createScrubber(options: ScrubOptions): Scrubber {
     result = result
       .replace(URL_CREDENTIALS, `$1${FILTERED}@`)
       .replace(AUTHORIZATION, `$1${FILTERED}`)
+      .replace(BASIC, basicCredential)
       .replace(JSON_PAIR, (match, name: string, colon: string) =>
         isSecret(name) || isPersonal(name, "")
           ? `"${name}"${colon}"${FILTERED}"`
@@ -316,6 +378,14 @@ export function createScrubber(options: ScrubOptions): Scrubber {
   ): unknown {
     try {
       if (value === UNREADABLE) return FILTERED;
+      if (
+        depth === 2 &&
+        parent === MODULES &&
+        typeof value === "string" &&
+        VERSION.test(value)
+      ) {
+        return value;
+      }
       if (isSecret(key) || isPersonal(key, parent)) return FILTERED;
       if (typeof value === "string") {
         return text(isUrl(key) ? withoutQuery(value) : value);
