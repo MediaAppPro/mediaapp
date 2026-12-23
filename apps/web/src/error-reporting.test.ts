@@ -369,6 +369,44 @@ describe("error reporting in the browser", () => {
     }
   }, 60_000);
 
+  it("sends no client report about a dropped event", async () => {
+    const page = await browser.newPage();
+    try {
+      const received = await receive(page);
+      await page.route("**/api/error-reporting", (route) =>
+        json(route, 200, SETTINGS),
+      );
+      // Not reported, so the SDK counts it as dropped.
+      await page.route("**/api/auth/get-session", (route) =>
+        json(route, 503, { code: "error.service.unavailable", params: {} }),
+      );
+      await page.route("**/api/organizations/current/bootstrap", (route) =>
+        json(route, 401, { code: "error.auth.unauthenticated", params: {} }),
+      );
+      await page.goto(address);
+      await page.getByRole("button", { name: text("app.retry") }).waitFor();
+      await sdkReady(page);
+      // The SDK sends its counts when the page is hidden, and with an event.
+      const hide = () =>
+        page.evaluate(() => {
+          Object.defineProperty(document, "visibilityState", {
+            configurable: true,
+            get: () => "hidden",
+          });
+          document.dispatchEvent(new Event("visibilitychange"));
+        });
+      await page.waitForTimeout(300);
+      await hide();
+      await throwOnPage(page, "marker");
+      await until(() => received.events().length === 1, "the marker");
+      await hide();
+      await page.waitForTimeout(300);
+      expect(received.items.map((item) => item.header.type)).toEqual(["event"]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
   it("loads no Sentry code and sends nothing without a web DSN", async () => {
     const page = await browser.newPage();
     try {

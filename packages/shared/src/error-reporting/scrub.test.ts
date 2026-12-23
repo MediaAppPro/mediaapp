@@ -439,6 +439,36 @@ describe("createScrubber", () => {
       }
     });
 
+    it("removes a basic credential written without the header's name", () => {
+      for (const pair of ["user:password", "a:b", "rana:Pa55 word!", "x:ab"]) {
+        const credential = Buffer.from(pair.padEnd(6, "x")).toString("base64");
+        const { message } = scrubber.breadcrumb({
+          message: `sent Basic ${credential} to the server`,
+        });
+        expect(message).toBe(`sent Basic ${FILTERED} to the server`);
+      }
+      // Lower-case letters only, and still a pair: `zp` holds the colon.
+      expect(scrubber.breadcrumb({ message: "basic yzpoeblub" }).message).toBe(
+        `basic ${FILTERED}`,
+      );
+      expect(
+        scrubber.breadcrumb({ message: "authorization: basic validation" })
+          .message,
+      ).toBe(`authorization: basic ${FILTERED}`);
+    });
+
+    it("leaves an ordinary word after basic", () => {
+      for (const message of [
+        "Basic validation failed",
+        "BASIC VALIDATION FAILED",
+        "the basic requirements.",
+        "a basic username/email check",
+        "Basic Authentication: refused",
+      ]) {
+        expect(scrubber.breadcrumb({ message }).message).toBe(message);
+      }
+    });
+
     it("removes secrets and personal data from JSON written as text", () => {
       const scrubbed = scrubber.breadcrumb({
         message: `body {"email":"rana@example.com","password":"${PASSWORD}","page":"2"}`,
@@ -471,6 +501,132 @@ describe("createScrubber", () => {
         attempts: { "alice@example.com": 3 },
       });
       expect(scrubbed).toEqual({ attempts: { [FILTERED]: 3 } });
+    });
+  });
+
+  describe("secret names", () => {
+    const scrubber = createScrubber({ sendPii: true });
+    const secretNames = [
+      "key",
+      "keys",
+      "api_key",
+      "apiKey",
+      "APIKey",
+      "x-api-key",
+      "apikey",
+      "API_KEY_2",
+      "streamkey",
+      "keypair",
+      "apikeyvalue",
+      "accesskeyid",
+      "auth",
+      "authn",
+      "basicAuth",
+      "basicauth",
+      "authHeader",
+      "authtoken",
+      "authorization",
+      "Proxy-Authorization",
+      "authorisation",
+      "authentication",
+      "req.headers.authorization",
+      "OAuth2",
+      "oauth_state",
+      "token",
+      "tokens",
+      "tOKEN",
+      "accessToken",
+      "accesstoken",
+      "refresh-token",
+      "session%5Ftoken",
+      "secret",
+      "clientSecret",
+      "clientsecret",
+      "password",
+      "passWord",
+      "DBPASSWORD",
+      "passwordHash",
+      "userpwd",
+      "session",
+      "sessionid",
+      "connect.sid",
+      "set-cookie",
+      "jwt",
+      "id_jwt",
+      "SAMLResponse",
+      "samlresponse",
+      "code_verifier",
+      "x-csrf-token",
+      "xsrf",
+      "awsCredentials",
+      "sentryDsn",
+      "smtpUrl",
+      "DATABASE_URL",
+      "cacheUrl",
+    ];
+    const ordinaryNames = [
+      "author",
+      "authors",
+      "authority",
+      "authored_at",
+      "coAuthor",
+      "authentic",
+      "keyboard",
+      "keyboardLayout",
+      "keyword",
+      "keywords",
+      "keyframes",
+      "monkey",
+      "valkey",
+      "valkeyVersion",
+      "secretary",
+      "possession",
+      "tokenizer",
+    ];
+
+    it("replaces the value of a key when one of its words is secret", () => {
+      for (const name of secretNames) {
+        expect(scrubber.log({ attributes: { [name]: "v4lue" } })).toEqual({
+          attributes: { [name]: FILTERED },
+        });
+        expect(
+          scrubber.breadcrumb({ message: `{"${name}":"v4lue"}` }).message,
+        ).toBe(`{"${name}":"${FILTERED}"}`);
+        expect(
+          scrubber.breadcrumb({ message: `/a?page=2&${name}=v4lue` }).message,
+        ).toBe(`/a?page=2&${name}=${FILTERED}`);
+      }
+    });
+
+    it("keeps a key that only contains the letters of a secret word", () => {
+      for (const name of ordinaryNames) {
+        const attributes = { [name]: "value" };
+        expect(scrubber.log({ attributes })).toEqual({ attributes });
+        for (const message of [
+          `{"${name}":"value"}`,
+          `/a?${name}=value&page=2`,
+        ]) {
+          expect(scrubber.breadcrumb({ message }).message).toBe(message);
+        }
+      }
+    });
+
+    it("keeps the versions of an event's modules, and only versions", () => {
+      const modules = {
+        "better-auth": "1.7.29",
+        "@better-auth/sso": "1.8.0-beta.2",
+        jsonwebtoken: "9.0.2",
+      };
+      expect(scrubber.event({ modules }).modules).toEqual(modules);
+      expect(
+        scrubber.event({
+          modules: { "better-auth": "s3cret" },
+          extra: { modules: { auth: "1.7.29" } },
+        }),
+      ).toEqual({
+        modules: { "better-auth": FILTERED },
+        extra: { modules: { auth: FILTERED } },
+      });
     });
   });
 

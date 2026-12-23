@@ -172,7 +172,9 @@ these ways:
 
 - **By key:** a field whose name says it holds a secret (`password`, `token`,
   `secret`, `session`, `cookie`, `authorization`, `key` and similar), a body,
-  or, without `SENTRY_SEND_PII`, an address, email or name.
+  or, without `SENTRY_SEND_PII`, an address, email or name. A name counts when
+  one of its words is such a word (`api_key`, `apiKey`, `authHeader`), not when
+  it only contains the letters (`author`, `keyboard`).
 - **By shape, in text:** `user:password@` in an address; an `Authorization`
   value or a bearer token; `password: …`, `token=…` and the like; a
   parameter with a secret or personal name (`token`, `code`, `state`,
