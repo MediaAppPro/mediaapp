@@ -312,6 +312,11 @@ item, at every depth), `limit` (up to 100, 50 by default) and `cursor`.
 Without `text`, items come by last change, newest first. Pass a page's
 `nextCursor` back as `cursor` for the next page.
 
+With `text` and `hasNoSource` or `madeFromId`, one request looks through at
+most 1,000 matches of the text. A page may then hold fewer items than
+`limit`, or none, and still have a `nextCursor`: only a page whose
+`nextCursor` is `null` is the last.
+
 The three routes of a programme's seasons count only items outside the
 trash, and answer `error.programme.not_found` for a programme that does not
 exist in the organization:

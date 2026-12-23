@@ -226,10 +226,8 @@ function fakeApi(mode: "answer" | "wait" | "fail"): Api {
       const listed = programmeId
         ? items.filter((one) => one.programmeId === programmeId)
         : items;
-      return {
-        items: page === "items-empty" ? [] : listed,
-        nextCursor: programmeId ? null : "more",
-      };
+      if (page === "items-empty") return { items: [], nextCursor: null };
+      return { items: listed, nextCursor: programmeId ? null : "more" };
     }
     if (route === itemRoutes.getItems) {
       return { items: [...items, ...trashed], missing: [] };

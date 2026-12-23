@@ -664,9 +664,9 @@ function createRouteTree(moduleRoutes: {
     validateSearch: parseItemSearch,
     beforeLoad: readsItems,
     loaderDeps: ({ search }) => ({ search }),
-    loader: ({ context, deps }) => {
+    loader: ({ context, deps, abortController }) => {
       if (!context.api) throw notFound();
-      return loadItemList(context.api, deps.search);
+      return loadItemList(context.api, deps.search, abortController.signal);
     },
     component: ItemsPage,
     pendingComponent: ItemsLoading,

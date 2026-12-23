@@ -186,7 +186,10 @@ export type ListedItem = z.infer<typeof listedItem>;
 
 /**
  * A page of items: by last update without text, best match first with text.
- * Pass `nextCursor` back for the next page; null on the last.
+ * Pass `nextCursor` back for the next page; null on the last. With text and
+ * `hasNoSource` or `madeFromId`, one call looks through a limited number of
+ * matches, so a page may hold fewer items than `limit`, or none, before the
+ * last.
  */
 export const itemPage = z.object({
   items: z.array(listedItem),
