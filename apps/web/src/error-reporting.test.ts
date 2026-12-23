@@ -59,6 +59,8 @@ beforeAll(async () => {
     root,
     configFile: `${root}/vite.config.ts`,
     logLevel: "error",
+    // Its own cache: the other browser tests' servers run at the same time.
+    cacheDir: `${root}/node_modules/.vite-error-reporting`,
     server: { port: 5198, strictPort: false, forwardConsole: false },
     // The SDK's chunk is found before the page is served, so the server does
     // not reload the page halfway to add it.
