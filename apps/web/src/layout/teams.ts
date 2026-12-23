@@ -36,6 +36,7 @@ const team = (
   updatedAt: at(2),
   leadIds: [],
   memberCount: 0,
+  isMember: false,
   ...fields,
 });
 
@@ -53,6 +54,7 @@ export function layoutTeams(archived: boolean): TeamSummary[] {
     team(NIGHT_DESK, "Night desk — Arabic and English bulletins", {
       leadIds: [ZAINAB, HASSAN],
       memberCount: 4,
+      isMember: true,
     }),
     // No lead: the list says so.
     team(SPORTS, "Sports", { memberCount: 1 }),

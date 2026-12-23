@@ -12,7 +12,7 @@ import {
   type TeamWorkspaceGrant,
   teamRoutes,
 } from "@mediaapp/shared";
-import { type Api, ApiError } from "./api.ts";
+import type { Api } from "./api.ts";
 
 export type { TeamDetail, TeamSummary, TeamWorkspaceGrant };
 
@@ -30,36 +30,9 @@ export async function listTeams(
   return teams;
 }
 
-/** How many teams are asked for at once by `myTeams`. */
-const AT_ONCE = 6;
-
-/**
- * The active teams `userId` is in, by name. The list does not say who is in
- * a team, so each team that has members is read; six at a time.
- */
-export async function myTeams(
-  api: Api,
-  userId: string,
-): Promise<TeamSummary[]> {
-  const teams = (await listTeams(api)).filter(
-    ({ memberCount }) => memberCount > 0,
-  );
-  const mine = new Set<string>();
-  const waiting = teams.map(({ id }) => id);
-  const next = async (): Promise<void> => {
-    const id = waiting.shift();
-    if (id === undefined) return;
-    try {
-      const { members } = await getTeam(api, id);
-      if (members.some((member) => member.userId === userId)) mine.add(id);
-    } catch (error) {
-      // A team that went away since the list was read is no longer theirs.
-      if (!(error instanceof ApiError && error.status === 404)) throw error;
-    }
-    return next();
-  };
-  await Promise.all(Array.from({ length: AT_ONCE }, next));
-  return teams.filter(({ id }) => mine.has(id));
+/** The active teams the person signed in is in, by name. */
+export async function myTeams(api: Api): Promise<TeamSummary[]> {
+  return (await listTeams(api)).filter(({ isMember }) => isMember);
 }
 
 /** Every team, archived ones too, by id: to name them in a history. */

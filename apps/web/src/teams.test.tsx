@@ -85,6 +85,7 @@ const summary = (
   updatedAt: "2026-12-01T10:00:00.000Z",
   leadIds: [],
   memberCount: 0,
+  isMember: false,
   ...fields,
 });
 

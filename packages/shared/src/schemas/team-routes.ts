@@ -24,10 +24,14 @@ export const TEAM_HISTORY_PAGE_MAX = 100;
 const teamParams = z.strictObject({ teamId: id });
 const teamMemberParams = z.strictObject({ teamId: id, userId: id });
 
-/** A team in the list: the team, its leads and how many members it has. */
+/**
+ * A team in the list: the team, its leads, how many members it has, and
+ * whether the caller is one of them.
+ */
 export const teamSummary = team.extend({
   leadIds: z.array(id),
   memberCount: z.number().int().min(0),
+  isMember: z.boolean(),
 });
 export type TeamSummary = z.infer<typeof teamSummary>;
 

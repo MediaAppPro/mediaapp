@@ -211,42 +211,32 @@ describe("my teams on the profile page", () => {
     updatedAt: "2026-12-01T10:00:00.000Z",
     leadIds: [],
     memberCount: 1,
+    isMember: false,
     ...fields,
   });
   const ANA = id("0c21");
-  const night = team(id("0d01"), "Night desk", { leadIds: [ANA] });
-  const sports = team(id("0d02"), "Sports");
-  const empty = team(id("0d03"), "Empty", { memberCount: 0 });
-  const gone = team(id("0d04"), "Gone");
-
-  /** A server where `mine` are the teams the person is in. */
-  const server = (mine: readonly TeamSummary[], asked: string[] = []) =>
-    (async (route: unknown, input?: { params?: { teamId?: string } }) => {
-      if (route === teamRoutes.listTeams) {
-        return { teams: [night, sports, empty, gone] };
-      }
-      const teamId = input?.params?.teamId ?? "";
-      asked.push(teamId);
-      if (teamId === gone.id) throw new ApiError(404, "error.team.not_found");
-      const inIt = mine.some((one) => one.id === teamId);
-      return { members: [{ userId: inIt ? user.id : ANA }] };
-    }) as Api;
-
-  it("are the active teams the person is in, by name", async () => {
-    const asked: string[] = [];
-    const mine = await myTeams(server([sports, night], asked), user.id);
-    expect(mine).toEqual([night, sports]);
-    // A team without members is not asked about.
-    expect(asked).toEqual([night.id, sports.id, gone.id]);
-    expect(await myTeams(server([]), user.id)).toEqual([]);
+  const night = team(id("0d01"), "Night desk", {
+    leadIds: [ANA],
+    isMember: true,
   });
+  const sports = team(id("0d02"), "Sports", { isMember: true });
+  const other = team(id("0d03"), "Other");
 
-  it("fail when a team cannot be read, rather than leave it out", async () => {
-    const api = (async (route: unknown) => {
-      if (route === teamRoutes.listTeams) return { teams: [night] };
-      throw new ApiError(503, "error.service.unavailable");
-    }) as Api;
-    await expect(myTeams(api, user.id)).rejects.toThrow();
+  it("are the active teams the person is in, by name, from the list alone", async () => {
+    const asked: unknown[] = [];
+    const server = (teams: TeamSummary[]) =>
+      (async (route: unknown, input: unknown) => {
+        asked.push([route, input]);
+        return { teams };
+      }) as Api;
+    expect(await myTeams(server([night, other, sports]))).toEqual([
+      night,
+      sports,
+    ]);
+    expect(asked).toEqual([
+      [teamRoutes.listTeams, { query: { archived: "exclude" } }],
+    ]);
+    expect(await myTeams(server([other]))).toEqual([]);
   });
 
   it("show each team with its leads, with nothing to press, or nothing at all", async () => {

@@ -25,7 +25,7 @@ import {
   workspaceRoutes,
 } from "@mediaapp/shared";
 import { createMemoryHistory } from "@tanstack/react-router";
-import { StrictMode } from "react";
+import { Fragment, StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { type Api, ApiError } from "../api.ts";
 import { App, Session } from "../app.tsx";
@@ -74,6 +74,11 @@ const locale = LOCALES.find((name) => name === params.get("lng")) ?? "en";
 document.documentElement.lang = locale;
 document.documentElement.dir = directionOf(locale);
 const theme = params.get("theme");
+/**
+ * `?strict=off` runs each effect once, as the built app does: React's strict
+ * mode runs them twice in development, which would double the requests.
+ */
+const Mode = params.get("strict") === "off" ? Fragment : StrictMode;
 if (theme === "light" || theme === "dark") {
   applyTheme(document.documentElement, theme);
 }
@@ -131,6 +136,9 @@ const moduleStates: ModuleState[] = [
 /** The server, made up: it answers, never answers, or refuses. */
 function fakeApi(mode: "answer" | "wait" | "fail"): Api {
   return (async (route: unknown, input?: { query?: object; body?: object }) => {
+    // Each request leaves a mark, so a test can count them.
+    const { method, url } = route as { method: string; url: string };
+    performance.mark(`${method} ${url}`);
     if (mode === "wait") return new Promise(() => {});
     if (mode === "fail") throw new ApiError(503, "error.service.unavailable");
     if (route === accountRoutes.listMembers) return { members };
@@ -666,9 +674,9 @@ if (root && app) {
     history: createMemoryHistory({ initialEntries: [app.path] }),
   });
   createRoot(root).render(
-    <StrictMode>
+    <Mode>
       <App i18n={i18n} router={router} />
-    </StrictMode>,
+    </Mode>,
   );
   if (page === "inbox-panel" || page === "inbox-panel-workspaces") {
     press("[data-inbox-trigger]");

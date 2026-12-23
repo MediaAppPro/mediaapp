@@ -7,6 +7,8 @@
 //
 // The rail's cards: what they say, how they open and how long they stay.
 //
+// The profile: "My teams" comes from one request.
+//
 // Page tabs: they stay while their pages change, the new page is there at
 // once and only fades, and a row that does not fit scrolls.
 import { fileURLToPath } from "node:url";
@@ -211,6 +213,23 @@ describe("the rail's cards", () => {
       await page.getByRole("link", { name: "Items" }).first().hover();
       await page.waitForTimeout(600);
       expect(await page.locator(CARD).count()).toBe(0);
+    });
+  }, 60_000);
+});
+
+describe("my teams on the profile page", () => {
+  it("ask for the list of teams once, and for no team", async () => {
+    await opened("profile-member&strict=off", "en", 1280, async (page) => {
+      await page.getByText("My teams").waitFor();
+      expect(await page.getByText("Night desk").count()).toBe(1);
+      expect(await page.getByText("Sports").count()).toBe(0);
+      const asked = await page.evaluate(() =>
+        performance
+          .getEntriesByType("mark")
+          .map(({ name }) => name)
+          .filter((name) => name.includes("/api/teams")),
+      );
+      expect(asked).toEqual(["GET /api/teams"]);
     });
   }, 60_000);
 });
