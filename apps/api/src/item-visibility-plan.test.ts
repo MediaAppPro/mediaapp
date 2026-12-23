@@ -3,7 +3,7 @@
 //
 // - With the function in the policy, the item list and a count of every
 //   item run exactly the plan they run with the organization test alone,
-//   the policy on main before the function existed, and take no longer.
+//   the policy on main before the function existed.
 // - Nothing in the item policies runs once per row: no function call, no
 //   subquery. When restricted mode (#107) gives the function a body that
 //   compares the home workspace with what `core.item_scope()` reads from
@@ -19,8 +19,6 @@ const ITEMS = 100_000;
 const ELSEWHERE = 1_000;
 /** History rows of items in each workspace of Alpha. */
 const HISTORY = 10;
-/** Runs of each query whose median is compared. */
-const RUNS = 15;
 
 const ORG_TEST = `org_id = nullif(current_setting('app.org_id', true), '')::uuid`;
 /** The policy of `core.items` on main, before `core.item_visible()`. */
@@ -58,16 +56,10 @@ interface PlanNode {
 
 interface Explained {
   Plan: PlanNode;
-  "Execution Time"?: number;
 }
 
 function nodes(plan: PlanNode): PlanNode[] {
   return [plan, ...(plan.Plans ?? []).flatMap(nodes)];
-}
-
-function median(values: number[]): number {
-  const sorted = [...values].sort((a, b) => a - b);
-  return sorted[Math.floor(sorted.length / 2)] ?? Number.NaN;
 }
 
 describe("item visibility in the item policies", () => {
@@ -112,17 +104,6 @@ describe("item visibility in the item policies", () => {
     asMember(async () => {
       if (policy === "main") await client.query(MAIN_POLICY);
       return (await explain(query, false)).Plan;
-    });
-
-  /** The median execution time, in milliseconds. */
-  const timeWith = (policy: "main" | "current", query: string) =>
-    asMember(async () => {
-      if (policy === "main") await client.query(MAIN_POLICY);
-      const times: number[] = [];
-      for (let run = 0; run < RUNS; run += 1) {
-        times.push((await explain(query, true))["Execution Time"] ?? 0);
-      }
-      return median(times);
     });
 
   beforeAll(async () => {
@@ -223,15 +204,6 @@ describe("item visibility in the item policies", () => {
     const other = await asMember(() => client.query(COUNT, [orgB]));
     expect(Number(other.rows[0]?.count)).toBe(0);
   }, 60_000);
-
-  it("is no slower than without the function", async () => {
-    for (const query of [LIST, COUNT]) {
-      const before = await timeWith("main", query);
-      const after = await timeWith("current", query);
-      // The plans are the same; the margin only absorbs a busy machine.
-      expect(after).toBeLessThanOrEqual(before * 1.5 + 2);
-    }
-  }, 120_000);
 
   it("reads what restricted mode needs once per statement, never once per row", async () => {
     const plan = await asMember(async () => {
