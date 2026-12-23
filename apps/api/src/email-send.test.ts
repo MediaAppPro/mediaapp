@@ -17,6 +17,7 @@ import {
   createModuleRegistry,
   createModuleRuntime,
   createQueueConnection,
+  failQueuedEmail,
   queueEmail,
   sendQueuedEmail,
   syncMultiTenant,
@@ -599,6 +600,171 @@ describe("sending email", () => {
       expect(await deliveryOf(orgA, deliveryId)).toMatchObject({
         status: "failed",
         error_code: "error.email.recipient",
+      });
+    });
+  });
+
+  describe("a job the queue gives up on", () => {
+    let cache: Cache;
+    let connection: ReturnType<typeof createQueueConnection>;
+    let prefix: string;
+    let transport: ReturnType<typeof fakeTransport>;
+    /** While true, no transaction can be opened. */
+    let databaseDown = false;
+    let running: ModuleRuntime[] = [];
+
+    const newRuntime = () => {
+      const reachable = db();
+      const runtime = createModuleRuntime({
+        services: {
+          db: new Proxy(reachable, {
+            get: (target, name) =>
+              name === "transaction"
+                ? (...args: Parameters<typeof reachable.transaction>) =>
+                    databaseDown
+                      ? Promise.reject(new Error("connect ECONNREFUSED"))
+                      : reachable.transaction(...args)
+                : (Reflect.get(target, name) as unknown),
+          }),
+          cache,
+          encryptionKey: TEST_KEY,
+        },
+        registry: createModuleRegistry([]),
+        connection,
+        log: capturingLog().log,
+        prefix,
+        pollMs: 20,
+        email: { service: serviceWith(transport), kinds },
+      });
+      running.push(runtime);
+      return runtime;
+    };
+
+    /** Queues an email and hands it to BullMQ, with no worker running yet. */
+    const handOver = async (runtime: ModuleRuntime) => {
+      const { deliveryId } = await queue(orgA, newToken());
+      const { rows } = await withOrgContext(db(), orgA, (tx) =>
+        tx.execute<{ id: string }>(
+          sql`select id from core.outbox where body->'data'->>'deliveryId' = ${deliveryId}`,
+        ),
+      );
+      await runtime.flush();
+      // The job's id in BullMQ is the outbox row's.
+      const jobId = rows[0]?.id ?? "";
+      return { deliveryId, jobId, key: `${prefix}:jobs:${jobId}` };
+    };
+
+    const hasFailedInQueue = async (jobId: string) =>
+      (await connection.zscore(`${prefix}:jobs:failed`, jobId)) !== null;
+
+    const isFailed = async (deliveryId: string) =>
+      (await deliveryOf(orgA, deliveryId))?.status === "failed";
+
+    beforeAll(async () => {
+      cache = await createTestCache();
+      connection = createQueueConnection(serviceUrls().cacheUrl);
+    });
+
+    beforeEach(async () => {
+      await withOrgContext(db(), orgA, (tx) =>
+        tx.execute(sql`delete from core.outbox`),
+      );
+      prefix = `test-${randomBytes(6).toString("hex")}`;
+      transport = fakeTransport();
+      databaseDown = false;
+      running = [];
+    });
+
+    afterEach(async () => {
+      for (const runtime of running) await runtime.close();
+    });
+
+    afterAll(() => {
+      connection.disconnect();
+      cache.disconnect();
+    });
+
+    it("marks the delivery failed when the job fails without running", async () => {
+      const runtime = newRuntime();
+      const { deliveryId, key } = await handOver(runtime);
+      // What BullMQ writes on a job that stalled more than it allows.
+      await connection.hset(
+        key,
+        "defa",
+        "job stalled more than allowable limit",
+      );
+      runtime.start();
+      await eventually(() => isFailed(deliveryId));
+      expect(transport.send).not.toHaveBeenCalled();
+      const row = await deliveryOf(orgA, deliveryId);
+      expect(row).toMatchObject({
+        attempts: 0,
+        error_code: "error.email.unexpected",
+      });
+      expect(row?.failed_at).not.toBeNull();
+    });
+
+    it("marks it failed once the database is back after the last attempt", async () => {
+      const runtime = newRuntime();
+      const { deliveryId, jobId, key } = await handOver(runtime);
+      await connection.hset(key, "atm", EMAIL_ATTEMPTS - 1);
+      databaseDown = true;
+      runtime.start();
+      await eventually(() => hasFailedInQueue(jobId));
+      expect(await isFailed(deliveryId)).toBe(false);
+      databaseDown = false;
+      await eventually(() => isFailed(deliveryId));
+      expect(transport.send).not.toHaveBeenCalled();
+    });
+
+    it("marks it failed after a restart", async () => {
+      const first = newRuntime();
+      const { deliveryId, jobId, key } = await handOver(first);
+      await connection.hset(key, "atm", EMAIL_ATTEMPTS - 1);
+      databaseDown = true;
+      first.start();
+      await eventually(() => hasFailedInQueue(jobId));
+      await first.close();
+      databaseDown = false;
+      expect(await isFailed(deliveryId)).toBe(false);
+      newRuntime().start();
+      await eventually(() => isFailed(deliveryId));
+    });
+
+    it("leaves a delivery alone while an attempt is left", async () => {
+      const runtime = newRuntime();
+      const { deliveryId } = await handOver(runtime);
+      transport.send.mockRejectedValue(new EmailError("connect", true));
+      runtime.start();
+      await eventually(
+        async () => (await deliveryOf(orgA, deliveryId))?.attempts === 1,
+      );
+      await runtime.flush();
+      expect(await isFailed(deliveryId)).toBe(false);
+    });
+
+    it("never turns a sent delivery into a failed one, and keeps the last reason", async () => {
+      const services = servicesFor(fakeTransport());
+      const sent = await queue(orgA, newToken());
+      await sendQueuedEmail(services, sent.job);
+      await failQueuedEmail(services, sent.job);
+      expect(await deliveryOf(orgA, sent.deliveryId)).toMatchObject({
+        status: "sent",
+        failed_at: null,
+      });
+
+      const refused = await queue(orgA, newToken());
+      const failing = servicesFor(
+        fakeTransport(async () => {
+          throw new EmailError("connect", true, { replyCode: 421 });
+        }),
+      );
+      await sendQueuedEmail(failing, refused.job).catch(() => undefined);
+      await failQueuedEmail(services, refused.job);
+      expect(await deliveryOf(orgA, refused.deliveryId)).toMatchObject({
+        status: "failed",
+        error_code: "error.email.connect",
+        reply_code: 421,
       });
     });
   });

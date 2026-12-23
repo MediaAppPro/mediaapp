@@ -5,7 +5,7 @@
 // in the job sealed, never in plain text.
 import { randomUUID } from "node:crypto";
 import type { ErrorCode, Locale } from "@mediaapp/shared";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import {
   type Database,
   type Transaction,
@@ -242,7 +242,10 @@ async function record(
       .set({
         sendingUntil: null,
         ...error,
-        ...(result === "sent" ? { status: "sent", sentAt: sql`now()` } : {}),
+        // A run the queue had given up on may still have sent it.
+        ...(result === "sent"
+          ? { status: "sent", sentAt: sql`now()`, failedAt: null }
+          : {}),
         ...(result === "failed"
           ? { status: "failed", failedAt: sql`now()` }
           : {}),
@@ -394,4 +397,41 @@ export async function sendQueuedEmail(
   );
   if (final) return "failed";
   throw retryWith;
+}
+
+/**
+ * Marks the delivery of a job the queue has given up on as failed, if it is
+ * still queued. `sendQueuedEmail` records its own failures; this is for a
+ * job that failed without running (it stalled too often), or whose last
+ * attempt could not reach the database. Safe to repeat. The last known
+ * reason is kept.
+ */
+export async function failQueuedEmail(
+  services: Pick<EmailJobServices, "db" | "log">,
+  job: Pick<QueuedJob, "orgId" | "data">,
+): Promise<void> {
+  const { orgId } = job;
+  const { deliveryId, type } = job.data as EmailSendData;
+  const failed = await withOrgContext(services.db, orgId, (tx) =>
+    tx
+      .update(emailDelivery)
+      .set({
+        status: "failed",
+        failedAt: sql`now()`,
+        sendingUntil: null,
+        errorCode: sql`coalesce(${emailDelivery.errorCode}, ${"error.email.unexpected" satisfies ErrorCode})`,
+      })
+      .where(
+        and(
+          eq(emailDelivery.id, deliveryId),
+          eq(emailDelivery.status, "queued"),
+        ),
+      )
+      .returning({ code: emailDelivery.errorCode }),
+  );
+  if (!failed[0]) return;
+  services.log.warn(
+    { deliveryId, orgId, type, outcome: "failed", code: failed[0].code },
+    "email not delivered",
+  );
 }
