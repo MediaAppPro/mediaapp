@@ -145,6 +145,13 @@ Rules:
   empty result. Core capabilities are always present and are not listed.
 - **`id` is permanent.** It appears in the database schema name, routes,
   permission keys and stored workflow definitions.
+- **Some ids are reserved.** A module may not take the first part of one of
+  the app's own paths (`account`, `inbox`, `invite`, `items`, `settings`,
+  `w`), a name core uses for its own features, capabilities and schemas
+  (`auth`, `core`, `drizzle`, `information-schema`, `notifications`,
+  `programmes`, `public`, `search`, `trash`, `workspace`, `workspaces`), or
+  an id that starts with `pg-`. The server manifest and the web manifest both
+  refuse the names listed, and the application does not start.
 - **Every job declares `whenDisabled`.** It is required; a manifest with a job
   that omits it is rejected at startup. See section 8.
 - **Job keys start with the module id,** for example `projects.reminders`.

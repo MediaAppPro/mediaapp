@@ -67,7 +67,7 @@ describe("defineWebModule", () => {
   });
 
   it("refuses an id core keeps for its own pages, such as w for /w/<number>", () => {
-    for (const id of ["w", "inbox", "settings", "items"]) {
+    for (const id of ["w", "invite", "inbox", "settings", "items"]) {
       expect(() => defineWebModule({ id, messages })).toThrow(
         `web module id "${id}" is reserved for core`,
       );
