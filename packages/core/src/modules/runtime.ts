@@ -15,6 +15,7 @@ import {
   EMAIL_SEND_JOB,
   EmailDeliveryBusy,
   type EmailKinds,
+  failQueuedEmail,
   sendQueuedEmail,
 } from "../email/send.ts";
 import type { EmailService } from "../email/test-email.ts";
@@ -123,6 +124,9 @@ export const EMAIL_JOB_OPTIONS: JobsOptions = {
   attempts: EMAIL_ATTEMPTS,
   backoff: { type: "exponential", delay: EMAIL_FIRST_RETRY_MS },
 };
+
+/** Failed jobs read at a time when the runtime starts. */
+const FAILED_PAGE = 100;
 
 /** Runs `work` in a transaction that may read every organization's outbox. */
 function asRelay<T>(
@@ -405,11 +409,43 @@ export function createModuleRuntime({
   let stopped = false;
   let relaying: Promise<unknown> = Promise.resolve();
 
+  // Emails whose job the queue gave up on, by job id, until their delivery
+  // is marked failed. Usually `sendQueuedEmail` has done so already. Kept
+  // here because the database may be what the job could not reach; BullMQ
+  // keeps failed jobs too, so a restart finds them again.
+  const givenUp = new Map<string, QueuedJob>();
+
+  function noteGivenUp(job: Job | undefined): void {
+    // `finishedOn` is set only when no attempt is left.
+    if (job?.id && job.name === EMAIL_SEND_JOB && job.finishedOn) {
+      givenUp.set(job.id, job.data as QueuedJob);
+    }
+  }
+
+  async function readGivenUp(): Promise<void> {
+    for (let start = 0; !stopped; start += FAILED_PAGE) {
+      const failed = await jobs.getFailed(start, start + FAILED_PAGE - 1);
+      for (const job of failed) noteGivenUp(job);
+      if (failed.length < FAILED_PAGE) return;
+    }
+  }
+
+  async function settleGivenUp(): Promise<void> {
+    for (const [id, queued] of givenUp) {
+      await failQueuedEmail(
+        { db: services.db, log: log.child({ jobId: id }) },
+        queued,
+      );
+      givenUp.delete(id);
+    }
+  }
+
   const poll = () => {
     if (stopped) return;
     relaying = (async () => {
       try {
         while ((await relayOnce()) === batchSize);
+        await settleGivenUp();
       } catch (error) {
         log.error({ err: error }, "outbox relay failed; retrying");
         errorReporter.capture(error, { tags: { component: "outbox-relay" } });
@@ -438,6 +474,7 @@ export function createModuleRuntime({
             "job failed",
           );
           report(job, error);
+          noteGivenUp(job);
         });
         worker.on("error", (error) => {
           log.error({ err: error }, "job worker error");
@@ -446,6 +483,10 @@ export function createModuleRuntime({
           });
         });
       }
+      readGivenUp().catch((error: unknown) => {
+        if (stopped) return;
+        log.error({ err: error }, "failed emails could not be read");
+      });
       poll();
     },
     relayOnce,

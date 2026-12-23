@@ -68,6 +68,7 @@ export {
   EMAIL_SEND_JOB,
   EmailCancelled,
   EmailDeliveryBusy,
+  failQueuedEmail,
   queueEmail,
   sendQueuedEmail,
 } from "./email/send.ts";
