@@ -10,7 +10,7 @@ import { createI18n } from "./i18n.ts";
 import { directionOf, resolveLocale } from "./locale.ts";
 import { installed } from "./modules.ts";
 import { deviceStore, readLocale } from "./preferences.ts";
-import { invitationLinkOf, loadInvitation, loadSession } from "./session.ts";
+import { INVITATION_PATH, invitationLinkOf, loadStart } from "./session.ts";
 import { createWorkspaceChoice, tabStore } from "./workspace-choice.ts";
 
 // Error reporting (#140). From here on, the first errors are kept until
@@ -76,9 +76,8 @@ if (i18n && root) {
   };
   // Who is signed in and where they stand, before the first render: the
   // page opens on the right step and never flashes another.
-  const link = invitationLinkOf(window.location);
-  const initial = await (
-    link ? loadInvitation(options.api, link) : loadSession(options.api)
+  const initial = await loadStart(options.api, window.location, () =>
+    options.history.replace(INVITATION_PATH),
   )
     .then((state) => open(options, state))
     .catch((error: unknown) => open(options, "failed", error));

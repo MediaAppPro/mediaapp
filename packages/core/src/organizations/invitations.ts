@@ -1,9 +1,10 @@
 import {
   INVITATION_DAYS,
+  INVITATION_EMAIL_INTERVAL,
   type InvitationDelivery,
   type Locale,
 } from "@mediaapp/shared";
-import { and, desc, eq, gt, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, gt, isNull, ne, sql } from "drizzle-orm";
 import { hashSecret, newSecret } from "../auth/secret.ts";
 import {
   type Database,
@@ -107,6 +108,51 @@ async function recipientLocale(
 }
 
 /**
+ * One at a time for an address in an organization: two requests at once
+ * would both send an email, or clash on the one pending invitation. Taken
+ * before the invitation's row is locked.
+ */
+async function lockAddress(
+  tx: Transaction,
+  orgId: string,
+  address: string,
+): Promise<void> {
+  await tx.execute(
+    sql`select pg_advisory_xact_lock(hashtextextended(${`core.invitation:${orgId}:${address}`}, 0))`,
+  );
+}
+
+/**
+ * Refuses a second invitation email to `address` within
+ * `INVITATION_EMAIL_INTERVAL`, whichever invitation the first belonged to:
+ * one that was replaced or revoked since was sent all the same. An email
+ * that failed does not count, so it can be tried again at once.
+ */
+async function requireNoRecentEmail(
+  tx: Transaction,
+  orgId: string,
+  address: string,
+): Promise<void> {
+  const [recent] = await tx
+    .select({ id: emailDelivery.id })
+    .from(emailDelivery)
+    .where(
+      and(
+        eq(emailDelivery.orgId, orgId),
+        eq(emailDelivery.type, INVITATION_EMAIL),
+        eq(emailDelivery.recipient, address),
+        ne(emailDelivery.status, "failed"),
+        gt(
+          emailDelivery.createdAt,
+          sql`now() - make_interval(secs => ${INVITATION_EMAIL_INTERVAL})`,
+        ),
+      ),
+    )
+    .limit(1);
+  if (recent) throw new CoreError("error.invitation.sent_recently", 429);
+}
+
+/**
  * Revokes any pending invitation for `address` and creates a new one in `tx`,
  * which acts as `invitedBy`. A workspace it names must be one whose members
  * `invitedBy` may manage, open, with a role they may give there
@@ -141,6 +187,8 @@ async function inviteIn(
     );
   }
   const secret = newSecret();
+  // An address email cannot be sent to as it is keeps the link only.
+  const emailed = emailing !== undefined && isPlainAddress(address);
   await tx
     .update(invitation)
     .set({ revokedAt: sql`now()` })
@@ -152,6 +200,8 @@ async function inviteIn(
         isNull(invitation.revokedAt),
       ),
     );
+  // A refusal undoes the update as well: the pending invitation stays.
+  if (emailed) await requireNoRecentEmail(tx, orgId, address);
   const [created] = await tx
     .insert(invitation)
     .values({
@@ -166,8 +216,6 @@ async function inviteIn(
     })
     .returning({ id: invitation.id });
   if (!created) throw new Error("invitation insert returned no row");
-  // An address email cannot be sent to as it is keeps the link only.
-  const emailed = emailing !== undefined && isPlainAddress(address);
   if (emailing && emailed) {
     const deliveryId = await queueEmail(tx, emailing.encryptionKey, {
       orgId,
@@ -189,7 +237,8 @@ async function inviteIn(
  * Creates an invitation, revoking any earlier pending one for the same email,
  * and returns its link to copy. While the install sends email, the same
  * transaction also queues the invitation email through the outbox; the job
- * sends it later, with no request waiting.
+ * sends it later, with no request waiting. Refuses with
+ * `error.invitation.sent_recently` when one went to the address a moment ago.
  */
 export async function createInvitation(
   db: Database,
@@ -203,9 +252,14 @@ export async function createInvitation(
   if (!ROLES.includes(role)) {
     throw new CoreError("error.invitation.role_invalid", 400);
   }
-  return withActorContext(db, orgId, { userId: invitedBy }, (tx) =>
-    inviteIn(tx, { orgId, address, role, invitedBy, workspace }, emailing),
-  );
+  return withActorContext(db, orgId, { userId: invitedBy }, async (tx) => {
+    await lockAddress(tx, orgId, address);
+    return inviteIn(
+      tx,
+      { orgId, address, role, invitedBy, workspace },
+      emailing,
+    );
+  });
 }
 
 export interface InvitationRenewal {
@@ -225,7 +279,9 @@ export interface InvitationRenewal {
  * as accepting would leave it out. With
  * `emailing` the new invitation is emailed; without, only its link is given.
  * Refuses with `error.invitation.not_found` when the invitation is unknown or
- * was accepted or replaced in the meantime.
+ * was accepted, replaced or revoked in the meantime, and with
+ * `error.invitation.sent_recently` when an email went to the address a
+ * moment ago.
  */
 export async function renewInvitation(
   db: Database,
@@ -235,6 +291,12 @@ export async function renewInvitation(
   const notFound = () => new CoreError("error.invitation.not_found", 404);
   if (!UUID.test(invitationId)) throw notFound();
   return withActorContext(db, orgId, { userId: invitedBy }, async (tx) => {
+    const [known] = await tx
+      .select({ email: invitation.email })
+      .from(invitation)
+      .where(eq(invitation.id, invitationId));
+    if (!known) throw notFound();
+    await lockAddress(tx, orgId, known.email);
     const [row] = await tx
       .select({
         email: invitation.email,
@@ -271,6 +333,47 @@ export async function renewInvitation(
       },
       emailing,
     );
+  });
+}
+
+export interface InvitationRevocation {
+  orgId: string;
+  invitationId: string;
+  /** Their role: only an owner revokes an invitation to be an owner. */
+  callerRole: Role;
+}
+
+/**
+ * Withdraws a pending invitation: its link stops working, and an email still
+ * queued for it is not sent. Refuses with `error.invitation.not_found` when
+ * the invitation is unknown or was accepted, replaced or revoked already.
+ */
+export async function revokeInvitation(
+  db: Database,
+  { orgId, invitationId, callerRole }: InvitationRevocation,
+): Promise<void> {
+  const notFound = () => new CoreError("error.invitation.not_found", 404);
+  if (!UUID.test(invitationId)) throw notFound();
+  await withOrgContext(db, orgId, async (tx) => {
+    const [row] = await tx
+      .select({ role: invitation.role })
+      .from(invitation)
+      .where(
+        and(
+          eq(invitation.id, invitationId),
+          isNull(invitation.acceptedAt),
+          isNull(invitation.revokedAt),
+        ),
+      )
+      .for("update");
+    if (!row) throw notFound();
+    if (row.role === "owner" && callerRole !== "owner") {
+      throw new CoreError("error.permission.denied", 403);
+    }
+    await tx
+      .update(invitation)
+      .set({ revokedAt: sql`now()` })
+      .where(eq(invitation.id, invitationId));
   });
 }
 

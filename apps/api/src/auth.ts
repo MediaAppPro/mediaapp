@@ -28,6 +28,7 @@ import {
   openableWorkspace,
   previewInvitation,
   renewInvitation,
+  revokeInvitation,
   removeMember,
   setActiveOrganization,
 } from "@mediaapp/core/host";
@@ -489,6 +490,21 @@ export function registerAuth(
         sending,
       );
       return reply.status(201).send(renewed);
+    },
+  });
+
+  // Core refuses an invitation to be an owner from anyone but an owner.
+  routes.route({
+    ...s.revokeInvitation,
+    ...trustedOrigin,
+    async handler(request, reply) {
+      const { orgId, role } = await requireAdmin(request);
+      await revokeInvitation(db, {
+        orgId,
+        invitationId: request.params.invitationId,
+        callerRole: role,
+      });
+      return reply.status(204).send();
     },
   });
 

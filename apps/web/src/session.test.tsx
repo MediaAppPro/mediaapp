@@ -52,6 +52,7 @@ import {
   nextRead,
   removeMember,
   renewInvitation,
+  revokeInvitation,
   reversible,
   rolesToGive,
   rolesToInvite,
@@ -77,6 +78,7 @@ import {
   afterRefusal,
   chooseOrganization,
   invitationLinkOf,
+  loadStart,
   loadInvitation,
   refusalToShow,
   loadSession,
@@ -693,10 +695,69 @@ describe("an invitation link", () => {
     expect(invitationLinkOf({ pathname: "/", hash })).toBeNull();
     expect(invitationLinkOf({ pathname: "/invited", hash })).toBeNull();
     // A link cut short is still one; it is refused.
-    expect(invitationLinkOf({ pathname: "/invite", hash: "" })).toEqual({
-      org: "",
+    expect(invitationLinkOf({ pathname: "/invite", hash: "#org=a" })).toEqual({
+      org: "a",
       token: "",
     });
+    expect(invitationLinkOf({ pathname: "/invite", hash: "" })).toBeNull();
+  });
+
+  it("is taken out of the address once the server has answered for it", async () => {
+    const address = {
+      pathname: "/invite",
+      hash: `#org=${link.org}&token=${link.token}`,
+    };
+    const forget = vi.fn();
+    const read = server({
+      [GET_SESSION]: [200, null],
+      [PREVIEW]: [200, invitation],
+    });
+    expect(await loadStart(read.api, address, forget)).toMatchObject({
+      status: "invitation",
+      link,
+      invitation,
+    });
+    expect(forget).toHaveBeenCalledTimes(1);
+
+    // A dead link is as much a secret read; the page says it is not valid.
+    const dead = server({
+      [GET_SESSION]: [200, null],
+      [PREVIEW]: [400, { code: "error.invitation.invalid", params: {} }],
+    });
+    expect(await loadStart(dead.api, address, forget)).toMatchObject({
+      invitation: null,
+    });
+    expect(forget).toHaveBeenCalledTimes(2);
+
+    // Not read: it stays, so that loading the page again finds it.
+    const down = server({
+      [GET_SESSION]: [200, null],
+      [PREVIEW]: [503, { code: "error.service.unavailable", params: {} }],
+    });
+    await expect(loadStart(down.api, address, forget)).rejects.toMatchObject({
+      status: 503,
+    });
+    expect(forget).toHaveBeenCalledTimes(2);
+  });
+
+  it("asks for the link again when the page is loaded without it", async () => {
+    const forget = vi.fn();
+    const { api, calls } = server({});
+    const state = await loadStart(
+      api,
+      { pathname: "/invite", hash: "" },
+      forget,
+    );
+    expect(state).toEqual({ status: "invitation-reopen" });
+    expect(calls).toHaveLength(0);
+    expect(forget).not.toHaveBeenCalled();
+    const html = await renderSession(state);
+    expect(html).toContain("Open your invitation link again");
+    expect(html).toContain("Continue to MediaApp");
+    expect(html).not.toContain("not valid");
+    expect(await renderSession(state, "ar")).toContain(
+      "افتح رابط دعوتك من جديد",
+    );
   });
 
   it("shows what is offered, and who is signed in", async () => {
@@ -1788,6 +1849,23 @@ describe("the members page", () => {
     expect(calls[2]?.body).toEqual({ by: "link" });
   });
 
+  it("revokes an invitation through the declared route", async () => {
+    const one = pending(1, "member", "sent");
+    const { api, calls } = server({
+      [`DELETE /api/organizations/current/invitations/${one.id}`]: [204, null],
+    });
+    await revokeInvitation(api, one.id);
+    expect(calls).toHaveLength(1);
+  });
+
+  it("explains that an email went out a moment ago", async () => {
+    const refusal = new ApiError(429, "error.invitation.sent_recently");
+    const said = async (locale: Locale) =>
+      errorMessage((await createI18n(locale, [notes])).t, refusal);
+    expect(await said("en")).toContain("a moment ago");
+    expect(await said("ar")).toContain("قبل لحظات");
+  });
+
   it("follows where an email stands, and reads less often as it waits", () => {
     const list = [pending(1, "member", "sent"), pending(2, "admin", "failed")];
     expect(deliveryOf(list, list[1]?.id ?? "")).toBe("failed");
@@ -1834,6 +1912,9 @@ describe("the members page", () => {
     );
     expect(failed).toContain(
       'aria-label="Copy a new link for invited3@example.com"',
+    );
+    expect(failed).toContain(
+      'aria-label="Revoke the invitation to invited3@example.com"',
     );
     expect(owner).not.toContain("<button");
     // No link and no token anywhere on the page.

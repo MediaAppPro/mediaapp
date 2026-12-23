@@ -94,6 +94,7 @@ import {
   removeMember,
   renewInvitation,
   reversible,
+  revokeInvitation,
   rolesToGive,
   rolesToInvite,
 } from "../member-admin.ts";
@@ -750,7 +751,7 @@ function MemberItem(props: {
 interface InvitationActions {
   /** Whether Resend is offered: only while the installation sends email. */
   emailing: boolean;
-  /** The roles the viewer may invite with: only those are renewed. */
+  /** The roles the viewer may invite with: only those are renewed or revoked. */
   roles: readonly Role[];
   busy: boolean;
   onRenew: (
@@ -758,6 +759,7 @@ interface InvitationActions {
     by: InvitationRenewal,
     from: HTMLElement | null,
   ) => void;
+  onRevoke: (invitation: PendingInvitation, from: HTMLElement | null) => void;
 }
 
 /** A pending invitation as a row of the table. */
@@ -805,6 +807,18 @@ function InvitationRow(
               }
             >
               {t("app.members.invite.copy")}
+            </Button>
+            <Button
+              variant="ghost"
+              disabled={busy}
+              aria-label={t("app.members.invitations.revoke.label", {
+                email: invitation.email,
+              })}
+              onClick={(event) =>
+                props.onRevoke(invitation, event.currentTarget)
+              }
+            >
+              {t("app.members.invitations.revoke")}
             </Button>
           </div>
         ) : null}
@@ -893,6 +907,15 @@ function InvitationItem(
               <LinkIcon aria-hidden="true" />
               {t("app.members.invite.copy")}
             </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              variant="destructive"
+              onClick={() => {
+                chosen.current = () => props.onRevoke(invitation, menu.current);
+              }}
+            >
+              {t("app.members.invitations.revoke")}
+            </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
       ) : null}
@@ -902,8 +925,8 @@ function InvitationItem(
 
 /**
  * The invitations still pending, under the members: each with where its
- * email stands, Resend (while email is sent) and Copy link. Both replace
- * the invitation with a new one.
+ * email stands, Resend (while email is sent) and Copy link, which replace
+ * the invitation with a new one, and Revoke.
  */
 function PendingInvitations(
   props: InvitationActions & {
@@ -966,7 +989,8 @@ const ORDER: Record<Role, number> = { member: 0, admin: 1, owner: 2 };
 /** What is asked before it is done. */
 type Question =
   | { kind: "remove" | "leave"; member: Member }
-  | { kind: "own-role" | "grant"; member: Member; role: Role };
+  | { kind: "own-role" | "grant"; member: Member; role: Role }
+  | { kind: "revoke"; invitation: PendingInvitation };
 
 /** Whether focus can be put back on an element: it is there and enabled. */
 function usable(element: HTMLElement | null): element is HTMLElement {
@@ -978,7 +1002,7 @@ function usable(element: HTMLElement | null): element is HTMLElement {
 /**
  * The organization's members in a table. A role is changed from its row and
  * applies at once where the viewer can change it back; removing someone,
- * leaving, and a role change the viewer cannot undo (their own, or one only
+ * leaving, revoking an invitation, and a role change the viewer cannot undo (their own, or one only
  * an owner can take back) ask first. Each handler rejects with what the
  * server answered.
  */
@@ -996,6 +1020,8 @@ export function MemberList(props: {
   invitations: Invitations;
   /** Resend or Copy link: replaces the invitation with a new one. */
   onRenew: (id: string, by: InvitationRenewal) => Promise<NewInvitation>;
+  /** Withdraws a pending invitation. */
+  onRevoke: (id: string) => Promise<void>;
   copy?: (text: string) => Promise<void>;
 }) {
   const { t } = useTranslation();
@@ -1062,9 +1088,9 @@ export function MemberList(props: {
     restoreFocus();
   });
 
-  const run = (userId: string, step: () => Promise<void>) => {
+  const run = (id: string, step: () => Promise<void>) => {
     setFailure(null);
-    setBusy(userId);
+    setBusy(id);
     ran.current = true;
     step()
       .catch((error: unknown) => setFailure(error))
@@ -1079,6 +1105,11 @@ export function MemberList(props: {
     if (!question) return;
     const asking = question;
     setQuestion(null);
+    if (asking.kind === "revoke") {
+      const { id } = asking.invitation;
+      run(id, () => props.onRevoke(id));
+      return;
+    }
     run(asking.member.userId, () =>
       asking.kind === "own-role" || asking.kind === "grant"
         ? props.onChangeRole(asking.member.userId, asking.role)
@@ -1225,6 +1256,9 @@ export function MemberList(props: {
         small={small}
         busy={busy !== null}
         onRenew={renewRow}
+        onRevoke={(invitation, from) =>
+          ask({ kind: "revoke", invitation }, from)
+        }
       />
       <Dialog
         open={question !== null}
@@ -1242,7 +1276,12 @@ export function MemberList(props: {
           <DialogHeader>
             <DialogTitle>
               {t(`app.members.${kind}.title`, {
-                name: asked?.member.name ?? "",
+                name: asked && "member" in asked ? asked.member.name : "",
+                // Kept apart from the sentence, which may run right to left.
+                email:
+                  asked?.kind === "revoke"
+                    ? `\u2068${asked.invitation.email}\u2069`
+                    : "",
                 role:
                   asked?.kind === "own-role" || asked?.kind === "grant"
                     ? t(`app.role.${asked.role}`)
@@ -1401,6 +1440,11 @@ export function MembersPage() {
       onRenew={async (id, by) =>
         listed(await renewInvitation(api, id, by).catch(refused))
       }
+      onRevoke={async (id) => {
+        await revokeInvitation(api, id).catch(refused);
+        // Read again before focus is put back, since the row goes.
+        await reload();
+      }}
     />
   );
 }
