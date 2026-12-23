@@ -51,7 +51,7 @@ beforeAll(async () => {
     root,
     configFile: `${root}/vite.config.ts`,
     logLevel: "error",
-    // Its own cache: the layout test's server may run at the same time.
+    // Its own cache: the other browser tests' servers run at the same time.
     cacheDir: `${root}/node_modules/.vite-used-tab`,
     server: { port: 5299, strictPort: false, forwardConsole: false },
     optimizeDeps: { entries: ["index.html"] },

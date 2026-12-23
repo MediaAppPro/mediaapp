@@ -29,6 +29,8 @@ beforeAll(async () => {
     root,
     configFile: `${root}/vite.config.ts`,
     logLevel: "error",
+    // Its own cache: the other browser tests' servers run at the same time.
+    cacheDir: `${root}/node_modules/.vite-layout`,
     // The pages that fail on purpose log to their own console only.
     server: { port: 5199, strictPort: false, forwardConsole: false },
     // Every dependency the page needs is found before it is served, so the
