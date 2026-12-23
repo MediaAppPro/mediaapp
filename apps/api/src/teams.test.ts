@@ -278,6 +278,34 @@ describe("teams", () => {
     ]);
   });
 
+  it("says in the list which teams the caller is in", async () => {
+    const led = await newTeam("Lead", ["Second"]);
+    const other = await newTeam(undefined, ["Other"]);
+    const mine = async (name: string) => {
+      const { teams } = (await call(name, "GET", "/api/teams")).json() as {
+        teams: { id: string; isMember: boolean }[];
+      };
+      return [led, other].map(
+        (id) => teams.find((team) => team.id === id)?.isMember,
+      );
+    };
+    expect(await mine("Lead")).toEqual([true, false]);
+    expect(await mine("Second")).toEqual([true, false]);
+    expect(await mine("Other")).toEqual([false, true]);
+    // In neither, an owner included.
+    expect(await mine("Plain")).toEqual([false, false]);
+    expect(await mine("Owner")).toEqual([false, false]);
+
+    // It follows a change of members.
+    const removed = await call(
+      "Lead",
+      "DELETE",
+      `/api/teams/${led}/members/${ids["Second"]}`,
+    );
+    expect(removed.statusCode).toBe(204);
+    expect(await mine("Second")).toEqual([false, false]);
+  });
+
   it("lets a lead add and remove ordinary members of their own team only", async () => {
     const teamId = await newTeam("Lead", ["Second"]);
     const elsewhere = await newTeam(undefined, ["Other"]);

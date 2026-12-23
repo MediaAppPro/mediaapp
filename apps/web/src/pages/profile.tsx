@@ -296,15 +296,15 @@ export function MyTeams(props: {
  * them. Nothing is shown until they are known, so that someone in no team
  * never sees the section come and go.
  */
-function OwnTeams(props: { api: Api; userId: string }) {
+function OwnTeams(props: { api: Api }) {
   const { t } = useTranslation();
-  const { api, userId } = props;
+  const { api } = props;
   const [teams, setTeams] = useState<TeamSummary[]>([]);
   const [people, setPeople] = useState<ReadonlyMap<string, string>>(new Map());
   const [failure, setFailure] = useState<unknown>(null);
   useEffect(() => {
     let left = false;
-    Promise.all([myTeams(api, userId), loadPeople(api)]).then(
+    Promise.all([myTeams(api), loadPeople(api)]).then(
       ([mine, names]) => {
         if (left) return;
         setPeople(names);
@@ -317,7 +317,7 @@ function OwnTeams(props: { api: Api; userId: string }) {
     return () => {
       left = true;
     };
-  }, [api, userId]);
+  }, [api]);
   if (failure !== null) {
     return (
       <Part title={t("app.profile.teams")}>
@@ -339,9 +339,7 @@ export function ProfilePage() {
   return (
     <>
       <ProfileView profile={profile} save={save} />
-      {api && user && !settings ? (
-        <OwnTeams api={api} userId={user.id} />
-      ) : null}
+      {api && user && !settings ? <OwnTeams api={api} /> : null}
     </>
   );
 }

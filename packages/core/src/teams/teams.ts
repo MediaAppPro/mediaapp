@@ -284,7 +284,10 @@ export interface TeamListQuery {
   archived: "exclude" | "include" | "only";
 }
 
-/** The teams of the organization, by name, with their leads and size. */
+/**
+ * The teams of the organization, by name, with their leads, their size and
+ * whether `actorId` is in them.
+ */
 export function listTeams(
   db: Database,
   orgId: string,
@@ -309,6 +312,7 @@ export function listTeams(
       updated_at: string;
       lead_ids: string[];
       member_count: number;
+      is_member: boolean;
     }>(
       sql`select t.id, t.name, t.description, t.archived_at, t.created_by,
                  t.created_at, t.updated_at,
@@ -318,7 +322,10 @@ export function listTeams(
                     order by m.added_at, m.user_id
                  ), '{}') as lead_ids,
                  (select count(*) from core.team_member m
-                   where m.org_id = t.org_id and m.team_id = t.id)::int as member_count
+                   where m.org_id = t.org_id and m.team_id = t.id)::int as member_count,
+                 exists (select 1 from core.team_member m
+                          where m.org_id = t.org_id and m.team_id = t.id
+                            and m.user_id = ${actorId}) as is_member
             from core.team t
            where t.org_id = ${orgId}
              ${filters.length === 0 ? sql`` : sql`and ${sql.join(filters, sql` and `)}`}
@@ -335,6 +342,7 @@ export function listTeams(
       updatedAt: iso(row.updated_at),
       leadIds: row.lead_ids,
       memberCount: Number(row.member_count),
+      isMember: row.is_member,
     }));
   });
 }
