@@ -31,6 +31,11 @@ const DESTINATIONS = [
 ] as const;
 
 const en = {
+  "studio.nav.today.description": "The day's tasks, and how far each one is.",
+  "studio.nav.projects.description":
+    "Every project, with its steps and deadlines.",
+  "studio.nav.review.description": "Work that is waiting for an answer.",
+  "studio.nav.archive.description": "Finished work, ready to find again.",
   "studio.nav.today": "Today",
   "studio.nav.projects": "Projects",
   "studio.nav.review": "Review",
@@ -67,6 +72,10 @@ const en = {
 };
 
 const ar: typeof en = {
+  "studio.nav.today.description": "مهام اليوم وما وصل إليه كل منها.",
+  "studio.nav.projects.description": "كل المشاريع بخطواتها ومواعيدها.",
+  "studio.nav.review.description": "الأعمال التي تنتظر ردًا.",
+  "studio.nav.archive.description": "الأعمال المنجزة، ليسهل العثور عليها.",
   "studio.nav.today": "اليوم",
   "studio.nav.projects": "المشاريع",
   "studio.nav.review": "المراجعة",
@@ -160,6 +169,10 @@ export const studio = defineWebModule({
     ),
   navigation: DESTINATIONS.map(({ key, icon }) => ({
     key: `studio.nav.${key}`,
+    // The last one gives none: its card has the icon and the label alone.
+    ...(key === "workflows"
+      ? {}
+      : { description: `studio.nav.${key}.description` }),
     path: `/studio/${key}`,
     icon,
   })),

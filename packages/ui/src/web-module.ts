@@ -29,6 +29,12 @@ export type NavigationIcon = ComponentType<{
 export interface NavigationEntry {
   /** Message key of the label, starting with the module id. */
   key: string;
+  /**
+   * Message key of one line on what the page is for, starting with the
+   * module id. The rail shows it in the entry's card, under the label;
+   * without one, the card has the icon and the label alone.
+   */
+  description?: string;
   /** Where the link goes: the module's path, `/<id>` or below it. */
   path: string;
   /** Shown only to users who have this permission. */
@@ -131,6 +137,14 @@ export function webModuleProblems(manifest: WebModule): string[] {
       problems.push(`${at} lists navigation key "${entry.key}" twice`);
     }
     keys.add(entry.key);
+    if (
+      entry.description !== undefined &&
+      !entry.description.startsWith(`${id}.`)
+    ) {
+      problems.push(
+        `${at} navigation description "${entry.description}" must start with "${id}."`,
+      );
+    }
     if (entry.path !== `/${id}` && !entry.path.startsWith(`/${id}/`)) {
       problems.push(
         `${at} navigation path "${entry.path}" must be under "/${id}"`,
@@ -190,7 +204,11 @@ export function webModuleProblems(manifest: WebModule): string[] {
 export function webModuleMessageKeys(manifest: WebModule): string[] {
   const { id } = manifest;
   return [
-    ...(manifest.navigation ?? []).map((entry) => entry.key),
+    ...(manifest.navigation ?? []).flatMap((entry) =>
+      entry.description === undefined
+        ? [entry.key]
+        : [entry.key, entry.description],
+    ),
     ...(manifest.itemPanels ?? []).map((panel) => panel.key),
     ...Object.keys(manifest.notifications ?? {}).flatMap((type) => [
       `${id}.notifications.${type}`,

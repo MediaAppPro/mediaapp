@@ -127,6 +127,10 @@ Rim and lift:
 - "Now" marker: line draws from top (600ms), dot has a slow ping (1.6s loop).
 - Overlays (menu, dialog, popover, tooltip): fade + small scale/offset in,
   150–200ms `ease-out`; exit faster than enter.
+- Rail item card (`HoverCard`): icon, title and one line on what the item is
+  for. It opens 300ms after the pointer rests on the item or the keyboard
+  reaches it, stays while the pointer is on the item or the card, and closes
+  100ms after it left. No illustration.
 - Focus: 2px `accent` outline, 2px offset, on every interactive element.
 
 ## 6. Sound

@@ -2,6 +2,7 @@
   "notes.name": "الملاحظات",
   "notes.description": "ملاحظات قصيرة للفريق.",
   "notes.nav.list": "الملاحظات",
+  "notes.nav.list.description": "ما دوّنه الفريق.",
   "notes.nav.admin": "إعدادات الملاحظات",
   "notes.page.title": "كل الملاحظات",
   "notes.count_zero": "لا ملاحظات",

@@ -3,9 +3,8 @@ import {
   Entrance,
   Logo,
   SlidingIndicator,
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
+  HoverCard,
+  HoverCardTrigger,
   enterStyle,
   useSmallScreen,
 } from "@mediaapp/ui";
@@ -20,16 +19,19 @@ import { settingsHome, useSettingsTabs } from "../settings-tabs.ts";
 import { AccountMenu } from "./account-menu.tsx";
 import { BottomBar } from "./bottom-bar.tsx";
 import { PageFrame } from "./page-frame.tsx";
+import { RailCard } from "./rail-card.tsx";
 import { ReportDialog, type ReportKind } from "./feedback.tsx";
 import { RailSwitcher } from "./workspace-switcher.tsx";
 
 const railItem =
   "flex block-12 inline-12 items-center justify-center rounded-full text-sm font-semibold text-muted-foreground transition-[color,scale] duration-base ease-out hover:text-foreground active:scale-92 aria-[current=page]:text-primary-foreground";
 
-/** One destination in the rail: an icon, named by a tooltip and a label. */
+/** One destination in the rail: an icon, and a card that says what it is. */
 function RailLink(props: {
   to: string;
   label: string;
+  /** One line on what it is for; a module may give none. */
+  description?: string | undefined;
   exact?: boolean;
   /**
    * The part of the app the destination opens, when that is more than the
@@ -45,23 +47,28 @@ function RailLink(props: {
     (pathname === section || pathname.startsWith(`${section}/`));
   return (
     <li>
-      <Tooltip>
-        <TooltipTrigger
+      <HoverCard>
+        <HoverCardTrigger
           render={
             <Link
               // Module paths are not in the route types (see router.tsx).
               to={props.to as never}
               activeOptions={{ exact: props.exact ?? false }}
               aria-label={props.label}
+              aria-description={props.description}
               {...(inSection ? { "aria-current": "page" } : {})}
               className={railItem}
             />
           }
         >
           {props.children}
-        </TooltipTrigger>
-        <TooltipContent side="inline-end">{props.label}</TooltipContent>
-      </Tooltip>
+        </HoverCardTrigger>
+        <RailCard
+          icon={props.children}
+          title={props.label}
+          description={props.description}
+        />
+      </HoverCard>
     </li>
   );
 }
@@ -104,13 +111,22 @@ function Rail(props: {
           className="min-block-0 overflow-y-auto rounded-full [scrollbar-width:none]"
         >
           <ul className="relative isolate flex flex-col gap-1 rounded-full bg-card p-1.5 inset-shadow-rim">
-            <RailLink to="/" exact label={t("app.nav.home")}>
+            <RailLink
+              to="/"
+              exact
+              label={t("app.nav.home")}
+              description={t("app.nav.home.description")}
+            >
               <HouseIcon aria-hidden="true" className="block-5.5 inline-5.5" />
             </RailLink>
             {props.items ? (
               // Core's own entry, after Home (#91). The list's views, the item
               // pages and the programme pages are all under it.
-              <RailLink to="/items" label={t("app.nav.items")}>
+              <RailLink
+                to="/items"
+                label={t("app.nav.items")}
+                description={t("app.items.description")}
+              >
                 <LayersIcon
                   aria-hidden="true"
                   className="block-5.5 inline-5.5"
@@ -120,7 +136,15 @@ function Rail(props: {
             {props.navigation.map((item) => {
               const label = t(item.key, { ns: item.moduleId });
               return (
-                <RailLink key={item.key} to={item.path} label={label}>
+                <RailLink
+                  key={item.key}
+                  to={item.path}
+                  label={label}
+                  description={
+                    item.description &&
+                    t(item.description, { ns: item.moduleId })
+                  }
+                >
                   {item.icon ? (
                     <item.icon
                       aria-hidden="true"
@@ -140,6 +164,7 @@ function Rail(props: {
                 to={settings}
                 section="/settings"
                 label={t("app.nav.settings")}
+                description={t("app.nav.settings.description")}
               >
                 <SettingsIcon
                   aria-hidden="true"

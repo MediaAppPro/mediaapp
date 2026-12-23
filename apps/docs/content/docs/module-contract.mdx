@@ -618,6 +618,7 @@ export default defineWebModule({
   navigation: [
     {
       key: "projects.nav.tasks",
+      description: "projects.nav.tasks.description",
       path: "/projects/tasks",
       permission: "projects.task.read",
       icon: ListChecksIcon,
@@ -635,6 +636,11 @@ export default defineWebModule({
 - A navigation entry may name an `icon`, a component that draws an SVG. The
   app draws the navigation; a module never draws its own. Without an icon the
   app shows the first letter of the entry's label.
+- A navigation entry may name a `description`: the key, starting with `<id>.`,
+  of a message with one line on what the page is for, in both languages. The
+  app shows it with the icon and the label in the card that opens beside the
+  entry in the rail. Without a description the card has the icon and the label
+  alone.
 - On sign-in the server tells the web app which modules are enabled and which
   permissions the user has, the workspace-scoped ones for the current
   workspace. The web app builds navigation and routes from that, and asks

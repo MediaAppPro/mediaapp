@@ -57,6 +57,11 @@ export { EmptyState } from "./components/empty-state.tsx";
 export { IconChip } from "./components/icon-chip.tsx";
 export { Input } from "./components/input.tsx";
 export { Logo } from "./components/logo.tsx";
+export {
+  HoverCard,
+  HoverCardContent,
+  HoverCardTrigger,
+} from "./components/hover-card.tsx";
 export { PageHeader, PageHeaderLabel } from "./components/page-header.tsx";
 export { PageTabs, pageTab } from "./components/page-tabs.tsx";
 export { CrossFade } from "./components/cross-fade.tsx";
