@@ -102,58 +102,9 @@ set its own `X-Forwarded-For`.
 
 ## Email
 
-Outgoing email is set once for the whole install, in `SMTP_URL` and
-`EMAIL_FROM`. Set both to turn email on. With neither set, the API works
-without email.
-
-While email is on, invitations are also emailed; without it, the inviter
-copies the link (see
-[Invitations](/docs/accounts-and-organizations#invitations)).
-
-```sh
-SMTP_URL=smtps://user:password@mail.example.com:465
-EMAIL_FROM=MediaApp <noreply@example.com>
-```
-
-- `smtps://` uses TLS from the start, on port 465 unless the URL names
-  another.
-- `smtp://` connects on port 587 unless the URL names another, then requires
-  STARTTLS. If the server does not offer it, sending fails.
-- `user:password@` is optional, for servers that need no sign-in. URL-encode
-  both parts: `@` becomes `%40` and `:` becomes `%3A`.
-- The server's certificate is checked. For an internal server with a
-  self-signed certificate, add `?tls=unverified`. To send with no TLS at all,
-  add `?tls=off`; it works only with `smtp://`.
-- `EMAIL_FROM` is an address, optionally with a name:
-  `noreply@example.com` or `MediaApp <noreply@example.com>`.
-
-A value that is not valid does not stop the API. Email stays off, and the
-API logs one line at startup naming the variable and what is wrong with it,
-never the value.
-
-For a mail server on the same machine, write `127.0.0.1`, not `localhost`:
-`smtp://127.0.0.1:1025?tls=off`. The mail client looks the name up itself,
-and `localhost` can fail to resolve and time out where `127.0.0.1` works.
-
-### Checking email from the web app
-
-Owners of an organization find **Settings → Email** in the web app. The page
-is read-only: email is changed only in the environment, followed by a
-restart. Admins and members do not see it.
-
-- **Status** is one of three: _Set up_ (both variables are set and valid),
-  _Not set up_ (neither is set) or _Not valid_ (a value is wrong, so email
-  is off; the API log names the variable and the reason). The page never
-  shows a value, not even the sender address.
-- **Send a test email to me** sends a short email to the address on your
-  own profile, in your profile's language (the organization's default
-  language when you have not chosen one). Nobody else can be chosen as the
-  recipient. It gives up after 15 seconds, and one owner can send one test
-  email every 30 seconds.
-- When the test email fails, the page says which step failed: connecting,
-  the secure connection (TLS), signing in, the sender, the recipient or the
-  message, with the mail server's reply code when it sent one. The server's
-  own reply text is not shown.
+Outgoing email is optional and set once for the whole install, in `SMTP_URL`
+and `EMAIL_FROM`. See [Email](/docs/email) for their values, what works
+without them and how to check them.
 
 ## Requirements
 

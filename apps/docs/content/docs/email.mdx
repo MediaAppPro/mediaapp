@@ -1,0 +1,97 @@
+---
+title: Email
+description: Setting up outgoing email, what works without it, and how to check it.
+---
+
+MediaApp sends email through a mail server (SMTP) of your choice. It is set
+once for the whole install, in the environment. Today it sends invitations and
+the test email.
+
+Email is optional. Set both variables to turn it on:
+
+```sh
+SMTP_URL=smtps://user:password@mail.example.com:465
+EMAIL_FROM=MediaApp <noreply@example.com>
+```
+
+The API reads them when it starts, so restart it after a change. Nothing in
+the web app changes them.
+
+## The mail server: `SMTP_URL`
+
+| Start of the URL | Connection                                                             | Default port |
+| ---------------- | ---------------------------------------------------------------------- | ------------ |
+| `smtps://`       | TLS from the start                                                     | 465          |
+| `smtp://`        | Starts without TLS, then requires STARTTLS; without it nothing is sent | 587          |
+
+- A port in the URL replaces the default one.
+- `user:password@` is optional, for servers that need no sign-in. URL-encode
+  both parts: `@` becomes `%40` and `:` becomes `%3A`.
+- For a mail server on the same machine, write `127.0.0.1`, not `localhost`:
+  the mail client looks the name up itself, and `localhost` can fail to
+  resolve and time out where `127.0.0.1` works.
+
+### TLS options
+
+TLS is required and the server's certificate is checked. One parameter at the
+end of the URL changes that:
+
+| Parameter         | Effect                                                                             |
+| ----------------- | ---------------------------------------------------------------------------------- |
+| none              | TLS, and the certificate must be valid                                             |
+| `?tls=unverified` | TLS, but any certificate is accepted, such as a self-signed one                    |
+| `?tls=off`        | No TLS: the message and the password travel unprotected. Works only with `smtp://` |
+
+Use the last two only for a server on your own network or machine:
+
+```sh
+SMTP_URL=smtp://user:password@mail.internal.example?tls=unverified
+SMTP_URL=smtp://127.0.0.1:1025?tls=off
+```
+
+## The sender: `EMAIL_FROM`
+
+An address, optionally with a name: `noreply@example.com` or
+`MediaApp <noreply@example.com>`. Your mail server must allow sending from it.
+
+## Without email
+
+With neither variable set, everything else in MediaApp works as usual, and
+nothing is sent. Whoever invites someone copies the invitation's link and
+sends it any way they like.
+
+The link does not depend on email: it is always shown, once, with a button
+that copies it, also when the invitation is emailed. So an email that does not
+arrive never stops an invitation. See
+[Invitations](/docs/accounts-and-organizations#invitations).
+
+A value that is not valid, or only one of the two set, does not stop the API.
+Email stays off, and the API logs one line when it starts, naming the variable
+and what is wrong with it, never the value.
+
+## Checking email from the web app
+
+**Settings → Email** shows whether email is set up and sends a test email. Only
+the owners of an organization see the page; admins and members do not. It is
+read-only.
+
+**Status** is one of three:
+
+| Status       | Meaning                                                                             |
+| ------------ | ----------------------------------------------------------------------------------- |
+| _Set up_     | Both variables are set and valid. It does not mean that the mail server was reached |
+| _Not set up_ | Neither variable is set                                                             |
+| _Not valid_  | A value is missing or wrong, so email is off. The API's log names the variable      |
+
+The page never shows a value, not even the sender's address.
+
+**Send a test email to me** works while the status is _Set up_. It sends a
+short email to the address on your own profile, in your profile's language, or
+in the organization's default language when you have not chosen one. Nobody
+else can be chosen as the recipient. It gives up after 15 seconds, and one
+owner can send one test email every 30 seconds.
+
+When the test email fails, the page says which step failed, with the mail
+server's reply code when it sent one: connecting, the secure connection (TLS),
+signing in, the sender, the recipient or the message. The server's own reply
+text is not shown.
