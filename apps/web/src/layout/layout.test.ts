@@ -14,7 +14,7 @@ const LOCALES = ["en", "ar"] as const;
 
 /** What shows that a page has drawn: its title, or its state's own line. */
 const READY: Partial<Record<LayoutPage, string>> = {
-  loading: '[role="status"]',
+  loading: 'main [role="status"]',
   failed: '[role="alert"]',
 };
 
