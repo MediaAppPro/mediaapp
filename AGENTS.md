@@ -65,6 +65,7 @@ bun install          # install everything
 docker compose up -d # PostgreSQL and Valkey; copy .env.example to .env first
 bun run dev          # api and web in watch mode
 bunx nx dev @mediaapp/docs   # docs site on port 3001
+bunx nx build @mediaapp/web  # build the web app, and the build id the API reads
 bun run check        # typecheck, lint, module-boundary lint, format check
 bun run format       # format with Prettier
 bun test             # tests on Bun

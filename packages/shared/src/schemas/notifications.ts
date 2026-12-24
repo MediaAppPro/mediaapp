@@ -181,7 +181,18 @@ export const notificationRoutes = defineRoutes({
   countUnread: {
     method: "GET",
     url: "/api/notifications/unread-count",
-    schema: { response: { 200: z.object({ count }) } },
+    schema: {
+      response: {
+        200: z.object({
+          count,
+          /**
+           * The server's build (see `bootstrapResponse`). It travels here
+           * because an open page asks for the count every minute.
+           */
+          build: id.optional(),
+        }),
+      },
+    },
   },
 
   markRead: {

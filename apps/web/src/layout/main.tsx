@@ -38,6 +38,8 @@ import type { ModuleState } from "../module-admin.ts";
 import { applyTheme } from "../preferences.ts";
 import { createAppRouter } from "../router.tsx";
 import type { SessionState } from "../session.ts";
+import { createUpdates } from "../updates.ts";
+import { tabStore } from "../workspace-choice.ts";
 import {
   history,
   item,
@@ -297,7 +299,7 @@ function fakeApi(mode: "answer" | "wait" | "fail"): Api {
       };
     }
     if (route === notificationRoutes.countUnread) {
-      return { count: page === "inbox-empty" ? 0 : 128 };
+      return { count: page === "inbox-empty" ? 0 : 128, build: "server" };
     }
     if (
       route === notificationRoutes.markRead ||
@@ -616,6 +618,9 @@ const inside: Partial<Record<LayoutPage, Inside>> = {
   // The account menu from the rail; below 1024px, "More" has its content.
   "account-menu": { path: "/items", bootstrap: owner(ALL), api: "answer" },
   more: { path: "/items", bootstrap: owner(ALL), api: "answer" },
+  // The server runs another build: the button on the rail, or in "More".
+  update: { path: "/", bootstrap: owner(ALL), api: "answer" },
+  "more-update": { path: "/", bootstrap: owner(ALL), api: "answer" },
 };
 
 /** A page before the app: the steps of the session. */
@@ -663,6 +668,12 @@ if (root && app) {
     i18n,
     installed.map((module) => module.id),
   );
+  const updates = createUpdates({
+    build: page === "update" || page === "more-update" ? "loaded" : undefined,
+    store: tabStore(),
+    reload: () => window.location.reload(),
+  });
+  updates.saw("server");
   const router = createAppRouter({
     modules: installed,
     bootstrap: app.bootstrap,
@@ -671,6 +682,7 @@ if (root && app) {
     api: fakeApi(app.api),
     loadModuleNames: async () => {},
     history: createMemoryHistory({ initialEntries: [app.path] }),
+    updates,
   });
   createRoot(root).render(
     <Mode>
@@ -686,6 +698,7 @@ if (root && app) {
   if (page === "account-menu") press("[data-account-trigger]");
   if (
     page === "more" ||
+    page === "more-update" ||
     page === "more-workspaces" ||
     page === "more-workspaces-manager"
   ) {

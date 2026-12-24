@@ -39,6 +39,7 @@ import {
   LogOutIcon,
   MessageSquareIcon,
   PaletteIcon,
+  RefreshCwIcon,
   SettingsIcon,
   UsersIcon,
 } from "lucide-react";
@@ -250,7 +251,8 @@ function ChoiceRow<T extends string>(props: {
  * The "More" sheet: the account menu's content (who is signed in, the
  * profile, the colour scheme and the language, the bug report and feedback
  * entries, "Sign out") with the destinations the bar has no room for. The
- * two report entries are always there. A report replaces the sheet's
+ * two report entries are always there. The update row comes first while the
+ * server runs another build (#49). A report replaces the sheet's
  * content; it does not open a second sheet.
  */
 function MoreSheet(props: {
@@ -261,6 +263,7 @@ function MoreSheet(props: {
   role: Role;
   user?: SessionUser;
   onSignOut?: () => Promise<void>;
+  onUpdate: (() => void) | null;
 }) {
   const { t } = useTranslation();
   const locale = useLocale();
@@ -292,9 +295,18 @@ function MoreSheet(props: {
       <SheetTrigger
         className={barItem}
         data-more-trigger=""
+        {...(props.onUpdate ? { "aria-label": t("app.nav.more.update") } : {})}
         {...(props.current || open ? { "data-current": "" } : {})}
       >
-        <EllipsisIcon aria-hidden="true" />
+        <span className="relative flex">
+          <EllipsisIcon aria-hidden="true" />
+          {props.onUpdate ? (
+            <span
+              aria-hidden="true"
+              className="absolute -inset-bs-0.5 -inset-e-1 block-2.5 inline-2.5 rounded-full bg-primary ring-2 ring-card in-data-current:bg-primary-foreground in-data-current:ring-primary"
+            />
+          ) : null}
+        </span>
         <span className="max-inline-full truncate">{label}</span>
       </SheetTrigger>
       <SheetContent showCloseButton={false}>
@@ -315,6 +327,24 @@ function MoreSheet(props: {
         ) : (
           <>
             <SheetTitle className="sr-only">{label}</SheetTitle>
+            {props.onUpdate ? (
+              <Block>
+                <button
+                  type="button"
+                  data-update=""
+                  className={sheetRow}
+                  onClick={props.onUpdate}
+                >
+                  <RefreshCwIcon aria-hidden="true" />
+                  <span className="flex min-inline-0 flex-1 flex-col py-2.5">
+                    <span className="font-semibold">{t("app.update")}</span>
+                    <span className="type-secondary text-muted-foreground">
+                      {t("app.update.description")}
+                    </span>
+                  </span>
+                </button>
+              </Block>
+            ) : null}
             <WorkspaceRows onDone={() => setOpen(false)} />
             <div className="flex items-center gap-3">
               <span
@@ -578,6 +608,8 @@ export function BottomBar(props: {
   items: boolean;
   /** The unread count on the Inbox entry; null before it is known. */
   unreadCount: number | null;
+  /** Loads the newer app; null while there is none. */
+  onUpdate: (() => void) | null;
   user?: SessionUser;
   onSignOut?: () => Promise<void>;
 }) {
@@ -640,6 +672,7 @@ export function BottomBar(props: {
               open={open}
               onOpenChange={setOpen}
               role={props.role}
+              onUpdate={props.onUpdate}
               {...(props.user ? { user: props.user } : {})}
               {...(props.onSignOut ? { onSignOut: props.onSignOut } : {})}
             />

@@ -128,6 +128,7 @@ import {
 import { listRoles } from "./role-admin.ts";
 import { ProfileSaver, createSaveProfile } from "./profile-saver.ts";
 import { Shell } from "./shell/shell.tsx";
+import type { Updates } from "./updates.ts";
 import {
   type AccessFilter,
   accessHistory,
@@ -186,6 +187,8 @@ interface AppContext {
   notificationKinds: NotificationKinds;
   /** The unread count. Absent where there is no session. */
   unread?: UnreadCount;
+  /** Whether the server runs another build. Absent where there is no session. */
+  updates?: Updates;
   /** Whether any module is turned on for the organization. */
   modulesOn: boolean;
   /** Whether the user sees the install's email status. */
@@ -245,6 +248,7 @@ function Root() {
         role={context.role}
         items={context.permissions.includes(ITEM_PERMISSIONS.read)}
         {...(context.unread ? { unread: context.unread } : {})}
+        {...(context.updates ? { updates: context.updates } : {})}
         {...(user ? { user } : {})}
         {...(context.signOut ? { onSignOut: context.signOut } : {})}
       />
@@ -818,9 +822,10 @@ export function createAppRouter(options: {
   /** Works in another workspace, by id (see `AppContext`). */
   switchWorkspace?: (id: string) => void;
   history?: RouterHistory;
+  updates?: Updates;
 }) {
   const { modules, bootstrap, user, signOut, history } = options;
-  const { api, loadModuleNames, switchWorkspace } = options;
+  const { api, loadModuleNames, switchWorkspace, updates } = options;
   const enabled = new Set(bootstrap.modules);
   const on = modules.filter((module) => enabled.has(module.id));
   const routeTree = createRouteTree({
@@ -876,8 +881,13 @@ export function createAppRouter(options: {
       ...(api
         ? {
             unread: createUnreadCount({
-              load: async () =>
-                (await api(notificationRoutes.countUnread)).count,
+              load: async () => {
+                const { count, build } = await api(
+                  notificationRoutes.countUnread,
+                );
+                updates?.saw(build);
+                return count;
+              },
             }),
           }
         : {}),
@@ -893,6 +903,7 @@ export function createAppRouter(options: {
       ...(signOut ? { signOut } : {}),
       ...(api ? { api } : {}),
       ...(loadModuleNames ? { loadModuleNames } : {}),
+      ...(updates ? { updates } : {}),
     },
     ...(history ? { history } : {}),
   });

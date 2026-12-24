@@ -36,6 +36,7 @@ import {
   settleWorkspace,
   signOut,
 } from "./session.ts";
+import type { Updates } from "./updates.ts";
 import type { WorkspaceChoice } from "./workspace-choice.ts";
 import { SessionRefresh } from "./refresh.ts";
 
@@ -119,6 +120,8 @@ export interface SessionOptions {
    * step could not load. Without it, as in tests, nothing is reported.
    */
   errors?: Pick<ErrorSink, "identify" | "report">;
+  /** Told the server's build whenever an answer carries it (#49). */
+  updates?: Updates;
 }
 
 /** Who is signed in at a step, for the tags of error reports. */
@@ -205,7 +208,7 @@ export async function open(
     await applyProfile(options.i18n, state.user);
   }
   if (state.status !== "ready") return { state, router: null };
-  const { i18n, modules, api, history, workspace } = options;
+  const { i18n, modules, api, history, workspace, updates } = options;
   const ready = workspace
     ? await settleWorkspace(
         api,
@@ -215,6 +218,7 @@ export async function open(
       )
     : state;
   const { user, bootstrap } = ready;
+  updates?.saw(bootstrap.build);
   const leave = options.leave ?? leaveToStart;
   const installed = new Set(modules.map((module) => module.id));
   await loadModuleMessages(
@@ -240,6 +244,7 @@ export async function open(
       ? { switchWorkspace: (id: string) => workspace.choose(user.id, id) }
       : {}),
     ...(history ? { history } : {}),
+    ...(updates ? { updates } : {}),
   });
   await router.load();
   return { state: ready, router };

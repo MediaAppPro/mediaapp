@@ -9,6 +9,8 @@
 //
 // The profile: "My teams" comes from one request.
 //
+// The update button: a press reloads the page, and it does not loop.
+//
 // Page tabs: they stay while their pages change, the new page is there at
 // once and only fades, and a row that does not fit scrolls.
 import { fileURLToPath } from "node:url";
@@ -126,6 +128,30 @@ describe("the rail's menus", () => {
       });
     }
   }, 60_000);
+});
+
+describe("the update button", () => {
+  for (const [name, width] of [
+    ["update", 1280],
+    ["more-update", 390],
+  ] as const) {
+    it(`reloads the page once pressed, and does not come back for the same build, at ${width}`, async () => {
+      await opened(name, "en", width, async (page) => {
+        const button = page.locator("[data-update]");
+        await button.waitFor();
+        // Only a press reloads: the page is still the one that was opened.
+        const loads = () =>
+          page.evaluate(() => performance.getEntriesByType("navigation"));
+        expect(await loads()).toMatchObject([{ type: "navigate" }]);
+        await Promise.all([page.waitForEvent("load"), button.click()]);
+        await page.waitForSelector("h1", { timeout: 30_000 });
+        expect(await loads()).toMatchObject([{ type: "reload" }]);
+        // The server's build has arrived again by now; the page is the same.
+        await page.waitForTimeout(500);
+        expect(await button.count()).toBe(0);
+      });
+    }, 60_000);
+  }
 });
 
 describe("the rail's cards", () => {

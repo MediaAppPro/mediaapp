@@ -6,6 +6,8 @@ dist/
 build/
 out/
 *.tsbuildinfo
+# The id of the last web build, read by the API (apps/web/build.ts)
+/build-id
 
 # Nx
 .nx/cache/

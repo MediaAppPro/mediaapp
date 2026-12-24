@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "node build.ts",
     "preview": "vite preview",
     "typecheck": "tsc -p tsconfig.json"
   },
@@ -33,6 +33,14 @@
   "nx": {
     "tags": [
       "type:web"
-    ]
+    ],
+    "targets": {
+      "build": {
+        "outputs": [
+          "{projectRoot}/dist",
+          "{workspaceRoot}/build-id"
+        ]
+      }
+    }
   }
 }
