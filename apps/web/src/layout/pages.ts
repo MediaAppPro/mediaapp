@@ -57,6 +57,8 @@ export const LAYOUT_PAGES = [
   "profile-member",
   "account-menu",
   "more",
+  "update",
+  "more-update",
   "sign-in",
   "setup",
   "invitation",

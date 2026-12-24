@@ -153,6 +153,36 @@ describe("bootstrap response", () => {
     });
   });
 
+  it("carries the build id once signed in, and only then", async () => {
+    const build = "0198f2c4-7b8e-7a51-9b3c-2f4d6e8a0c99";
+    const count = "/api/notifications/unread-count";
+    expect((await get(owner)).json()).not.toHaveProperty("build");
+    const built = buildTestApp(database.client, cache, { buildId: build });
+    try {
+      for (const url of [URL, count]) {
+        const signedIn = await built.inject({
+          url,
+          headers: { cookie: owner },
+        });
+        expect(signedIn.json()).toMatchObject({ build });
+      }
+      for (const url of [
+        URL,
+        count,
+        "/health",
+        "/api/setup",
+        "/api/error-reporting",
+        "/api/auth/get-session",
+      ]) {
+        const response = await built.inject({ url });
+        expect(response.body).not.toContain(build);
+        expect(JSON.stringify(response.headers)).not.toContain(build);
+      }
+    } finally {
+      await built.close();
+    }
+  });
+
   it("lists enabled modules in installation order, and their permissions for the role", async () => {
     for (const id of ["tasks", "notes"]) {
       expect((await setEnabled(id, true)).statusCode).toBe(200);

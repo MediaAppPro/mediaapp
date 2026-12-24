@@ -42,6 +42,9 @@ dark/Arabic for each of four screens), which are not kept in the repository.
   profile and, for whoever is shown them, the settings; appearance and
   language, each a choice in its row; "Report a bug" and "Send feedback";
   "Sign out". The two feedback entries are always present, as on desktop.
+- While a newer version of the app is ready, "More" carries a dot and its
+  sheet starts with the "Update" row (#49). On desktop the same action is a
+  round button in the rail, above the inbox.
 - The page header is one row: logo tile (44px), page title (20px) with one
   muted line under it, and at most two round buttons. Page-level tabs go
   under it as a full-width segmented control, which scrolls sideways in one

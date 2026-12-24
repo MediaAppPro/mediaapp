@@ -52,6 +52,11 @@ export interface AuthServices {
   multiTenant: boolean;
   /** The install's outgoing email. Absent means not configured. */
   email?: EmailService;
+  /**
+   * The web build this API was deployed with (#49), told only to someone
+   * signed in. Absent in development.
+   */
+  buildId?: string;
   /** Spaces out each owner's test emails. Defaults to one kept in Valkey. */
   testEmailCooldown?: Cooldown;
   onCacheError?: (operation: string, error: unknown) => void;

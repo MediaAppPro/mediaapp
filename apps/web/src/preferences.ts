@@ -33,7 +33,8 @@ export function deviceStore(): Store | undefined {
   }
 }
 
-function read(store: Store | undefined, key: string): string | null {
+/** What is kept under `key`, or null, also when storage is blocked. */
+export function read(store: Store | undefined, key: string): string | null {
   try {
     return store?.getItem(key) ?? null;
   } catch {
@@ -41,7 +42,12 @@ function read(store: Store | undefined, key: string): string | null {
   }
 }
 
-function write(store: Store | undefined, key: string, value: string | null) {
+/** Keeps `value` under `key`; null removes it. */
+export function write(
+  store: Store | undefined,
+  key: string,
+  value: string | null,
+) {
   try {
     if (value === null) store?.removeItem(key);
     else store?.setItem(key, value);

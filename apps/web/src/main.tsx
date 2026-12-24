@@ -11,6 +11,7 @@ import { directionOf, resolveLocale } from "./locale.ts";
 import { installed } from "./modules.ts";
 import { deviceStore, readLocale } from "./preferences.ts";
 import { INVITATION_PATH, invitationLinkOf, loadStart } from "./session.ts";
+import { createUpdates } from "./updates.ts";
 import { createWorkspaceChoice, tabStore } from "./workspace-choice.ts";
 
 // Error reporting (#140). From here on, the first errors are kept until
@@ -69,6 +70,11 @@ if (i18n && root) {
     api: createApi(send, workspace.current, workspace.drop),
     workspace,
     errors,
+    updates: createUpdates({
+      build: import.meta.env.VITE_BUILD_ID,
+      store: tabStore(),
+      reload: () => window.location.reload(),
+    }),
     // One history for the page: the app builds a new router when the
     // session changes (a module turned on or off), and each would otherwise
     // wrap the browser's history again and never let go of it.

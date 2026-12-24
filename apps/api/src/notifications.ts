@@ -60,6 +60,7 @@ export function registerNotifications(
           registry,
           await recipient(request),
         ),
+        ...(services.buildId ? { build: services.buildId } : {}),
       };
     },
   });

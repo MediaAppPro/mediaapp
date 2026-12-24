@@ -16,10 +16,12 @@ import type { NavigationItem } from "../navigation.ts";
 import { type UnreadCount, useUnreadCount } from "../notifications/count.ts";
 import { InboxButton } from "../notifications/panel.tsx";
 import { settingsHome, useSettingsTabs } from "../settings-tabs.ts";
+import { type Updates, useUpdate } from "../updates.ts";
 import { AccountMenu } from "./account-menu.tsx";
 import { BottomBar } from "./bottom-bar.tsx";
 import { PageFrame } from "./page-frame.tsx";
 import { RailCard } from "./rail-card.tsx";
+import { UpdateButton } from "./update-button.tsx";
 import { ReportDialog, type ReportKind } from "./feedback.tsx";
 import { RailSwitcher } from "./workspace-switcher.tsx";
 
@@ -77,7 +79,8 @@ function RailLink(props: {
  * The icon rail: the logo and the workspace switcher, the navigation with
  * the sliding indicator on the current page, and at its end what is the
  * person's own: the inbox with its unread count, and the account menu, which
- * has the bug report and feedback entries.
+ * has the bug report and feedback entries. The update button is above them
+ * while the server runs another build (#49).
  */
 function Rail(props: {
   navigation: readonly NavigationItem[];
@@ -87,6 +90,8 @@ function Rail(props: {
   user?: SessionUser;
   onSignOut?: () => Promise<void>;
   onReport: (kind: ReportKind) => void;
+  /** Loads the newer app; null while there is none. */
+  onUpdate: (() => void) | null;
 }) {
   const { t } = useTranslation();
   const settings = settingsHome(props.role, useSettingsTabs());
@@ -177,6 +182,7 @@ function Rail(props: {
         </nav>
       </div>
       <div className="flex shrink-0 flex-col items-center gap-2">
+        {props.onUpdate ? <UpdateButton onUpdate={props.onUpdate} /> : null}
         <InboxButton count={props.unreadCount} />
         <AccountMenu
           role={props.role}
@@ -205,12 +211,16 @@ export function Shell(props: {
   items: boolean;
   /** The unread count. Absent where there is no session. */
   unread?: UnreadCount;
+  /** Whether a newer app is ready. Absent where there is no session. */
+  updates?: Updates;
   user?: SessionUser;
   onSignOut?: () => Promise<void>;
 }) {
+  const { t } = useTranslation();
   const [report, setReport] = useState<ReportKind | null>(null);
   const small = useSmallScreen();
   const unreadCount = useUnreadCount(props.unread);
+  const onUpdate = useUpdate(props.updates);
   const account = {
     ...(props.user ? { user: props.user } : {}),
     ...(props.onSignOut ? { onSignOut: props.onSignOut } : {}),
@@ -228,6 +238,7 @@ export function Shell(props: {
           items={props.items}
           unreadCount={unreadCount}
           onReport={setReport}
+          onUpdate={onUpdate}
           {...account}
         />
       )}
@@ -248,11 +259,16 @@ export function Shell(props: {
           role={props.role}
           items={props.items}
           unreadCount={unreadCount}
+          onUpdate={onUpdate}
           {...account}
         />
       ) : (
         <ReportDialog kind={report} onClose={() => setReport(null)} />
       )}
+      {/* Said once when the button appears, wherever the focus is. */}
+      <p role="status" className="sr-only">
+        {onUpdate ? t("app.update.description") : null}
+      </p>
     </Entrance>
   );
 }

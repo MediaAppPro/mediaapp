@@ -184,3 +184,17 @@ The role created by `docker compose` for development also has `CREATEDB`,
 because each test file creates and drops a database of its own. `CREATEDB` is
 for development and CI only. Do not grant it to the role a production
 installation uses.
+
+## New builds of the web app
+
+`bunx nx build @mediaapp/web` builds the web app into `apps/web/dist` and
+writes the build's id to the file `build-id` at the root of the repository.
+Deploy the two together: the API reads the file when it starts, so restart it
+after the new files are in place. The id is random and says nothing about the
+version, and the API gives it only to people who are signed in. When the API
+runs another build than an open page, that page shows an **Update** button
+within about a minute, above the inbox (on a phone, in **More**). Pressing it
+reloads the page; the app never reloads on its own, so nobody loses what they
+are typing. Your web server may keep the files in `assets/` for a long time,
+but must send `index.html` with `Cache-Control: no-cache`, so that a reload
+gets the new app.

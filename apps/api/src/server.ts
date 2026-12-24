@@ -23,6 +23,7 @@ import {
   syncMultiTenant,
 } from "@mediaapp/core/host";
 import { buildApp } from "./app.ts";
+import { readBuildId } from "./build-id.ts";
 import { browserErrorReportingOf, readRelease } from "./error-reporting.ts";
 import { installed } from "./modules.ts";
 
@@ -43,6 +44,7 @@ const database = createDatabase({
 // fails fast while Valkey is unreachable.
 const cache = createCache(env.cacheUrl, { failFast: true });
 
+const buildId = readBuildId();
 const port = Number(process.env["PORT"] ?? 3000);
 const host = process.env["HOST"] ?? "0.0.0.0";
 // Required in production; loadEnv refuses to start without it.
@@ -76,6 +78,7 @@ const app = buildApp(
     }),
     multiTenant: env.multiTenant,
     email,
+    ...(buildId ? { buildId } : {}),
     onCacheError,
     // Outside production, warn about module transactions that stay open.
     ...(process.env["NODE_ENV"] === "production"

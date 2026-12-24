@@ -37,6 +37,7 @@ export function registerBootstrap(
         )),
         workspace: workspace ?? null,
         emailSettings: mayReadEmailStatus(services, role),
+        ...(services.buildId ? { build: services.buildId } : {}),
       };
     },
   });
