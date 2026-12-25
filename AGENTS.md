@@ -135,10 +135,12 @@ refreshes the graph, but it does not typecheck or check formatting.
 2. **Modules never import each other,** on either side. They talk through
    events and capabilities whose interfaces and schemas live in
    `packages/shared/src/contracts`, named after the capability, never after
-   the module. A module never queries another module's tables and never adds
-   a foreign key to them. Foreign keys to core's organization and user
-   tables are allowed, but never to core's items table: a module stores an
-   item's id as a plain value.
+   the module. A module never queries another module's raw tables and never
+   adds a foreign key to them. It may `SELECT` only from a read-only view the
+   other module lists under `publishes` and it lists under `reads`, while that
+   module is enabled, and must handle that module being absent or disabled.
+   Foreign keys to core's organization and user tables are allowed, but never
+   to core's items table: a module stores an item's id as a plain value.
 3. **Every module has a manifest.** The server package exports one
    `defineModule(...)`; a web package exports one `defineWebModule(...)`.
    A module lists the capabilities it can use under `uses`; it may never
@@ -222,7 +224,9 @@ refreshes the graph, but it does not typecheck or check formatting.
   before doing anything slow.
 - No external I/O inside a transaction: no HTTP calls, no storage, no AI
   providers, no waiting on a queue.
-- No capability calls inside a transaction.
+- No module-to-module capability calls inside a transaction. A core function
+  marked as transaction-safe (creating an item is the first) may run inside a
+  module's transaction when the module passes its transaction.
 - Slow work follows one pattern: transaction 1 records the intent and
   enqueues a job through the outbox; the job does the external work with no
   transaction open; transaction 2 records the result.

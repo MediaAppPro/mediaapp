@@ -3,7 +3,7 @@ title: Module contract
 description: What a module is, what it may touch, and how modules cooperate without depending on each other.
 ---
 
-Status: **approved v0.6.** All decisions so far are recorded in section 17. Code samples show intent, not final signatures.
+Status: **approved v0.7.** All decisions so far are recorded in section 17. Code samples show intent, not final signatures. What v0.7 adds is not built yet; the core changes are listed in issue #172.
 
 ## 1. Purpose
 
@@ -26,15 +26,24 @@ The contract exists to keep three promises:
 
 ## 2. Terms
 
-| Term           | Meaning                                                                                                                            |
-| -------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| **Core**       | Auth, organizations, workspaces, permissions, settings, events, workflows, items, search, the module registry. Always present.     |
-| **Workspace**  | A named division of an organization, defined by the organization. Every organization has at least one (section 20).                |
-| **Module**     | A unit of product functionality, such as Projects or Review.                                                                       |
-| **Capability** | A named interface that a module or core provides and others may use, such as `work-items`. A capability is not tied to one module. |
-| **Provider**   | The module (or core default) that implements a capability in this build. An optional capability may have none.                     |
-| **Installed**  | The module's code is part of this build. Decided at build time.                                                                    |
-| **Enabled**    | The module is switched on for one organization. Stored in the database.                                                            |
+| Term              | Meaning                                                                                                                            |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| **Core**          | Auth, organizations, workspaces, permissions, settings, events, workflows, items, search, the module registry. Always present.     |
+| **Workspace**     | A named division of an organization, defined by the organization. Every organization has at least one (section 20).                |
+| **Module**        | A unit of product functionality, such as Projects or Review.                                                                       |
+| **Capability**    | A named interface that a module or core provides and others may use, such as `work-items`. A capability is not tied to one module. |
+| **Provider**      | The module (or core default) that implements a capability in this build. An optional capability may have none.                     |
+| **Installed**     | The module's code is part of this build. Decided at build time.                                                                    |
+| **Enabled**       | The module is switched on for one organization. Stored in the database.                                                            |
+| **Primary owner** | The one owner of an organization who turns modules on and off. Defined below.                                                      |
+
+**The primary owner.** Every organization has exactly one primary owner: the
+person who created it.
+
+- Only the primary owner can pass the title on, and only to another owner.
+- Until it is passed on, the primary owner cannot be removed, be given a lower
+  role, or have their account deleted.
+- Its only special right for now is turning modules on and off (section 7).
 
 ## 3. Package layout
 
@@ -97,6 +106,9 @@ export default defineModule({
   },
   uses: ["assets"], // capabilities it can use if present
 
+  publishes: ["task_status"], // read-only views this module keeps stable
+  reads: ["review.approvals"], // published views of other modules it uses
+
   permissions: [
     // scope and defaultRoles: see section 20
     {
@@ -143,6 +155,12 @@ Rules:
 - **`uses` is always optional.** A module may not require another module. If a
   used capability is absent, the feature that needs it is hidden or returns an
   empty result. Core capabilities are always present and are not listed.
+- **`publishes` lists the module's read-only views** that other modules may
+  read. The module promises to keep them stable, and CI checks that every
+  published view still exists.
+- **`reads` lists the views of other modules this module uses,** each as
+  `<module-id>.<view>`. Like `uses`, it is always optional: the module works
+  when the other module is absent or disabled (section 10).
 - **`id` is permanent.** It appears in the database schema name, routes,
   permission keys and stored workflow definitions.
 - **Some ids are reserved.** A module may not take the first part of one of
@@ -179,18 +197,19 @@ Rules:
 A module receives everything through `ctx`. It never imports a database pool,
 a cache client or another module directly.
 
-| Member                                | Purpose                                                            |
-| ------------------------------------- | ------------------------------------------------------------------ |
-| `ctx.db.tx(fn)`                       | Run `fn` in a short transaction scoped to the current organization |
-| `ctx.events.emit(name, payload)`      | Publish an event through the outbox; called inside a transaction   |
-| `ctx.capability(name)`                | Get a capability, or `undefined` if its provider is not enabled    |
-| `ctx.can(permission, { workspace }?)` | Ask core whether the current user may do something (section 20)    |
-| `ctx.settings.get()`                  | Read this module's settings for the current organization           |
-| `ctx.queue(name)`                     | Enqueue a job on one of the module's own queues                    |
-| `ctx.notify(type, input)`             | Notify users through the outbox; called inside a transaction       |
-| `ctx.log`                             | Logger with module and request context                             |
-| `ctx.org`, `ctx.user`                 | Current organization and user                                      |
-| `ctx.workspace`                       | Current workspace, or `undefined` (section 20)                     |
+| Member                                | Purpose                                                                                                  |
+| ------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `ctx.db.tx(fn)`                       | Run `fn` in a short transaction scoped to the current organization                                       |
+| `ctx.events.emit(name, payload)`      | Publish an event through the outbox; called inside a transaction                                         |
+| `ctx.capability(name)`                | Get a capability, or `undefined` if its provider is not enabled                                          |
+| `ctx.reads(view)`                     | The name of another module's published view, or `null` if that module is absent or disabled (section 10) |
+| `ctx.can(permission, { workspace }?)` | Ask core whether the current user may do something (section 20)                                          |
+| `ctx.settings.get()`                  | Read this module's settings for the current organization                                                 |
+| `ctx.queue(name)`                     | Enqueue a job on one of the module's own queues                                                          |
+| `ctx.notify(type, input)`             | Notify users through the outbox; called inside a transaction                                             |
+| `ctx.log`                             | Logger with module and request context                                                                   |
+| `ctx.org`, `ctx.user`                 | Current organization and user                                                                            |
+| `ctx.workspace`                       | Current workspace, or `undefined` (section 20)                                                           |
 
 `ctx.notify(type, { to, teams, params, target, groupKey, workspace })` writes one
 outbox row in the open transaction and sends nothing itself. Core's delivery
@@ -233,9 +252,14 @@ anything slow.
   no organization data.
 - **No external I/O inside a transaction:** no HTTP calls, no storage, no AI
   providers, no waiting on a queue.
-- **No capability calls inside a transaction.** The other side may open its
-  own transaction, and nested waits on the connection pool can deadlock under
-  load.
+- **No module-to-module capability calls inside a transaction.** The other
+  side may open its own transaction, and nested waits on the connection pool
+  can deadlock under load.
+- **A core function marked as transaction-safe may run inside a module's
+  transaction,** when the module passes its transaction to it. The function
+  then opens none of its own, and its changes succeed or fail together with
+  the module's. Creating an item is the first such function. A core function
+  without the mark is called outside a transaction.
 - A data change and the outbox row for its event are written in the same
   transaction.
 
@@ -265,6 +289,9 @@ export const installed = [projects, monitoring];
 (`org_id`, `module_id`, `enabled`, timestamps), cached in Valkey and
 invalidated on change.
 
+A module is enabled or disabled for the whole organization, and only the
+organization's primary owner may do it.
+
 Core enforces enabled state; modules do not check it themselves:
 
 | Where               | Behavior when the module is disabled for the organization             |
@@ -273,6 +300,7 @@ Core enforces enabled state; modules do not check it themselves:
 | Jobs                | Handled by each job's `whenDisabled` policy (section 8)               |
 | Event subscriptions | Event is not delivered to the module and is not stored for later      |
 | Capabilities        | `ctx.capability()` returns `undefined` to other modules               |
+| Published views     | `ctx.reads()` returns `null` to other modules                         |
 | Web app             | Navigation and routes are hidden; the module's code is not downloaded |
 
 Further rules:
@@ -281,9 +309,9 @@ Further rules:
   has enabled it. The schema is the same for everyone.
 - Disabling keeps the module's data. Enabling again restores it. Deleting a
   module's data is a separate, explicit admin action.
-- Before an admin confirms disabling, core shows how much pending work the
-  module has (held jobs, transfers in progress). This informs; it does not
-  block.
+- Before the primary owner confirms disabling, core shows the dependency
+  report (section 14) and how much pending work the module has (held jobs,
+  transfers in progress). This informs; it does not block.
 
 ## 8. Jobs of a disabled module
 
@@ -327,8 +355,9 @@ rules keep it correct after it is enabled again.
 
 1. **References are resolved when read.** A module stores another
    capability's id as a plain value. Each time it shows or uses that
-   reference, it asks the capability and handles "not found" and "capability
-   absent". This needs no repair step.
+   reference, it asks the capability, or reads the published view it declared
+   under `reads`, and handles "not found" and "absent". This needs no repair
+   step.
 2. **Copied or computed data is reconciled in `onEnable`.** Anything a module
    derives from another capability's data (a cached title, a counter, a
    denormalized status) must be rebuilt from the source when the module is
@@ -358,8 +387,9 @@ the contract.
 
 ## 10. How modules talk
 
-There are two channels. Both are defined in `packages/shared/src/contracts`,
-named after the capability, never after the module.
+There are three channels. Events and capabilities are defined in
+`packages/shared/src/contracts`, named after the capability, never after the
+module. Published views are declared in the manifests.
 
 ### Events (asynchronous)
 
@@ -385,8 +415,9 @@ Used to tell others that something happened.
   ignores an event older than what it already has, as section 9 requires for
   reconciliation.
 - An event tells a module that something changed; the handler reads what it
-  needs from the database (another module's data through its capability), which
-  already holds it, because the event was written in the same transaction.
+  needs from the database (another module's data through its capability or a
+  published view), which already holds it, because the event was written in the
+  same transaction.
 - Payload schemas only gain optional fields. A breaking change is a new
   version of the event, published alongside the old one for a transition
   period.
@@ -402,8 +433,31 @@ const tasks = workItems ? await workItems.listForUser(userId) : [];
 
 - The caller must handle `undefined`.
 - A capability call runs in the caller's request and organization context, and
-  never inside the caller's transaction.
+  never inside the caller's transaction. The one exception is a core function
+  marked as transaction-safe (section 6).
 - Only the owning module writes its data; others ask it through a capability.
+
+### Published views (read-only)
+
+Used to read another module's data in a query of one's own, for example to
+join it.
+
+- The owning module lists the view under `publishes` and keeps it stable. The
+  reading module lists it under `reads` (section 4).
+- A module may `SELECT` only from a view that is declared on both sides, of a
+  module that is enabled for the organization.
+- The reading module asks `ctx.reads("<module-id>.<view>")`. It returns the
+  view's name, or `null` when that module is absent from the build or disabled
+  for the organization. A module queries a view only with a non-null result,
+  and must handle `null`.
+- A published view is created `WITH (security_invoker = true)` and exposes
+  `org_id`, so the organization policy of the tables under it applies to
+  whoever reads it. At startup core checks that every view listed under
+  `publishes` exists and has that option, and refuses to start otherwise.
+- A view is for reading only. Everything else in the other module's schema
+  stays private.
+
+Core publishes a view of its own, of items (section 11).
 
 ### Routes
 
@@ -421,7 +475,9 @@ A workspace-level module route carries `config: { workspace: "required" }`
 
 ### What is never allowed
 
-- Querying another module's tables.
+- Querying another module's raw tables, or a view of it that is not both
+  published by that module and declared under `reads`.
+- Querying core's raw items table (section 11).
 - Foreign keys between modules.
 - Importing another module's code or types. Shared types live in the contract.
 
@@ -435,10 +491,14 @@ video, a reel, a podcast, a promo, a clip. It is the unit the product is built
 around. Items live in core, so every module can work on the same items with
 any other module disabled.
 
-**What core holds.** The thin record: title, type, programme with season and
-episode, what the item was made from and how, who created it, when, and the
-history of its changes. Core owns these fields and is the only writer of its
-tables.
+**What core holds.** The thin record: title, one short description, type,
+programme with season and episode, what the item was made from and how, who
+created it, when, and the history of its changes. Core owns these fields and
+is the only writer of its tables.
+
+**The record is fixed.** Core has no custom fields, and the record gains no
+others. A module keeps its own fields in its own tables. Programmes stay as
+they are.
 
 **The `items` capability.** Core declares and provides it. It is always
 present; modules use it without listing it under `uses`. It offers:
@@ -451,7 +511,18 @@ present; modules use it without listing it under `uses`. It offers:
 | `update(id, patch)`                    | Change core fields as the current user                                     |
 | `lineage(id)`                          | What the item was made from, and everything made from it, at every depth   |
 
+`create` is transaction-safe: a module may call it inside its own transaction
+by passing that transaction, so an item and the module's rows about it are
+saved together or not at all (section 6).
+
 Its HTTP side is the capability route `/api/items/...`, registered by core.
+
+**Reading items in a query.** Core publishes a read-only view of items. It
+applies the trash and visibility rules, so it leaves out items in the trash
+and items the reader may not see. A module may join it in its own queries,
+with nothing to declare under `reads`. The view carries the home workspace's id
+only when the reader can open that workspace; otherwise the column is null, as
+in the capability. A module never reads core's raw items table.
 
 **Events.** Core emits, through the outbox, in the same transaction as the
 change:
@@ -484,10 +555,14 @@ its own schema, in a table with an `item_id` column that holds the item's id
 as a plain value. There is no foreign key to core's items table, and none to
 another module's tables. The usual shape is one table keyed by (`org_id`,
 `item_id`), or a child table with an index on (`org_id`, `item_id`). The
-module reads core fields through the capability when it shows them, and
-handles "not found" (section 9, rule 1). A module that keeps a copy of a core
-field, such as a title for sorting, rebuilds it in `onEnable` (section 9,
-rule 2).
+module reads core fields through the capability or the items view when it
+shows them, and handles "not found" (section 9, rule 1). A module that keeps a
+copy of a core field, such as a title for sorting, rebuilds it in `onEnable`
+(section 9, rule 2).
+
+**Records without an item.** A module's record may exist without an item, for
+example a task that belongs to no item. Its `item_id` is then null, so the
+column is nullable in such a table.
 
 Foreign keys to core's organization and user tables stay allowed. Items are
 the exception, for three reasons: a delete in core must never be blocked or
@@ -497,10 +572,10 @@ enabled when the item changed.
 
 **When an item is deleted.** Moving an item to the trash changes nothing in
 the modules: their data stays, and they hide the item where they list it (they
-learn of it from `items.item.trashed`, or from `get` when they read it).
-Restoring brings everything back. When the item is removed for good, each
-module deletes its own data for that item on `items.item.deleted`; the handler
-is idempotent. A module that was disabled at that moment does not receive the
+learn of it from `items.item.trashed`, or from `get` when they read it; the
+items view leaves it out). Restoring brings everything back. When the item is
+removed for good, each module deletes its own data for that item on
+`items.item.deleted`; the handler is idempotent. A module that was disabled at that moment does not receive the
 event, so in `onEnable` it asks the capability which of the item ids it holds
 still exist, in the trash or not, and deletes the rest. A handler that writes
 a module's data for an item first checks through the capability that the item
@@ -508,9 +583,14 @@ has not been removed for good, so an event delivered late does not bring that
 data back. Items made from a deleted item are not deleted: they keep the id
 of what they were made from, and the item page shows the source as deleted.
 
-**The web side.** A module's web package may add a panel to the item page
-with `itemPanels` in its web manifest (section 15). The panel loads its own
-data from the module's API. It is not shown while the module is disabled.
+**The web side.** A module's web package may add two things through its web
+manifest (section 15), neither shown while the module is disabled:
+
+- **A panel on the item page,** with `itemPanels`. It is a short summary with a
+  link to the module's own page, and loads its own data from the module's API.
+  Heavy tools live only on the module's page.
+- **A column in the item list,** with `itemColumns`. Sorting and filtering by a
+  module's data happen on that module's pages, not in the general item list.
 
 ### The `search` capability
 
@@ -594,16 +674,23 @@ organizations and no rows visible outside a transaction.
   Editing the definition creates a new version and does not change running
   instances.
 
-When an admin asks to disable a module for an organization, core:
+Disabling is a guided operation. When the organization's primary owner asks to
+disable a module, core:
 
 1. Finds active workflow versions and running workflow instances in that
-   organization that reference any of the module's step types.
-2. If there are none, disables the module and runs `onDisable`.
-3. If there are some, refuses with `error.module.in_use` and returns the list.
-   The admin changes the active workflows, and waits for or cancels the
-   running instances.
+   organization that reference any of the module's step types. If there are
+   some, it refuses with `error.module.in_use` and returns the list. The
+   active workflows are changed, and the running instances finish or are
+   cancelled, before the module can be disabled.
+2. Shows the dependency report: the other enabled modules that declare one of
+   this module's views under `reads`, and which views. The report informs; it
+   does not block.
+3. Waits for the primary owner to confirm.
+4. Repeats the check of step 1 in the same transaction as the change, then
+   disables the module and runs `onDisable`. The module's data is kept.
 
-This is the only check that can block disabling. A module cannot add its own.
+The workflow check is the only one that can block disabling. A module cannot
+add its own.
 
 ### Guarantee under concurrency
 
@@ -690,7 +777,11 @@ export default defineWebModule({
 - A module may add a panel to the item page with `itemPanels` (section 11).
   The app draws the page and places the panels; each panel loads its own data
   from its module's API, so a slow panel does not hold up the page. A panel is
-  not shown while its module is disabled.
+  a short summary with a link to the module's own page, and is not shown while
+  its module is disabled.
+- A module may add a column to the item list with `itemColumns` (section 11).
+  The list does not sort or filter by it. A column is not shown while its
+  module is disabled.
 
 ## 16. At most one provider per capability
 
@@ -735,13 +826,16 @@ per organization and changed in the admin panel.
 | D7  | Routes                                               | `/api/m/<module-id>` for module routes; fixed `/api/<capability>` routes owned by the contract                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | D8  | Jobs of a disabled module                            | Per-job policy: `expire`, `resume` or `hold`. Required on every job, no default. `resume` continues authorized work automatically; `hold` needs an explicit user decision                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | D9  | Provider selection                                   | Never two providers. Required capabilities have exactly one; optional ones have zero or one. No priorities, no per-organization choice                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| D10 | Transactions                                         | Short and explicit; no external I/O or capability calls inside                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| D10 | Transactions                                         | Short and explicit; no external I/O and no module-to-module capability calls inside. Core functions marked as transaction-safe, creating an item first, may run inside when the module passes its transaction                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | D11 | Stale data after disabling                           | References resolved on read; derived data reconciled in `onEnable`. The module is usable during reconciliation, unreconciled data is read from source or shown as updating, and newer events win over reconciliation                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | D12 | Workflow concurrency                                 | Shared lock and versioned definitions; guarantee fixed now, built with the engine                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| D13 | Items                                                | In core, with the `items` capability and its events. Modules attach data by `item_id` as a plain value, with no foreign key into core's items table. The trash changes nothing in modules; on removal for good each module deletes its own data on `items.item.deleted`, or in `onEnable` if it was disabled. Items made from a deleted item are not deleted                                                                                                                                                                                                                                                                                                                                                                                       |
+| D13 | Items                                                | In core, with the `items` capability and its events. The record is fixed: it gains one short description and nothing else, and core has no custom fields. A module's record may have no item. Modules attach data by `item_id` as a plain value, with no foreign key into core's items table. The trash changes nothing in modules; on removal for good each module deletes its own data on `items.item.deleted`, or in `onEnable` if it was disabled. Items made from a deleted item are not deleted                                                                                                                                                                                                                                              |
 | D14 | Search                                               | A required `search` capability declared by core, with PostgreSQL as the default provider. Documents are kept current through jobs. Every provider uses the one shared `normalizeSearchText` from `packages/shared` on documents and queries                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | D15 | Notifications                                        | Declared in the manifest; sent with `ctx.notify` through the outbox, delivered by core per recipient. Each type declares a `scope`; a workspace-scoped type is sent with the workspace's id, reaches only recipients who can open that workspace, and its inbox rows store the workspace's id. Row-Level Security by organization and recipient; hidden while the module is off; kept 90 days                                                                                                                                                                                                                                                                                                                                                      |
 | D16 | Workspaces                                           | Every organization has at least one; workspace 0 can never be archived or deleted, and only owners and admins can open an archived workspace. Organization roles are unchanged; workspace roles are one list per organization, held directly (at most one per person per workspace) or through a team, and a person's rights in a workspace are the union of the roles they hold there, with no denials. Every permission declares its `scope`; `ctx.workspace` and `ctx.can(permission, { workspace })` with the workspace's id, checked in a record's own workspace. Workspace-level tables have `workspace_id` and a policy that compares it with `core.visible_workspaces()`, listed once per statement. Modules stay enabled per organization |
+| D17 | Reading data across modules                          | Through read-only views only. Core publishes a view of items that applies trash and visibility rules. A module lists its stable views under `publishes` and the views it uses under `reads`, and asks `ctx.reads()` for a view, which is `null` when the other module is absent or disabled. A published view exposes `org_id` and has `security_invoker = true`; at startup core checks that it exists and has that option. Raw tables stay private; no foreign keys between modules and no importing another module's code                                                                                                                                                                                                                       |
+| D18 | Modules on the item list and page                    | `itemColumns` adds a column to the item list; `itemPanels` adds a short summary with a link to the module's own page. Heavy tools, and sorting and filtering by a module's data, live on the module's pages                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| D19 | Enabling and disabling a module                      | For the whole organization, by its primary owner only. Disabling is guided: active workflows block it, the `reads` of other enabled modules are shown as a dependency report, the primary owner confirms, and data is kept                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 
 ## 18. Adding a module: checklist
 
@@ -749,7 +843,8 @@ per organization and changed in the admin panel.
 2. Create the server package, and the web package if the module has a user
    interface, with their Nx tags.
 3. Write the manifest: id, permissions with their scope, events, routes, jobs
-   with their `whenDisabled` policy, migrations.
+   with their `whenDisabled` policy, the views it publishes and reads,
+   migrations.
 4. Add the module to the installed lists.
 5. Add English and Arabic messages.
 
@@ -757,6 +852,7 @@ Tests every module must have:
 
 - With the module disabled, nothing else in the product errors.
 - Every used capability can be absent.
+- Every module whose view it reads can be absent or disabled.
 - Disable the module, delete or change something it references elsewhere,
   enable it again: no stale reference is shown and derived data is correct.
 - Each job behaves according to its policy across disable and enable.
@@ -902,7 +998,8 @@ from workspace-level data carries the workspace's id in its `workspace`
 attribute, and search returns it only to people who can open that workspace.
 
 **Enabled state stays per organization.** A module is enabled or disabled for
-the whole organization, never per workspace.
+the whole organization, never per workspace, and only by the organization's
+primary owner (section 7).
 
 ## 21. Teams
 
