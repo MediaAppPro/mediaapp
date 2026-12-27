@@ -128,6 +128,7 @@
   "preview.field.name.help": "يظهر لمن تعمل معهم.",
   "preview.field.email": "البريد الإلكتروني",
   "preview.field.email.error": "أدخل بريدًا إلكترونيًا صحيحًا.",
+  "preview.field.about": "بضعة أسطر عنه",
   "preview.field.password": "كلمة المرور",
   "preview.field.disabled": "الاسم المختصر",
   "preview.switch.title": "مفتاح التبديل",

@@ -594,8 +594,9 @@ export const notificationMutes = coreSchema
 
 /**
  * The documents of core's PostgreSQL search provider (#91, decision 8). The
- * text is stored normalized by `normalizeSearchText`; `tsv` and the trigram
- * index are built from it. `pg_trgm` is enabled by the same migration.
+ * texts are stored normalized by `normalizeSearchText`; the `tsv` columns and
+ * the trigram indexes are built from them. `text` is what a document is found
+ * by first, such as a title; `detail` is the rest, empty for none.
  */
 export const searchDocuments = coreSchema
   .table(
@@ -614,6 +615,13 @@ export const searchDocuments = coreSchema
           (): SQL =>
             sql`to_tsvector('simple'::regconfig, ${searchDocuments.text})`,
         ),
+      detail: text("detail").notNull().default(""),
+      detailTsv: tsvector("detail_tsv")
+        .notNull()
+        .generatedAlwaysAs(
+          (): SQL =>
+            sql`to_tsvector('simple'::regconfig, ${searchDocuments.detail})`,
+        ),
       attributes: jsonb("attributes")
         .$type<Record<string, string | number | null>>()
         .notNull()
@@ -628,6 +636,11 @@ export const searchDocuments = coreSchema
       index("search_documents_text_trgm_idx").using(
         "gin",
         table.text.op("gin_trgm_ops"),
+      ),
+      index("search_documents_detail_tsv_idx").using("gin", table.detailTsv),
+      index("search_documents_detail_trgm_idx").using(
+        "gin",
+        table.detail.op("gin_trgm_ops"),
       ),
       pgPolicy("search_documents_current", {
         for: "all",
@@ -885,6 +898,8 @@ export const items = coreSchema
         .notNull()
         .references(() => organization.orgId, { onDelete: "cascade" }),
       title: text("title").notNull(),
+      /** Plain text, trimmed by core; null for none, never empty. */
+      description: text("description"),
       typeId: uuid("type_id"),
       programmeId: uuid("programme_id"),
       season: integer("season"),
@@ -963,6 +978,10 @@ export const items = coreSchema
         sql`char_length(${table.title}) between 1 and 500`,
       ),
       check(
+        "items_description_length",
+        sql`${table.description} is null or char_length(${table.description}) between 1 and 500`,
+      ),
+      check(
         "items_season_range",
         sql`${table.season} is null or ${table.season} between 0 and 9999`,
       ),
@@ -997,6 +1016,37 @@ export const items = coreSchema
     ],
   )
   .enableRLS();
+
+/**
+ * The view of items that modules may join in their own queries (module
+ * contract, section 11). It runs as whoever reads it, so the policies of
+ * `core.items` decide which items it shows; items in the trash are left out
+ * here, because core itself still reads them from the table. The home
+ * workspace's id is null for a reader who cannot open that workspace, as the
+ * `items` capability hides it. The subquery runs once per statement. Its
+ * columns are a promise to modules: add to them, never change or remove one.
+ */
+export const itemsView = coreSchema
+  .view("items_view", {
+    orgId: uuid("org_id").notNull(),
+    id: uuid("id").notNull(),
+    title: text("title").notNull(),
+    description: text("description"),
+    typeId: uuid("type_id"),
+    programmeId: uuid("programme_id"),
+    season: integer("season"),
+    episode: integer("episode"),
+    madeFromId: uuid("made_from_id"),
+    madeFromKindId: uuid("made_from_kind_id"),
+    createdBy: uuid("created_by"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull(),
+    homeWorkspaceId: uuid("home_workspace_id"),
+  })
+  .with({ securityInvoker: true })
+  .as(
+    sql`select org_id, id, title, description, type_id, programme_id, season, episode, made_from_id, made_from_kind_id, created_by, created_at, updated_at, case when workspace_id = any ((select core.visible_workspaces())::uuid[]) then workspace_id end as home_workspace_id from core.items where trashed_at is null`,
+  );
 
 /**
  * One row per change to an item, written in the same transaction as the

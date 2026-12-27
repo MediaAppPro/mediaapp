@@ -70,10 +70,15 @@ export const searchDocument = z.strictObject({
   source: searchSource,
   id: searchDocumentId,
   /**
-   * Everything to search, such as a title and a description joined. U+0000,
-   * which PostgreSQL cannot store, is dropped.
+   * What the document is found by first, such as a title. U+0000, which
+   * PostgreSQL cannot store, is dropped, here and in `detail`.
    */
   text: z.string().max(SEARCH_TEXT_MAX),
+  /**
+   * More to search, such as a description. A document whose `text` holds
+   * every word of a query comes before one that needs its `detail` for it.
+   */
+  detail: z.string().max(SEARCH_TEXT_MAX).optional(),
   attributes: searchAttributes.default({}),
 });
 export type SearchDocument = z.input<typeof searchDocument>;

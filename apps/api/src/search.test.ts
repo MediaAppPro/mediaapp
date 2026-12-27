@@ -323,6 +323,54 @@ describe("search", () => {
     ]);
   });
 
+  it("finds a document by its detail, below every document found by its text", async () => {
+    const search = await searchFor("news", orgA);
+    const source = "news.detail";
+    const detailed = (id: string, text: string, detail: string) => ({
+      ...doc(id, text, {}, source),
+      detail,
+    });
+    await search.index([
+      detailed("both", "Glacier crossing", "A glacier in summer"),
+      detailed("detail", "Mountain film", "The glacier, the glacier, glacier"),
+      // Only part of a word, in the text: still before a whole word below it.
+      detailed("part", "Subglacier lakes", ""),
+      detailed("split", "Glacier road", "Filmed in winter"),
+      detailed("arabic", "فيلم الجبل", "إعلان عن الرحلة"),
+    ]);
+    const find = (text: string) => ids(search, text, { sources: [source] });
+    const found = await find("glacier");
+    expect(found.at(-1)).toBe("detail");
+    expect(new Set(found)).toEqual(
+      new Set(["both", "split", "part", "detail"]),
+    );
+    // One word in the text and the other in the detail.
+    expect(await find("glacier winter")).toEqual(["split"]);
+    // Word starts, parts of words and Arabic forms, as in the text.
+    expect(await find("wint")).toEqual(["split"]);
+    expect(await find("inter")).toEqual(["split"]);
+    expect(await find("اعلان")).toEqual(["arabic"]);
+
+    // The pages follow the same order, over the step from text to detail.
+    const paged: string[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = await search.query({
+        text: "glacier",
+        sources: [source],
+        limit: 1,
+        ...(cursor === undefined ? {} : { cursor }),
+      });
+      paged.push(...page.hits.map((hit) => hit.id));
+      cursor = page.nextCursor ?? undefined;
+    } while (cursor !== undefined && paged.length < 10);
+    expect(paged).toEqual(found);
+
+    // Indexed again without a detail, it is no longer found by the old one.
+    await search.index([doc("split", "Glacier road", {}, source)]);
+    expect(await find("winter")).toEqual([]);
+  });
+
   it("pages through results with a cursor, best first and without repeats", async () => {
     const search = await searchFor("news", orgA);
     const names = Array.from({ length: 7 }, (_, i) => `page-${i}`);

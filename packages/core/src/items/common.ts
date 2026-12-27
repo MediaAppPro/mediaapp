@@ -135,6 +135,7 @@ export function toItem(row: ItemRow, homes: Homes): Item {
   return {
     id: row.id,
     title: row.title,
+    description: row.description,
     typeId: row.typeId,
     programmeId: row.programmeId,
     season: row.season,
@@ -159,6 +160,7 @@ export function fieldValues(
 ): FieldValues {
   return {
     title: row.title,
+    description: row.description,
     typeId: row.typeId,
     programmeId: row.programmeId,
     season: row.season,
@@ -172,6 +174,7 @@ export function fieldValues(
 
 export const NO_FIELDS: FieldValues = {
   title: null,
+  description: null,
   typeId: null,
   programmeId: null,
   season: null,

@@ -65,6 +65,7 @@ export const programmes: Programme[] = [
 }));
 
 const base = {
+  description: null,
   typeId: null,
   programmeId: null,
   season: null,
@@ -87,6 +88,8 @@ export const item: Item = {
   ...base,
   id: uuid("74", 1),
   title: "المجلة الصباحية — حلقة الافتتاح للموسم الخامس مع ضيوف الاستوديو",
+  description:
+    "حلقة الافتتاح من الاستوديو الشمالي: لقاء مع فريق الإعداد، وجولة في الموقع الجديد، وأسئلة المشاهدين.\nيُعرض المقطع القصير منها على الموقع أولًا.",
   typeId: typeId("episode"),
   programmeId: MAGAZINE,
   season: 5,
@@ -213,7 +216,16 @@ export const lineage: ItemLineage = {
   ],
 };
 
+/** A link longer than a small screen is wide, with nowhere to break. */
+const LONG_LINK = `https://example.test/${"northernstudio".repeat(12)}`;
+
 export const history: ItemHistoryEntry[] = [
+  {
+    id: uuid("75", 4),
+    actorId: ME,
+    at: "2026-12-12T11:00:00.000Z",
+    changes: { description: { old: LONG_LINK, new: item.description } },
+  },
   {
     id: uuid("75", 1),
     actorId: COLLEAGUE,

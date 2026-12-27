@@ -53,6 +53,7 @@ const user: SessionUser = { id: ME, name: "Sara", email: "sara@example.test" };
 const item = (fields: Partial<Item> = {}): Item => ({
   id: "0198f2c4-7b8e-7a51-9b3c-2f4d6e8a0e01",
   title: "Evening bulletin",
+  description: null,
   typeId: null,
   programmeId: null,
   season: null,

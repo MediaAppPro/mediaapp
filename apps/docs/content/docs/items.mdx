@@ -23,15 +23,16 @@ most recently changed come first; **Load more** brings the next page. Below
   **Has no source**, and "made from" an item, which lists everything made from
   it at every depth, with the depth shown. That filter is set from an item's
   page.
-- **New item:** type a title above the list and press **Add item**. Everything
-  else is set on the item's page. The new item's home is your current
+- **New item:** type a title above the list, and a description if you want one,
+  and press **Add item**. Everything else is set on the item's page. The new item's home is your current
   workspace. A member who belongs to no workspace does not see the form.
 
 Next to the list are **Programmes** and **Trash**.
 
 ### The item page
 
-- The title, changed with **Rename**; the type; the programme, with season and
+- The title, changed with **Rename**; the description, with **Add a
+  description** or **Edit description**; the type; the programme, with season and
   episode for an item that was not made from another item.
 - **Made from:** the item this one was made from and how (cut, version,
   teaser, translation, correction, or a kind your organization added). A
@@ -75,6 +76,7 @@ An **item** is one thing your organization makes and publishes: an episode,
 a reel, a promo, a podcast. Core keeps a small record for each one:
 
 - a **title** (required, up to 500 characters);
+- a short **description** (optional, plain text, up to 500 characters);
 - a **type**, such as episode or clip;
 - a **programme**, with an optional **season** and **episode** number;
 - what it was **made from**, and how;
@@ -249,11 +251,14 @@ id.
 
 ## Search
 
-The list of items takes a `text` filter, matched against titles. Results come
-best match first.
+The list of items takes a `text` filter, matched against titles and
+descriptions. Results come best match first.
 
-- **Every word must match.** A word matches the start of a word in the title,
-  or, from three characters on, any part of a word: `orn` finds "Morning".
+- **Every word must match.** A word matches the start of a word in the title or
+  the description, or, from three characters on, any part of a word: `orn`
+  finds "Morning".
+- **Titles come first.** An item whose title has every word comes before one
+  that is found through its description.
 - **Short words match only word starts.** `mo` finds "Morning", not "Promo".
 - **Arabic is normalized** on both sides: أ إ آ ٱ count as ا, ى as ي and ة as
   ه; the Persian ک and ی count as ك and ي; ؤ counts as و and ئ as ي, and a
@@ -272,6 +277,21 @@ Modules read and write items through the `items` capability, which core
 provides and which is always present, and receive `items.item.*` events. The
 [module contract](/docs/module-contract) describes the capability, its events
 and the rules for modules.
+
+To join items in a query of its own, a module reads the view
+`core.items_view`, never core's tables. It is read-only, it follows the
+reader's own access, and it leaves out items in the trash. Its columns:
+
+| Column                              | Holds                                                                            |
+| ----------------------------------- | -------------------------------------------------------------------------------- |
+| `org_id`, `id`                      | The organization and the item                                                    |
+| `title`, `description`              | The description is null when there is none                                       |
+| `type_id`                           | The type                                                                         |
+| `programme_id`, `season`, `episode` | The programme and the numbers in it                                              |
+| `made_from_id`, `made_from_kind_id` | What the item was made from, and how                                             |
+| `created_by`                        | Who created it; null once that account is deleted                                |
+| `created_at`, `updated_at`          | When it was created and last changed                                             |
+| `home_workspace_id`                 | The home workspace, only when the reader can open that workspace; otherwise null |
 
 ## API routes
 

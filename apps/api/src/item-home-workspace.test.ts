@@ -2,7 +2,8 @@
 // workspace, or workspace 0 when the request names none; a response names
 // the home workspace only to someone who can open it; only owners and admins
 // move an item; history never shows a workspace the viewer cannot open; and
-// the item policies keep one organization's items from another.
+// the item policies keep one organization's items from another. Also the
+// read-only view of items, which hides the same things (#172).
 import { randomUUID } from "node:crypto";
 import {
   type Cache,
@@ -11,7 +12,7 @@ import {
   withOrgContext,
 } from "@mediaapp/core/host";
 import { WORKSPACE_HEADER } from "@mediaapp/shared";
-import { sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import {
   TEST_ORIGIN,
@@ -420,5 +421,130 @@ describe("item home workspace", () => {
     } finally {
       await call("POST", "/api/session/organization", owner, { orgId: orgA });
     }
+  });
+
+  describe("the items view", () => {
+    /** Who reads: a person, by name, or a job of the organization. */
+    type Reader = "Owner" | "Admin" | "Stay" | "Away" | "job";
+    const readAs = (orgId: string, reader: Reader, query: SQL) =>
+      withOrgContext(db(), orgId, async (tx) => {
+        await tx.execute(
+          reader === "job"
+            ? sql`select set_config('app.whole_org', 'on', true)`
+            : sql`select set_config('app.user_id', ${ids[reader]}, true)`,
+        );
+        return (await tx.execute<Record<string, unknown>>(query)).rows;
+      });
+    /** The view's row of an item, for one reader in one organization. */
+    const viewed = async (itemId: string, orgId: string, reader: Reader) =>
+      (
+        await readAs(
+          orgId,
+          reader,
+          sql`select * from core.items_view where id = ${itemId}`,
+        )
+      )[0];
+
+    it("has the fields of the record and nothing internal", async () => {
+      const made = await call("POST", "/api/items", owner, {
+        title: "Viewed",
+        description: "Seen through the view",
+      });
+      const item = made.json();
+      const row = await viewed(item.id, orgA, "Owner");
+      expect(row).toMatchObject({
+        org_id: orgA,
+        id: item.id,
+        title: "Viewed",
+        description: "Seen through the view",
+        created_by: ids["Owner"],
+        home_workspace_id: workspaces["Main"],
+      });
+      expect(Object.keys(row ?? {})).toEqual([
+        "org_id",
+        "id",
+        "title",
+        "description",
+        "type_id",
+        "programme_id",
+        "season",
+        "episode",
+        "made_from_id",
+        "made_from_kind_id",
+        "created_by",
+        "created_at",
+        "updated_at",
+        "home_workspace_id",
+      ]);
+      const { rows } = await db().execute<{ options: string[] }>(
+        sql`select reloptions as options from pg_class where oid = 'core.items_view'::regclass`,
+      );
+      expect(rows[0]?.options).toEqual(["security_invoker=true"]);
+    });
+
+    it("never shows another organization's items", async () => {
+      const item = await createItem(owner, "Alpha's, in the view");
+      expect(await viewed(item.id, orgA, "Owner")).toBeDefined();
+      // The owner of both, a member of Alpha alone, and Beta's own jobs.
+      for (const reader of ["Owner", "Stay", "job"] as const) {
+        expect(await viewed(item.id, orgB, reader)).toBeUndefined();
+        expect(
+          await readAs(
+            orgB,
+            reader,
+            sql`select count(*)::int as n from core.items_view`,
+          ),
+        ).toEqual([{ n: 0 }]);
+      }
+      // With no organization set, it is empty.
+      const { rows } = await db().execute<{ n: number }>(
+        sql`select count(*)::int as n from core.items_view`,
+      );
+      expect(rows[0]?.n).toBe(0);
+    });
+
+    it("leaves out an item in the trash until it is restored", async () => {
+      const item = await createItem(owner, "In and out");
+      await call("POST", `/api/items/${item.id}/trash`, owner);
+      for (const reader of ["Owner", "job"] as const) {
+        expect(await viewed(item.id, orgA, reader)).toBeUndefined();
+      }
+      await call("POST", `/api/items/${item.id}/restore`, owner);
+      expect(await viewed(item.id, orgA, "Owner")).toBeDefined();
+    });
+
+    it("gives the home workspace only to a reader who can open it", async () => {
+      const item = await createItem(away, "Studio's", workspaces["Studio"]);
+      // Stay sees the item, and not where its home is.
+      expect(await viewed(item.id, orgA, "Stay")).toMatchObject({
+        title: "Studio's",
+        home_workspace_id: null,
+      });
+      for (const reader of ["Away", "Admin", "Owner", "job"] as const) {
+        expect(await viewed(item.id, orgA, reader)).toMatchObject({
+          home_workspace_id: workspaces["Studio"],
+        });
+      }
+      // Nor can Stay find the item by asking for that workspace.
+      expect(
+        await readAs(
+          orgA,
+          "Stay",
+          sql`select id from core.items_view where home_workspace_id = ${workspaces["Studio"]}`,
+        ),
+      ).toEqual([]);
+    });
+
+    it("cannot be written through", async () => {
+      const item = await createItem(owner, "Read only");
+      for (const statement of [
+        sql`update core.items_view set title = 'Changed' where id = ${item.id}`,
+        sql`delete from core.items_view where id = ${item.id}`,
+      ]) {
+        await expect(readAs(orgA, "Owner", statement)).rejects.toMatchObject({
+          cause: { code: "42501" },
+        });
+      }
+    });
   });
 });

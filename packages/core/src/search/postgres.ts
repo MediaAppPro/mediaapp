@@ -53,8 +53,17 @@ function checkNoTransaction(ctx: ModuleContext): void {
   }
 }
 
-/** Where the previous page ended: rank, similarity, source and id. */
-type Cursor = [rank: number, similarity: number, source: string, id: string];
+/**
+ * Where the previous page ended: whether the document's text alone matched,
+ * rank, similarity, source and id.
+ */
+type Cursor = [
+  inText: boolean,
+  rank: number,
+  similarity: number,
+  source: string,
+  id: string,
+];
 
 function encodeCursor(cursor: Cursor): string {
   return Buffer.from(JSON.stringify(cursor)).toString("base64url");
@@ -63,11 +72,12 @@ function encodeCursor(cursor: Cursor): string {
 function isCursor(value: unknown): value is Cursor {
   return (
     Array.isArray(value) &&
-    value.length === 4 &&
-    Number.isFinite(value[0]) &&
+    value.length === 5 &&
+    typeof value[0] === "boolean" &&
     Number.isFinite(value[1]) &&
-    typeof value[2] === "string" &&
-    typeof value[3] === "string"
+    Number.isFinite(value[2]) &&
+    typeof value[3] === "string" &&
+    typeof value[4] === "string"
   );
 }
 
@@ -96,6 +106,11 @@ function containsPattern(word: string): string {
   return `%${word.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 }
 
+/** A text as it is stored and searched. */
+function searchable(text: string): string {
+  return normalizeSearchText(text.replaceAll("\u0000", ""));
+}
+
 /** Builds the provider for one caller, in the caller's organization. */
 export function createPostgresSearch(
   ctx: ModuleContext,
@@ -120,7 +135,8 @@ export function createPostgresSearch(
               orgId: ctx.org.id,
               source: document.source,
               id: document.id,
-              text: normalizeSearchText(document.text.replaceAll("\u0000", "")),
+              text: searchable(document.text),
+              detail: searchable(document.detail ?? ""),
               attributes: document.attributes,
             })),
           )
@@ -132,6 +148,7 @@ export function createPostgresSearch(
             ],
             set: {
               text: sql`excluded.text`,
+              detail: sql`excluded.detail`,
               attributes: sql`excluded.attributes`,
               updatedAt: sql`now()`,
             },
@@ -163,7 +180,7 @@ export function createPostgresSearch(
       const after =
         query.cursor === undefined ? undefined : decodeCursor(query.cursor);
       checkNoTransaction(ctx);
-      const text = normalizeSearchText(query.text.replaceAll("\u0000", ""));
+      const text = searchable(query.text);
 
       const rows = await ctx.db.tx(async (tx) => {
         // PostgreSQL's parser splits the query as it splits documents, so
@@ -176,13 +193,22 @@ export function createPostgresSearch(
 
         // Every word must match: as a word start through full-text search, or,
         // from three characters on, anywhere in a word through the trigram index.
-        const matches = words.map((word) => {
-          const start = sql`d.tsv @@ to_tsquery('simple', ${prefixTerm(word)})`;
+        const holds = (word: string, tsv: SQL, column: SQL) => {
+          const start = sql`${tsv} @@ to_tsquery('simple', ${prefixTerm(word)})`;
           return [...word].length >= TRIGRAM_MIN
-            ? sql`(${start} or d.text ilike ${containsPattern(word)})`
+            ? sql`(${start} or ${column} ilike ${containsPattern(word)})`
             : start;
-        });
-        const conditions: SQL[] = [sql`d.org_id = ${ctx.org.id}`, ...matches];
+        };
+        const textHolds = words.map((word) =>
+          holds(word, sql`d.tsv`, sql`d.text`),
+        );
+        const conditions: SQL[] = [
+          sql`d.org_id = ${ctx.org.id}`,
+          ...words.map(
+            (word, index) =>
+              sql`(${textHolds[index]} or ${holds(word, sql`d.detail_tsv`, sql`d.detail`)})`,
+          ),
+        ];
         if (query.sources) {
           conditions.push(
             sql`d.source in (${sql.join(
@@ -198,27 +224,35 @@ export function createPostgresSearch(
         }
         const anyWord = words.map(prefixTerm).join(" | ");
         const page = after
-          ? sql`where m.rank < ${after[0]}::float8
-              or (m.rank = ${after[0]}::float8 and (m.sim < ${after[1]}::float8
-                or (m.sim = ${after[1]}::float8 and (m.source, m.id) > (${after[2]}, ${after[3]}))))`
+          ? sql`where m.in_text < ${after[0]}::boolean
+              or (m.in_text = ${after[0]}::boolean and (m.rank < ${after[1]}::float8
+                or (m.rank = ${after[1]}::float8 and (m.sim < ${after[2]}::float8
+                  or (m.sim = ${after[2]}::float8 and (m.source, m.id) > (${after[3]}, ${after[4]}))))))`
           : sql``;
 
+        // A document whose text alone holds every word comes first. Within
+        // that, a word in the text counts ten times one in the detail (the
+        // weights A and D of ts_rank).
         const result = await tx.execute<{
+          in_text: boolean;
           source: string;
           id: string;
           rank: number;
           sim: number;
         }>(sql`
-          select m.source, m.id, m.rank, m.sim
+          select m.source, m.id, m.in_text, m.rank, m.sim
           from (
             select d.source, d.id,
-                   ts_rank(d.tsv, to_tsquery('simple', ${anyWord}))::float8 as rank,
-                   word_similarity(${words.join(" ")}, d.text)::float8 as sim
+                   (${sql.join(textHolds, sql` and `)}) as in_text,
+                   ts_rank(setweight(d.tsv, 'A') || d.detail_tsv,
+                           to_tsquery('simple', ${anyWord}))::float8 as rank,
+                   greatest(word_similarity(${words.join(" ")}, d.text),
+                            word_similarity(${words.join(" ")}, d.detail))::float8 as sim
             from core.search_documents d
             where ${sql.join(conditions, sql` and `)}
           ) m
           ${page}
-          order by m.rank desc, m.sim desc, m.source, m.id
+          order by m.in_text desc, m.rank desc, m.sim desc, m.source, m.id
           limit ${limit + 1}`);
         return result.rows;
       });
@@ -232,6 +266,7 @@ export function createPostgresSearch(
         nextCursor:
           rows.length > limit && last
             ? encodeCursor([
+                last.in_text,
                 Number(last.rank),
                 Number(last.sim),
                 last.source,
