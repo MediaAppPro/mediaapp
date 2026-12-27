@@ -36,7 +36,7 @@ describe("organizations and invitations", () => {
   let orgB: string;
 
   const request = (
-    method: "GET" | "POST" | "PATCH" | "DELETE",
+    method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
     url: string,
     cookie?: string,
     payload?: Record<string, unknown>,
@@ -622,6 +622,14 @@ describe("organizations and invitations", () => {
     });
 
     it("lets an owner remove an admin and another owner", async () => {
+      // The first owner is the primary owner until they pass that on.
+      const passed = await request(
+        "PUT",
+        "/api/organizations/current/primary-owner",
+        owner,
+        { userId: await userId("owner2@gamma.example") },
+      );
+      expect(passed.statusCode).toBe(200);
       const adminRemoval = await remove(owner, "admin2@gamma.example");
       expect(adminRemoval.statusCode).toBe(204);
       expect((await currentOrg(otherAdmin)).statusCode).toBe(403);
@@ -856,12 +864,16 @@ describe("organizations and invitations", () => {
           ["Dana", "admin2@epsilon.example", "admin"],
           ["Owner", "owner@example.com", "owner"],
         ]);
+        expect(
+          members.filter((one) => one.primaryOwner).map(({ name }) => name),
+        ).toEqual(["Owner"]);
         // Nothing of the account beyond what the page shows.
         for (const listed of response.json().members) {
           expect(Object.keys(listed).sort()).toEqual([
             "email",
             "joinedAt",
             "name",
+            "primaryOwner",
             "role",
             "userId",
           ]);
@@ -935,11 +947,16 @@ describe("organizations and invitations", () => {
         }
       });
 
-      it("gives only ids and names: no email address and no role", async () => {
+      it("gives only ids, names and who the primary owner is: no email address and no role", async () => {
         const response = await request("GET", NAMES, member);
         expect(Object.keys(response.json())).toEqual(["members"]);
         for (const listed of response.json().members) {
-          expect(Object.keys(listed).sort()).toEqual(["name", "userId"]);
+          expect(Object.keys(listed).sort()).toEqual([
+            "name",
+            "primaryOwner",
+            "userId",
+          ]);
+          expect(listed.primaryOwner).toBe(listed.name === "Owner");
         }
         expect(response.body).not.toContain("@");
         expect(response.body).not.toContain("email");
@@ -1193,6 +1210,14 @@ describe("organizations and invitations", () => {
 
       const handed = await change(owner, "admin2@epsilon.example", "owner");
       expect(handed.statusCode).toBe(200);
+      const second = await userId("admin2@epsilon.example");
+      const passed = await request(
+        "PUT",
+        "/api/organizations/current/primary-owner",
+        owner,
+        { userId: second },
+      );
+      expect(passed.statusCode).toBe(200);
       const stepped = await change(owner, "owner@example.com", "member");
       expect(stepped.statusCode).toBe(200);
       expect(await roleOf("admin2@epsilon.example")).toBe("owner");
@@ -1205,10 +1230,15 @@ describe("organizations and invitations", () => {
       );
     });
 
+    /** The answer for an owner who must stay one. */
+    const KEPT = expect.stringMatching(
+      /^error\.organization\.(last|primary)_owner$/,
+    ) as unknown;
+
     it("keeps one owner when two owners step down at the same moment", async () => {
-      // The last-owner rule is checked at commit, where each of the two
-      // would still see the other as an owner. Without the lock on the
-      // owners' rows, nearly every round leaves the organization with none.
+      // One of the two is the primary owner, who is refused whichever comes
+      // first: as the last owner once the other has stepped down, and as
+      // the primary owner before that.
       const first = await userId("owner@example.com");
       const second = await userId("admin2@epsilon.example");
       const services = { db: database.client.db, cache };
@@ -1228,7 +1258,7 @@ describe("organizations and invitations", () => {
         ]);
         expect(
           settled.find((answer) => answer.status === "rejected"),
-        ).toMatchObject({ reason: { code: "error.organization.last_owner" } });
+        ).toMatchObject({ reason: { code: KEPT } });
         expect(await ownerCount()).toBe(1);
       }
     });
@@ -1249,13 +1279,11 @@ describe("organizations and invitations", () => {
       ]);
       expect(
         settled.find((answer) => answer.status === "rejected"),
-      ).toMatchObject({ reason: { code: "error.organization.last_owner" } });
+      ).toMatchObject({ reason: { code: KEPT } });
     };
 
     it("keeps one owner when two owners leave at the same moment", async () => {
-      // Each removal locks only its own row, and the last-owner rule is
-      // checked at commit. Without the database's lock on the organization,
-      // nearly every round leaves it with no owner.
+      // As when they step down: the primary owner is the one who stays.
       const first = await userId("owner@example.com");
       const second = await userId("admin2@epsilon.example");
       const services = { db: database.client.db, cache };
@@ -1359,10 +1387,11 @@ describe("organizations and invitations", () => {
     };
 
     it("runs a removal and a role change against each other without a deadlock", async () => {
-      // Each acts on the other, so both lock the same two rows.
+      // Each acts on the other, so both lock the same two rows. Neither is
+      // the primary owner, whom nobody could demote.
       const pair = [
         await userId("owner@example.com"),
-        await userId("admin2@epsilon.example"),
+        await userId("admin1@epsilon.example"),
       ].sort() as [string, string];
       const services = { db: database.client.db, cache };
       for (const [remover, changer] of [pair, [pair[1], pair[0]] as const]) {
@@ -1397,7 +1426,13 @@ describe("organizations and invitations", () => {
           reason: { code: "error.permission.denied" },
         });
       }
-      await restoreOwners(...pair);
+      // The second one back to the admin they were.
+      const lent = await userId("admin1@epsilon.example");
+      await withOrgContext(database.client.db, orgD, (tx) =>
+        tx.execute(
+          sql`update core.membership set role = 'admin' where org_id = ${orgD} and user_id = ${lent}`,
+        ),
+      );
     });
 
     it("answers for someone who is not a member, and for a role that does not exist", async () => {
@@ -1436,7 +1471,7 @@ describe("organizations and invitations", () => {
     const UNTRUSTED = "https://evil.example";
 
     const stateChanging: [
-      "POST" | "PATCH" | "DELETE",
+      "POST" | "PUT" | "PATCH" | "DELETE",
       string,
       Record<string, unknown>?,
     ][] = [
@@ -1460,6 +1495,11 @@ describe("organizations and invitations", () => {
       [
         "DELETE",
         "/api/organizations/current/invitations/00000000-0000-0000-0000-000000000000",
+      ],
+      [
+        "PUT",
+        "/api/organizations/current/primary-owner",
+        { userId: "00000000-0000-0000-0000-000000000000" },
       ],
       ["POST", "/api/invitations/accept", {}],
     ];

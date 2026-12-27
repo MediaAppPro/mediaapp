@@ -18,6 +18,8 @@ export interface SettingsTab {
 /** What the tabs depend on, all of it in the bootstrap answer. */
 export interface SettingsViewer {
   role: Role;
+  /** Whether they are the organization's primary owner. */
+  primaryOwner: boolean;
   /** Whether the user sees the install's email status. */
   emailSettings: boolean;
   /** Whether they lead a team that is not archived. */
@@ -30,7 +32,7 @@ export interface SettingsViewer {
 /**
  * The tabs of the settings for one person, in order:
  *
- * - owners and admins: every one;
+ * - owners and admins: every one, but Modules for the primary owner only;
  * - someone who manages the members of a workspace: Teams, and the members
  *   page of each workspace they manage, by the workspace's name;
  * - a team's lead: Teams;
@@ -48,7 +50,9 @@ export function settingsTabs(
       teams,
       { to: "/settings/workspaces", label: t("app.workspaces.title") },
       { to: "/settings/roles", label: t("app.roles.title") },
-      { to: "/settings/modules", label: t("app.modules.title") },
+      ...(viewer.primaryOwner
+        ? [{ to: "/settings/modules", label: t("app.modules.title") }]
+        : []),
       { to: "/settings/access-history", label: t("app.access.title") },
       ...(viewer.emailSettings
         ? [{ to: "/settings/email", label: t("app.email.title") }]

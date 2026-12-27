@@ -130,6 +130,7 @@ describe("bootstrap response", () => {
     expect(response.json()).toEqual({
       orgId,
       role: "owner",
+      primaryOwner: true,
       modules: [],
       permissions: CORE_OWNER,
       workspaces: [

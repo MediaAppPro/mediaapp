@@ -13,8 +13,8 @@ import {
   syncMultiTenant,
   withOrgContext,
 } from "@mediaapp/core/host";
-import { sql } from "drizzle-orm";
 import {
+  insertBareOrganization,
   type TestDatabase,
   createTestCache,
   createTestDatabase,
@@ -95,9 +95,7 @@ describe("ctx.capability", () => {
   const createOrganization = async (slug: string) => {
     const orgId = randomUUID();
     await withOrgContext(database.client.db, orgId, (tx) =>
-      tx.execute(
-        sql`insert into core.organization (org_id, slug, name) values (${orgId}, ${slug}, ${slug})`,
-      ),
+      insertBareOrganization(tx, orgId, slug),
     );
     return orgId;
   };

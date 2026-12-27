@@ -94,14 +94,14 @@ const user: SessionUser = {
 };
 
 /** Long names and addresses, so that the narrowest screens are tried. */
-const members: Member[] = [
+let members: Member[] = [
   [
     "Hassan Abdelrahman Al-Mansouri",
     "hassan.al-mansouri@north-studio.example",
     "admin",
   ],
   ["Zainab Mostafavi", "zainab@north-studio.example", "admin"],
-  ["Omar Saleh", "omar@north-studio.example", "member"],
+  ["Omar Saleh", "omar@north-studio.example", "owner"],
   ["نور الهدى حسيني", "noor@north-studio.example", "member"],
   [user.name, user.email, "owner"],
 ].map(([name = "", email = "", role], index) => ({
@@ -109,6 +109,7 @@ const members: Member[] = [
   name,
   email,
   role: role as Member["role"],
+  primaryOwner: index === 4,
   joinedAt: "2026-12-09T12:00:00.000Z",
 }));
 
@@ -144,6 +145,14 @@ function fakeApi(mode: "answer" | "wait" | "fail"): Api {
     if (mode === "wait") return new Promise(() => {});
     if (mode === "fail") throw new ApiError(503, "error.service.unavailable");
     if (route === accountRoutes.listMembers) return { members };
+    if (route === accountRoutes.passPrimaryOwner) {
+      const { userId } = input?.body as { userId: string };
+      members = members.map((one) => ({
+        ...one,
+        primaryOwner: one.userId === userId,
+      }));
+      return { userId };
+    }
     if (route === accountRoutes.listInvitations) {
       return { emailing: page !== "members-no-email", invitations };
     }
@@ -169,7 +178,13 @@ function fakeApi(mode: "answer" | "wait" | "fail"): Api {
       return { name, email, locale: null, colorScheme: null, ...input?.body };
     }
     if (route === accountRoutes.listMemberNames) {
-      return { members: members.map(({ userId, name }) => ({ userId, name })) };
+      return {
+        members: members.map(({ userId, name, primaryOwner }) => ({
+          userId,
+          name,
+          primaryOwner,
+        })),
+      };
     }
     if (route === workspaceRoutes.listWorkspaces) {
       return { workspaces: layoutWorkspaces(page === "workspaces-one") };
@@ -344,10 +359,11 @@ const inWorkspace = (
   workspace: current ? { id: current.id, number: current.number } : null,
 });
 
-/** An owner in an organization with one workspace. */
+/** The primary owner of an organization with one workspace. */
 const owner = (modules: string[]): Bootstrap => ({
   orgId: "0198f2c4-7b8e-7a51-9b3c-2f4d6e8a0c12",
   role: "owner",
+  primaryOwner: true,
   modules,
   permissions: Object.values(ITEM_PERMISSIONS),
   emailSettings: true,
@@ -372,6 +388,7 @@ const memberOfOne: Bootstrap = {
   ...owner(["studio", "notes"]),
   severalWorkspaces: true,
   role: "member",
+  primaryOwner: false,
   emailSettings: false,
   permissions: [ITEM_PERMISSIONS.read, ITEM_PERMISSIONS.update],
   ...inWorkspace(layoutWorkspaces(false).filter((one) => one.number === 2)),
@@ -388,6 +405,7 @@ const nowhere: Bootstrap = {
   ...owner(["studio", "notes"]),
   severalWorkspaces: true,
   role: "member",
+  primaryOwner: false,
   emailSettings: false,
   ...inWorkspace([]),
 };
@@ -399,6 +417,7 @@ const manager: Bootstrap = {
   ...owner(ALL),
   severalWorkspaces: true,
   role: "member",
+  primaryOwner: false,
   emailSettings: false,
   permissions: [...owner(ALL).permissions, WORKSPACE_PERMISSIONS.manageMembers],
   ...inWorkspace(layoutWorkspaces(false).filter((one) => one.number === 2)),
@@ -418,6 +437,12 @@ const managerOfSeveral: Bootstrap = {
 const inside: Partial<Record<LayoutPage, Inside>> = {
   home: { path: "/", bootstrap: owner(ALL), api: "answer" },
   "home-empty": { path: "/", bootstrap: owner([]), api: "answer" },
+  // For anyone but the primary owner, who is named.
+  "home-empty-member": {
+    path: "/",
+    bootstrap: { ...memberOfOne, modules: [] },
+    api: "answer",
+  },
   "home-no-workspace": { path: "/", bootstrap: nowhere, api: "answer" },
   members: { path: "/settings/members", bootstrap: owner(ALL), api: "answer" },
   "members-no-email": {

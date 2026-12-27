@@ -17,7 +17,12 @@ import {
   withOrgContext,
 } from "@mediaapp/core/host";
 import { sql } from "drizzle-orm";
-import { TEST_KEY, type TestDatabase, createTestDatabase } from "./testing.ts";
+import {
+  insertBareOrganization,
+  TEST_KEY,
+  type TestDatabase,
+  createTestDatabase,
+} from "./testing.ts";
 
 const PUBLIC_URL = "https://media.example.com";
 
@@ -145,9 +150,7 @@ describe("the invitation email", () => {
     await syncMultiTenant(db(), true);
     orgId = randomUUID();
     await withOrgContext(db(), orgId, (tx) =>
-      tx.execute(
-        sql`insert into core.organization (org_id, slug, name) values (${orgId}, 'alpha', 'Alpha & <Co>')`,
-      ),
+      insertBareOrganization(tx, orgId, "alpha", "Alpha & <Co>"),
     );
     inviter = await addUser("inviter@example.com", "en");
   });
@@ -268,9 +271,7 @@ describe("the invitation email", () => {
     const otherOrg = randomUUID();
     const name = "Acme\r\nBcc: x@example.com\tStudio";
     await withOrgContext(db(), otherOrg, (tx) =>
-      tx.execute(
-        sql`insert into core.organization (org_id, slug, name) values (${otherOrg}, 'acme', ${name})`,
-      ),
+      insertBareOrganization(tx, otherOrg, "acme", name),
     );
     const { id } = await createInvitation(
       db(),

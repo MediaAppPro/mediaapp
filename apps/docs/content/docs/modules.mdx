@@ -18,12 +18,15 @@ organization turns it on.
 
 **Home** lists what a person can open: the navigation entries of the modules
 that are on, without those their permissions leave out. With nothing to open,
-it leads an owner or admin to the Modules page, and tells other members that
-an owner or admin decides which modules are on.
+it leads the organization's
+[primary owner](/docs/accounts-and-organizations#the-primary-owner) to the
+Modules page, and tells everyone else who the primary owner is, since they
+decide which modules are on.
 
-Owners and admins turn modules on and off on the **Modules** page, next to
-Members under **Settings** in the rail. Other members do not see the entry, and the routes
-answer them with `error.permission.denied`.
+The primary owner turns modules on and off on the **Modules** page, under
+**Settings** in the rail. Nobody else sees the entry or can open the page, other
+owners included, and the routes that change something answer them with
+`error.permission.denied`.
 
 - Each installed module has a row with its name, a short description and a
   switch. A module without a name of its own is shown by its id.
@@ -45,7 +48,11 @@ The page uses these routes:
 
 Pending work is the number of jobs kept while the module was off, by policy
 (`parked.expire`, `parked.resume`, `parked.hold`; see [Jobs](#jobs)). Show it
-before an admin confirms turning a module off. It informs and never blocks.
+before the primary owner confirms turning a module off. It informs and never
+blocks.
+
+The first route only reads, and answers every owner and admin; the other two
+answer the primary owner alone.
 
 ### `onEnable` and `onDisable`
 
@@ -213,7 +220,8 @@ settings: z.object({
 - Secrets are encrypted with AES-256-GCM, with a key derived from
   `ENCRYPTION_KEY`, and bound to their organization, module and field.
 
-Owners and admins read and change settings, also while the module is off:
+Every owner and admin can read the settings, and the primary owner changes
+them, also while the module is off:
 
 | Route                                                         | What it does                                                |
 | ------------------------------------------------------------- | ----------------------------------------------------------- |

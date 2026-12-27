@@ -2,6 +2,7 @@
 // the page, and never in a way that could loop. Pressing it in a browser is
 // checked in layout/shell-browser.test.ts.
 import {
+  accountRoutes,
   type Bootstrap,
   type SessionUser,
   bootstrapRoutes,
@@ -105,6 +106,7 @@ describe("the update button in the shell", () => {
   const bootstrap: Bootstrap = {
     orgId: "0198f2c4-7b8e-7a51-9b3c-2f4d6e8a0c12",
     role: "member",
+    primaryOwner: false,
     modules: [],
     permissions: [],
     emailSettings: false,
@@ -153,8 +155,8 @@ describe("the update button in the shell", () => {
       expect(html()).toMatch(
         new RegExp(`</nav>.*aria-label="${label}".*data-inbox-trigger`, "s"),
       );
-      // Opening the app asked nothing for it.
-      expect(asked).toEqual([]);
+      // Opening the app asked nothing for it: Home asks who to name.
+      expect(asked).toEqual([accountRoutes.listMemberNames]);
     }
   });
 

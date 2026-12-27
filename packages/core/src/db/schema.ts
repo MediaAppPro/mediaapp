@@ -124,6 +124,13 @@ export const membership = coreSchema
         .notNull()
         .references(() => user.id, { onDelete: "cascade" }),
       role: text("role").$type<Role>().notNull(),
+      /**
+       * Whether this owner is the organization's primary owner (#176). The
+       * index below allows one per organization and the check allows only an
+       * owner; the triggers of migration 0041 refuse an organization with
+       * none.
+       */
+      primaryOwner: boolean("primary_owner").notNull().default(false),
       createdAt: timestamp("created_at", { withTimezone: true })
         .notNull()
         .defaultNow(),
@@ -131,6 +138,13 @@ export const membership = coreSchema
     (table) => [
       primaryKey({ columns: [table.orgId, table.userId] }),
       index("membership_user_id_idx").on(table.userId),
+      uniqueIndex("membership_one_primary_owner")
+        .on(table.orgId)
+        .where(sql`${table.primaryOwner}`),
+      check(
+        "membership_primary_owner_role",
+        sql`not ${table.primaryOwner} or ${table.role} = 'owner'`,
+      ),
       check(
         "membership_role",
         sql`${table.role} in ('owner', 'admin', 'member')`,
@@ -1421,7 +1435,7 @@ export const accessHistory = coreSchema
       index("access_history_seq_idx").on(table.orgId, table.seq),
       check(
         "access_history_subject_type",
-        sql`${table.subjectType} in ('workspace', 'workspace_role', 'team')`,
+        sql`${table.subjectType} in ('organization', 'workspace', 'workspace_role', 'team')`,
       ),
       // Appended to, never changed: no policy allows an update or a delete
       // (the cascade from deleting the organization is not subject to it).

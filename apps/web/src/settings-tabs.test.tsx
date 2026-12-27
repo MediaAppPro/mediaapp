@@ -31,6 +31,7 @@ const NEWS = place(1, "Evening News");
 const bootstrap = (fields: Partial<Bootstrap> = {}): Bootstrap => ({
   orgId: id("0c12"),
   role: "member",
+  primaryOwner: false,
   modules: [],
   permissions: [],
   emailSettings: false,
@@ -46,6 +47,7 @@ const lead = bootstrap({ leadsTeam: true });
 const manager = bootstrap({ manageMembersIn: [1] });
 const owner = bootstrap({
   role: "owner",
+  primaryOwner: true,
   emailSettings: true,
   manageMembersIn: [0, 1],
 });
@@ -143,15 +145,27 @@ describe("the settings a person is shown", () => {
     expect(await tabsOf(old)).toEqual([]);
   });
 
-  it("are every page for owners and admins", async () => {
+  it("are every page for owners and admins, Modules for the primary owner only", async () => {
     const all = [...ADMIN_PAGES.slice(0, 2), "/settings/teams"].concat(
       ADMIN_PAGES.slice(2),
     );
     expect((await tabsOf(owner)).map(({ to }) => to)).toEqual(all);
-    // The install's email is the owner's, as the server says.
-    expect((await tabsOf(admin)).map(({ to }) => to)).toEqual(
-      all.filter((to) => to !== "/settings/email"),
+    // Modules are the primary owner's alone, and the install's email is
+    // the owner's, as the server says.
+    const another = { ...owner, primaryOwner: false };
+    expect((await tabsOf(another)).map(({ to }) => to)).toEqual(
+      all.filter((to) => to !== "/settings/modules"),
     );
+    expect((await tabsOf(admin)).map(({ to }) => to)).toEqual(
+      all.filter(
+        (to) => to !== "/settings/modules" && to !== "/settings/email",
+      ),
+    );
+    for (const viewer of [another, admin]) {
+      const { html, calls } = await renderAt("/settings/modules", viewer);
+      expect(html).toContain(">Page not found<");
+      expect(calls).toEqual([]);
+    }
     for (const viewer of [owner, admin]) {
       const { html } = await renderAt("/", viewer);
       const rail = html.slice(0, html.indexOf("</aside>"));

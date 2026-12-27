@@ -115,7 +115,7 @@ describe("module administration", () => {
       parked: Record<string, number>;
     }[];
 
-  const join = async (email: string, role: "admin" | "member") => {
+  const join = async (email: string, role: "owner" | "admin" | "member") => {
     const invitation = await call(
       "POST",
       "/api/organizations/current/invitations",
@@ -208,7 +208,24 @@ describe("module administration", () => {
     });
   });
 
-  it("is for owners and admins only", async () => {
+  it("is changed by the primary owner alone; other owners and admins read", async () => {
+    const other = await join("owner2@example.com", "owner");
+    for (const cookie of [other, admin]) {
+      expect((await call("GET", BASE, cookie)).statusCode).toBe(200);
+      for (const response of [
+        await toggle(cookie, "notes", true),
+        await call("POST", `${BASE}/notes/held-jobs`, cookie, {
+          action: "discard",
+        }),
+      ]) {
+        expect(response.statusCode).toBe(403);
+        expect(response.json().code).toBe("error.permission.denied");
+      }
+    }
+    expect((await list()).every((module) => !module.enabled)).toBe(true);
+  });
+
+  it("shows a member nothing", async () => {
     for (const response of [
       await call("GET", BASE, member),
       await toggle(member, "notes", true),
@@ -255,7 +272,7 @@ describe("module administration", () => {
   });
 
   it("runs onEnable as a job when a module is turned on, once", async () => {
-    const response = await toggle(admin, "notes", true);
+    const response = await toggle(owner, "notes", true);
     expect(response.statusCode).toBe(200);
     expect(response.json()).toMatchObject({ id: "notes", enabled: true });
     // Turning it on again changes nothing and queues nothing.
@@ -325,7 +342,7 @@ describe("module administration", () => {
     const enabled = await toggle(owner, "notes", true);
     expect(enabled.json().parked).toEqual({ expire: 0, resume: 0, hold: 2 });
 
-    const released = await call("POST", `${BASE}/notes/held-jobs`, admin, {
+    const released = await call("POST", `${BASE}/notes/held-jobs`, owner, {
       action: "release",
       ids: [first],
     });
@@ -334,7 +351,7 @@ describe("module administration", () => {
     await eventually(() => published.length === 1);
     expect(published).toEqual([{ post: 1 }]);
 
-    const discarded = await call("POST", `${BASE}/notes/held-jobs`, admin, {
+    const discarded = await call("POST", `${BASE}/notes/held-jobs`, owner, {
       action: "discard",
     });
     expect(discarded.json()).toEqual({ count: 1 });

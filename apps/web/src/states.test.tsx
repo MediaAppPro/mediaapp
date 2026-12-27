@@ -4,11 +4,11 @@
 // can show (the wait before the loading line, the page before the app) is
 // checked by hand.
 import { readFileSync } from "node:fs";
-import type { Bootstrap, Locale } from "@mediaapp/shared";
+import { type Bootstrap, type Locale, accountRoutes } from "@mediaapp/shared";
 import { Logo, type WebModule, defineWebModule } from "@mediaapp/ui";
 import { createMemoryHistory, createRoute } from "@tanstack/react-router";
 import { renderToString } from "react-dom/server";
-import { ApiError } from "./api.ts";
+import { type Api, ApiError } from "./api.ts";
 import { App } from "./app.tsx";
 import notes from "./fixtures/notes/index.ts";
 import { MAIN, inWorkspace } from "./fixtures/workspaces.ts";
@@ -20,6 +20,7 @@ import { createAppRouter } from "./router.tsx";
 const nothingOn: Bootstrap = {
   orgId: "0198f2c4-7b8e-7a51-9b3c-2f4d6e8a0c12",
   role: "owner",
+  primaryOwner: true,
   modules: [],
   permissions: [],
   emailSettings: false,
@@ -35,12 +36,14 @@ async function renderAt(
   bootstrap: Bootstrap,
   modules: readonly WebModule[] = [notes],
   locale: Locale = "en",
+  api?: Api,
 ) {
   const i18n = await createI18n(locale, modules);
   await loadModuleMessages(i18n, bootstrap.modules);
   const router = createAppRouter({
     modules,
     bootstrap,
+    ...(api ? { api } : {}),
     history: createMemoryHistory({ initialEntries: [path] }),
   });
   await router.load();
@@ -95,14 +98,12 @@ describe("the states of the core pages", () => {
     expect(both).toMatch(/<span aria-hidden="true">N<\/span>.*Note settings/s);
   });
 
-  it("leads an owner or admin to the modules when nothing is turned on", async () => {
-    for (const role of ["owner", "admin"] as const) {
-      const html = sheet((await renderAt("/", { ...nothingOn, role })).html);
-      expect(html).toMatch(/<h2[^>]*>Nothing to open yet<\/h2>/);
-      expect(html).toMatch(
-        /<a[^>]*href="\/settings\/modules"[^>]*>Open Modules<\/a>/,
-      );
-    }
+  it("leads the primary owner to the modules when nothing is turned on", async () => {
+    const html = sheet((await renderAt("/", nothingOn)).html);
+    expect(html).toMatch(/<h2[^>]*>Nothing to open yet<\/h2>/);
+    expect(html).toMatch(
+      /<a[^>]*href="\/settings\/modules"[^>]*>Open Modules<\/a>/,
+    );
     const off = sheet((await renderAt("/", nothingOn, [faulty({})])).html);
     expect(off).toContain("Turn on the ones this organization uses.");
     // Turned on, but with no entry for this person: the modules that are
@@ -115,16 +116,47 @@ describe("the states of the core pages", () => {
     expect(noEntry).toMatch(/<a[^>]*href="\/settings\/modules"/);
   });
 
-  it("tells a member who can turn modules on, and offers nothing to press", async () => {
+  it("names the primary owner to everyone else, and offers nothing to press", async () => {
+    const names = (async (route: unknown) => {
+      if (route !== accountRoutes.listMemberNames) throw new Error("not that");
+      return {
+        members: [
+          { userId: "1", name: "Omar K.", primaryOwner: false },
+          { userId: "2", name: "Zainab M.", primaryOwner: true },
+        ],
+      };
+    }) as Api;
+    const down = (() =>
+      Promise.reject(new ApiError(503, "error.service.unavailable"))) as Api;
+    for (const role of ["owner", "admin", "member"] as const) {
+      const other = {
+        ...nothingOn,
+        role,
+        primaryOwner: false,
+        ...inWorkspace(MAIN),
+      };
+      const said = async (locale: Locale, api: Api) =>
+        sheet((await renderAt("/", other, [notes], locale, api)).html);
+      const html = await said("en", names);
+      expect(html).toContain(
+        "\u2068Zainab M.\u2069, the primary owner of this organization, decides",
+      );
+      expect(html).not.toContain("<a ");
+      expect(html).not.toContain("<button");
+      expect(await said("ar", names)).toContain(
+        "\u2068Zainab M.\u2069، المالك الأساسي لهذه المؤسسة",
+      );
+      // The names could not be read: the page still opens.
+      expect(await said("en", down)).toContain(
+        "The primary owner of this organization decides",
+      );
+    }
     const member = {
       ...nothingOn,
       role: "member" as const,
+      primaryOwner: false,
       ...inWorkspace(MAIN),
     };
-    const html = sheet((await renderAt("/", member)).html);
-    expect(html).toContain("An owner or admin of this organization decides");
-    expect(html).not.toContain("<a ");
-    expect(html).not.toContain("<button");
     const arabic = sheet((await renderAt("/", member, [notes], "ar")).html);
     expect(arabic).toMatch(/<h2[^>]*>لا شيء لفتحه بعد<\/h2>/);
     expect(arabic).not.toContain("<a ");

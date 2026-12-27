@@ -467,15 +467,17 @@ export function describeChange(
     (one) => one.number === entry.workspaceNumber,
   );
   const subject = isolate(
-    entry.subjectType === "workspace"
-      ? workspace
-        ? workspaceName(t, workspace)
-        : entry.workspaceNumber === null
-          ? t("app.access.workspace.unknown")
-          : t("app.workspaces.number", { number: entry.workspaceNumber })
-      : entry.subjectType === "workspace_role"
-        ? role(entry.subjectId)
-        : (names.teams?.get(entry.subjectId) ?? t("app.access.team")),
+    entry.subjectType === "organization"
+      ? t("app.access.organization")
+      : entry.subjectType === "workspace"
+        ? workspace
+          ? workspaceName(t, workspace)
+          : entry.workspaceNumber === null
+            ? t("app.access.workspace.unknown")
+            : t("app.workspaces.number", { number: entry.workspaceNumber })
+        : entry.subjectType === "workspace_role"
+          ? role(entry.subjectId)
+          : (names.teams?.get(entry.subjectId) ?? t("app.access.team")),
   );
   // A workspace renamed from its starting name had none of its own.
   const renamed = (value: unknown) =>
@@ -603,6 +605,10 @@ export function describeChange(
         return t("app.access.role.archived");
       case "role.restored":
         return t("app.access.role.restored");
+      case "primary_owner.changed":
+        return t("app.access.primary_owner.changed", {
+          person: person(change["to"]),
+        });
       case "permissions.changed":
         return t("app.access.role.permissions");
       default:

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, eq, inArray, or, sql } from "drizzle-orm";
+import { and, eq, inArray, ne, or, sql } from "drizzle-orm";
 import type { OrganizationSettings } from "@mediaapp/shared";
 import { hashSecret } from "../auth/secret.ts";
 import type { Cache, CacheErrorReporter } from "../cache.ts";
@@ -10,6 +10,7 @@ import {
 } from "../db/client.ts";
 import { violatedConstraint } from "../db/errors.ts";
 import {
+  accessHistory,
   instance,
   membership,
   organization,
@@ -60,14 +61,17 @@ function organizationError(error: unknown): unknown {
       return new CoreError("error.organization.slug_taken", 409);
     case "membership_last_owner":
       return new CoreError("error.organization.last_owner", 409);
+    case "membership_primary_owner":
+    case "membership_primary_owner_role":
+      return new CoreError("error.organization.primary_owner", 409);
     default:
       return error;
   }
 }
 
 /**
- * Inserts an organization and its owner inside `tx`, scoped to the new id,
- * with workspace 0, the owner as its contributor, and the default grants of
+ * Inserts an organization and its owner, who is its primary owner, inside
+ * `tx`, scoped to the new id, with workspace 0, the owner as its contributor, and the default grants of
  * the declared workspace-scoped `permissions` in the starting roles.
  * `settings`, when given, are its time zone and default language; otherwise
  * the database's defaults apply.
@@ -83,7 +87,9 @@ async function insertOrganization(
   await tx
     .insert(organization)
     .values({ orgId, name: name.trim(), slug, ...settings });
-  await tx.insert(membership).values({ orgId, userId: ownerId, role: "owner" });
+  await tx
+    .insert(membership)
+    .values({ orgId, userId: ownerId, role: "owner", primaryOwner: true });
   await insertItemDefaults(tx, orgId);
   await insertWorkspaceDefaults(tx, orgId, ownerId);
   await writePermissionDefaults(tx, orgId, permissions);
@@ -273,6 +279,8 @@ export interface Member {
   name: string;
   email: string;
   role: Role;
+  /** Whether they are the organization's primary owner. */
+  primaryOwner: boolean;
   joinedAt: Date;
 }
 
@@ -289,6 +297,7 @@ export function listMembers(db: Database, orgId: string): Promise<Member[]> {
         name: user.name,
         email: user.email,
         role: membership.role,
+        primaryOwner: membership.primaryOwner,
         joinedAt: membership.createdAt,
       })
       .from(membership)
@@ -301,12 +310,15 @@ export function listMembers(db: Database, orgId: string): Promise<Member[]> {
 export interface MemberName {
   userId: string;
   name: string;
+  /** Whether they are the organization's primary owner. */
+  primaryOwner: boolean;
 }
 
 /**
- * The names of an organization's members, for any member to read. Only the
- * id and the name are selected, so nothing else of the identity leaves the
- * database; the memberships are read in the organization's context.
+ * The names of an organization's members, for any member to read, and which
+ * of them is the primary owner. Only the id and the name are selected from
+ * the identity, so nothing else of it leaves the database; the memberships
+ * are read in the organization's context.
  */
 export function listMemberNames(
   db: Database,
@@ -314,7 +326,11 @@ export function listMemberNames(
 ): Promise<MemberName[]> {
   return withOrgContext(db, orgId, (tx) =>
     tx
-      .select({ userId: membership.userId, name: user.name })
+      .select({
+        userId: membership.userId,
+        name: user.name,
+        primaryOwner: membership.primaryOwner,
+      })
       .from(membership)
       .innerJoin(user, eq(user.id, membership.userId))
       .where(eq(membership.orgId, orgId))
@@ -326,6 +342,7 @@ export function listMemberNames(
 interface MemberRole {
   userId: string;
   role: Role;
+  primaryOwner: boolean;
 }
 
 /**
@@ -343,7 +360,11 @@ function readRoles(
 ): Promise<MemberRole[]> {
   const those = inArray(membership.userId, [...ids]);
   const rows = tx
-    .select({ userId: membership.userId, role: membership.role })
+    .select({
+      userId: membership.userId,
+      role: membership.role,
+      primaryOwner: membership.primaryOwner,
+    })
     .from(membership)
     .where(
       and(
@@ -357,7 +378,7 @@ function readRoles(
 
 /**
  * Refuses a change `actorId` may not make to `userId`, and returns the
- * target's role. A plain member may change no one else, and is refused
+ * target. A plain member may change no one else, and is refused
  * before the target is looked at: the answer never tells them whether an id
  * belongs to the organization.
  */
@@ -366,7 +387,7 @@ function requireMayChange(
   actorId: string,
   userId: string,
   may: (actor: Role, target: Role, self: boolean) => boolean,
-): Role {
+): MemberRole {
   const denied = () => new CoreError("error.permission.denied", 403);
   const self = actorId === userId;
   const actor = rows.find((row) => row.userId === actorId);
@@ -375,14 +396,45 @@ function requireMayChange(
   const target = rows.find((row) => row.userId === userId);
   if (!target) throw new CoreError("error.organization.member_not_found", 404);
   if (!may(actor.role, target.role, self)) throw denied();
-  return target.role;
+  return target;
+}
+
+/**
+ * Refuses to take the owner role or the membership from the primary owner:
+ * they pass the title on first (`passPrimaryOwner`). For an organization's
+ * only owner the last-owner rule answers, since they need another owner
+ * before there is anyone to pass it to. The database refuses both too.
+ */
+async function requireNotPrimaryOwner(
+  tx: Transaction,
+  orgId: string,
+  target: MemberRole,
+): Promise<void> {
+  if (!target.primaryOwner) return;
+  const [other] = await tx
+    .select({ userId: membership.userId })
+    .from(membership)
+    .where(
+      and(
+        eq(membership.orgId, orgId),
+        eq(membership.role, "owner"),
+        ne(membership.userId, target.userId),
+      ),
+    )
+    .limit(1);
+  throw new CoreError(
+    other
+      ? "error.organization.primary_owner"
+      : "error.organization.last_owner",
+    409,
+  );
 }
 
 /**
  * Whether `actor` may give `target` the role `next`. No one grants or
  * touches a role above their own: an owner may give anyone any role; an
  * admin may make a member an admin, and may step down; a member may change
- * nothing. The last owner is kept by the database either way.
+ * nothing. The last owner and the primary owner are kept apart from this.
  */
 export function mayChangeRole(
   actor: Role,
@@ -415,8 +467,8 @@ export function mayChangeRole(
  *    even when the transaction waited long for its locks. A failure here is
  *    reported and not raised: the change has happened.
  *
- * A change that is refused only then (the last owner, or a role that changed
- * in between), or changes nothing, leaves the hold in place for its
+ * A change that is refused only then (a role or the primary owner that
+ * changed in between), or changes nothing, leaves the hold in place for its
  * lifetime; that member's role is read from PostgreSQL until it ends.
  */
 export async function changeMemberRole(
@@ -429,11 +481,16 @@ export async function changeMemberRole(
   const ids = [actorId, userId];
   const may = (actor: Role, target: Role, self: boolean) =>
     mayChangeRole(actor, target, role, self);
-  requireMayChange(
-    await withOrgContext(services.db, orgId, (tx) => readRoles(tx, orgId, ids)),
-    actorId,
-    userId,
-    may,
+  const requireAllowed = async (
+    tx: Transaction,
+    rows: readonly MemberRole[],
+  ): Promise<MemberRole> => {
+    const target = requireMayChange(rows, actorId, userId, may);
+    if (role !== "owner") await requireNotPrimaryOwner(tx, orgId, target);
+    return target;
+  };
+  await withOrgContext(services.db, orgId, async (tx) =>
+    requireAllowed(tx, await readRoles(tx, orgId, ids)),
   );
   const key = membershipKey(orgId, userId);
   await holdRole(services, key);
@@ -444,8 +501,8 @@ export async function changeMemberRole(
       // still see the other as an owner; with the lock the second one waits
       // and is then refused.
       const rows = await readRoles(tx, orgId, ids, { owners: true });
-      const current = requireMayChange(rows, actorId, userId, may);
-      if (current === role) return;
+      const current = await requireAllowed(tx, rows);
+      if (current.role === role) return;
       await tx
         .update(membership)
         .set({ role })
@@ -460,7 +517,7 @@ export async function changeMemberRole(
 /**
  * Whether `actor` may remove `target` from an organization. Anyone may leave;
  * an admin may remove only members; an owner may remove anyone. The last
- * owner is kept by the database either way.
+ * owner and the primary owner are kept apart from this.
  */
 export function mayRemoveMember(
   actor: Role,
@@ -489,11 +546,15 @@ export async function removeMember(
   userId: string,
 ): Promise<void> {
   const ids = [actorId, userId];
-  requireMayChange(
-    await withOrgContext(services.db, orgId, (tx) => readRoles(tx, orgId, ids)),
-    actorId,
-    userId,
-    mayRemoveMember,
+  const requireAllowed = async (
+    tx: Transaction,
+    rows: readonly MemberRole[],
+  ): Promise<void> => {
+    const target = requireMayChange(rows, actorId, userId, mayRemoveMember);
+    await requireNotPrimaryOwner(tx, orgId, target);
+  };
+  await withOrgContext(services.db, orgId, async (tx) =>
+    requireAllowed(tx, await readRoles(tx, orgId, ids)),
   );
   const key = membershipKey(orgId, userId);
   await holdRole(services, key);
@@ -502,7 +563,7 @@ export async function removeMember(
       // The person's teams first, then the membership rows (#103).
       await lockTeamsOf(tx, orgId, userId);
       const rows = await readRoles(tx, orgId, ids, { owners: false });
-      requireMayChange(rows, actorId, userId, mayRemoveMember);
+      await requireAllowed(tx, rows);
       // The workspace and team memberships go with the membership, by
       // cascade; the access history records them first, and each team the
       // person leaves gets its `teams.member.removed` event (#103).
@@ -516,4 +577,99 @@ export async function removeMember(
     throw organizationError(error);
   }
   await holdRole(services, key).catch(() => undefined);
+}
+
+/** Whether the user is the organization's primary owner, read in `tx`. */
+export async function isPrimaryOwnerIn(
+  tx: Transaction,
+  orgId: string,
+  userId: string,
+): Promise<boolean> {
+  const rows = await tx
+    .select({ userId: membership.userId })
+    .from(membership)
+    .where(
+      and(
+        eq(membership.orgId, orgId),
+        eq(membership.userId, userId),
+        eq(membership.primaryOwner, true),
+      ),
+    );
+  return rows.length > 0;
+}
+
+/** `isPrimaryOwnerIn` in a transaction of its own. Never cached. */
+export function isPrimaryOwner(
+  db: Database,
+  orgId: string,
+  userId: string,
+): Promise<boolean> {
+  return withOrgContext(db, orgId, (tx) => isPrimaryOwnerIn(tx, orgId, userId));
+}
+
+/**
+ * Makes `userId` the organization's primary owner in place of `actorId`, who
+ * must be it now; anyone else is refused before `userId` is looked at. The
+ * new one must already be an owner (`error.organization.owner_required`).
+ * Both rows are read and locked in the transaction that changes them, which
+ * also writes the access history, so there is one primary owner before and
+ * after and never two or none. Roles do not change, so no cached role does.
+ * Passing it to oneself changes nothing.
+ */
+export async function passPrimaryOwner(
+  db: Database,
+  orgId: string,
+  actorId: string,
+  userId: string,
+): Promise<void> {
+  const setPrimary = (tx: Transaction, id: string, primaryOwner: boolean) =>
+    tx
+      .update(membership)
+      .set({ primaryOwner })
+      .where(and(eq(membership.orgId, orgId), eq(membership.userId, id)));
+  await withOrgContext(db, orgId, async (tx) => {
+    const rows = await readRoles(tx, orgId, [actorId, userId], {
+      owners: false,
+    });
+    const actor = rows.find((row) => row.userId === actorId);
+    if (!actor) throw new CoreError("error.organization.not_member", 403);
+    if (!actor.primaryOwner) {
+      throw new CoreError("error.permission.denied", 403);
+    }
+    if (userId === actorId) return;
+    const target = rows.find((row) => row.userId === userId);
+    if (!target) {
+      throw new CoreError("error.organization.member_not_found", 404);
+    }
+    if (target.role !== "owner") {
+      throw new CoreError("error.organization.owner_required", 409);
+    }
+    // In this order: the unique index allows one at every moment.
+    await setPrimary(tx, actorId, false);
+    await setPrimary(tx, userId, true);
+    await tx.insert(accessHistory).values({
+      orgId,
+      actorId,
+      subjectType: "organization",
+      subjectId: orgId,
+      change: { action: "primary_owner.changed", from: actorId, to: userId },
+    });
+  });
+}
+
+/** Whether the user is the primary owner of any organization. */
+export async function ownsAnyOrganization(
+  db: Database,
+  userId: string,
+): Promise<boolean> {
+  const rows = await withUserContext(db, userId, (tx) =>
+    tx
+      .select({ orgId: membership.orgId })
+      .from(membership)
+      .where(
+        and(eq(membership.userId, userId), eq(membership.primaryOwner, true)),
+      )
+      .limit(1),
+  );
+  return rows.length > 0;
 }

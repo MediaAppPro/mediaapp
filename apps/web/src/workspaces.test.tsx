@@ -203,6 +203,7 @@ const bootstrap = (
 ): Bootstrap => ({
   orgId: ORG,
   role,
+  primaryOwner: role === "owner",
   modules: [],
   permissions: [],
   emailSettings: false,
@@ -665,6 +666,24 @@ describe("Settings → Access history", () => {
     const en = await createI18n("en", []);
     expect(words(describeChange(en.t, added, names, true))).toBe(
       "Channel 1: Added Ana as Reviewer",
+    );
+    const passed: AccessHistoryEntry = {
+      ...changed,
+      subjectType: "organization",
+      subjectId: ORG,
+      workspaceNumber: null,
+      change: {
+        action: "primary_owner.changed",
+        from: ME,
+        to: people[0]?.userId ?? "",
+      },
+    };
+    const heir = people[0]?.name ?? "";
+    expect(words(describeChange(en.t, passed, names, true))).toBe(
+      `The organization: Made ${heir} the primary owner`,
+    );
+    expect(words(describeChange(ar.t, passed, names, false))).toBe(
+      `جعل ${heir} المالك الأساسي`,
     );
     const renamed: AccessHistoryEntry = {
       ...changed,

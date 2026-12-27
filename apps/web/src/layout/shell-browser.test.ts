@@ -9,6 +9,8 @@
 //
 // The profile: "My teams" comes from one request.
 //
+// The Members page: the primary owner makes another owner the primary owner.
+//
 // The update button: a press reloads the page, and it does not loop.
 //
 // Page tabs: they stay while their pages change, the new page is there at
@@ -127,6 +129,80 @@ describe("the rail's menus", () => {
         ).toBe("true");
       });
     }
+  }, 60_000);
+});
+
+describe("the members page", () => {
+  for (const [lng, primary, action, title, confirm] of [
+    [
+      "en",
+      "Primary owner",
+      "Make Omar Saleh the primary owner",
+      "Make Omar Saleh the primary owner?",
+      "Make primary owner",
+    ],
+    [
+      "ar",
+      "المالك الأساسي",
+      "جعل Omar Saleh المالك الأساسي",
+      "جعل Omar Saleh المالك الأساسي؟",
+      "جعله المالك الأساسي",
+    ],
+  ] as const) {
+    it(`passes the primary ownership on once confirmed by name, in ${lng}`, async () => {
+      await opened("members", lng, 1280, async (page) => {
+        const row = (name: string) =>
+          page.locator("table tr", { hasText: name });
+        const marked = (name: string) =>
+          row(name).getByText(primary, { exact: true }).count();
+        const calls = () =>
+          page.evaluate(
+            () =>
+              performance.getEntriesByName(
+                "PUT /api/organizations/current/primary-owner",
+              ).length,
+          );
+        expect(await marked("Sara Karimzadeh-Haddad")).toBe(1);
+        expect(await marked("Omar Saleh")).toBe(0);
+        // One other owner, so one action.
+        const pass = page.getByRole("button", { name: action, exact: true });
+        expect(await pass.count()).toBe(1);
+
+        // It asks first, by name, and does nothing when cancelled.
+        await pass.click();
+        const dialog = page.getByRole("dialog");
+        await dialog.waitFor();
+        const heading = await dialog.getByRole("heading").textContent();
+        expect(heading?.replace(/[\u2068\u2069]/g, "")).toBe(title);
+        await page.keyboard.press("Escape");
+        await dialog.waitFor({ state: "hidden" });
+        expect(await calls()).toBe(0);
+
+        await pass.click();
+        await dialog.getByRole("button", { name: confirm }).click();
+        await row("Omar Saleh").getByText(primary, { exact: true }).waitFor();
+        expect(await calls()).toBe(1);
+        expect(await marked("Sara Karimzadeh-Haddad")).toBe(0);
+        expect(await pass.count()).toBe(0);
+      });
+    }, 60_000);
+  }
+
+  it("offers the same from the row's menu on a phone", async () => {
+    await opened("members", "en", 390, async (page) => {
+      const person = page
+        .getByRole("listitem")
+        .filter({ hasText: "Omar Saleh" });
+      await person.getByRole("button").click();
+      // The menu is a sheet here, and goes before the question comes.
+      await page.locator(POPUP).getByText("Make primary owner").click();
+      await page.getByText("Make \u2068Omar Saleh\u2069 the primary").waitFor();
+      await page
+        .getByRole("dialog")
+        .getByRole("button", { name: "Make primary owner" })
+        .click();
+      await person.getByText("Primary owner", { exact: true }).waitFor();
+    });
   }, 60_000);
 });
 

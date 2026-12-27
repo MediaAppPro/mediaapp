@@ -254,11 +254,13 @@ export {
   createFirstOrganization,
   createOrganization,
   findRole,
+  isPrimaryOwner,
   listMemberNames,
   listMembers,
   listOrganizations,
   mayChangeRole,
   mayRemoveMember,
+  passPrimaryOwner,
   removeMember,
 } from "./organizations/organizations.ts";
 export {

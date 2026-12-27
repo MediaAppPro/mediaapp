@@ -4,6 +4,7 @@
 import { randomUUID } from "node:crypto";
 import {
   createOrganization,
+  passPrimaryOwner,
   syncMultiTenant,
   withOrgContext,
 } from "@mediaapp/core/host";
@@ -134,6 +135,11 @@ describe("the last owner of an organization", () => {
     expect(await members(shared)).toEqual([person, partner].sort());
 
     await addMember(alone, partner, "owner");
+    // They are also the primary owner of both, and pass that on first.
+    expect(await refusal(deleteUser(person))).toBe("membership_primary_owner");
+    for (const orgId of [alone, shared]) {
+      await passPrimaryOwner(db(), orgId, person, partner);
+    }
     await deleteUser(person);
     expect(await members(alone)).toEqual([partner]);
     expect(await members(shared)).toEqual([partner]);

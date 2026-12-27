@@ -55,6 +55,8 @@ export const EXPLAINED_ERRORS: readonly string[] = [
   "error.organization.language_invalid",
   "error.organization.member_not_found",
   "error.organization.not_member",
+  "error.organization.owner_required",
+  "error.organization.primary_owner",
   "error.organization.time_zone_invalid",
   "error.permission.denied",
   "error.programme.name_taken",

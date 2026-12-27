@@ -14,6 +14,7 @@ import { organizationSettingsRoutes } from "@mediaapp/shared";
 import { sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import {
+  insertBareOrganization,
   TEST_ORIGIN,
   type TestDatabase,
   buildTestApp,
@@ -265,9 +266,7 @@ describe("organization settings", () => {
     await syncMultiTenant(db(), true);
     const other = randomUUID();
     await withOrgContext(db(), other, (tx) =>
-      tx.execute(
-        sql`insert into core.organization (org_id, slug, name) values (${other}, 'beta', 'Beta')`,
-      ),
+      insertBareOrganization(tx, other, "beta", "Beta"),
     );
     await updateOrganizationSettings(db(), other, {
       timeZone: "America/New_York",
