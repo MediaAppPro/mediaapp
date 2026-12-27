@@ -1,14 +1,16 @@
 // Helpers for tests that run the API against real PostgreSQL and Valkey.
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import {
   type Cache,
   type DatabaseClient,
   type ModuleManifest,
+  type Transaction,
   createAuth,
   createCache,
   createDatabase,
   migrateCore,
 } from "@mediaapp/core/host";
+import { sql } from "drizzle-orm";
 import type { FastifyServerOptions } from "fastify";
 import { type AuthServices } from "./auth.ts";
 import { buildApp } from "./app.ts";
@@ -184,6 +186,32 @@ export async function createTestDatabase({
       await dropTestDatabase(databaseUrl, name);
     },
   };
+}
+
+/**
+ * Inserts an organization with its primary owner, whom the database asks for
+ * at commit, and nothing else of what core gives a new one. `tx` is a
+ * transaction in the organization's context. Returns the owner's id.
+ */
+export async function insertBareOrganization(
+  tx: Transaction,
+  orgId: string,
+  slug: string,
+  name = slug,
+): Promise<string> {
+  const owner = randomUUID();
+  await tx.execute(
+    sql`insert into auth."user" (id, name, email, email_verified)
+        values (${owner}, 'Owner', ${`owner-${owner}@example.com`}, true)`,
+  );
+  await tx.execute(
+    sql`insert into core.organization (org_id, slug, name) values (${orgId}, ${slug}, ${name})`,
+  );
+  await tx.execute(
+    sql`insert into core.membership (org_id, user_id, role, primary_owner)
+        values (${orgId}, ${owner}, 'owner', true)`,
+  );
+  return owner;
 }
 
 /**

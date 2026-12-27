@@ -131,6 +131,7 @@ async function load(
   const full: Bootstrap = {
     orgId: ORG,
     role: "owner",
+    primaryOwner: true,
     modules: [],
     permissions: Object.values(ITEM_PERMISSIONS),
     emailSettings: false,

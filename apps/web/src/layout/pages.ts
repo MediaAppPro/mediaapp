@@ -2,6 +2,7 @@
 export const LAYOUT_PAGES = [
   "home",
   "home-empty",
+  "home-empty-member",
   "home-no-workspace",
   "members",
   "members-no-email",

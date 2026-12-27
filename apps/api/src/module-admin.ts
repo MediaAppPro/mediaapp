@@ -3,6 +3,7 @@ import {
   CoreError,
   type ModuleRegistry,
   discardParkedJobs,
+  isPrimaryOwner,
   listModuleStates,
   releaseParkedJobs,
   setModuleEnabled,
@@ -14,9 +15,12 @@ import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { Access, AuthServices } from "./auth.ts";
 
 /**
- * Routes for an organization's owners and admins to turn installed modules on
- * and off, see their pending work, decide about held jobs, and read and
- * change each module's settings (module contract, sections 4, 7 and 8).
+ * Routes to turn installed modules on and off, see their pending work, decide
+ * about held jobs, and read and change each module's settings (module
+ * contract, sections 4, 7 and 8). Only the organization's primary owner
+ * changes something here (#176). Every owner and admin may still read: the
+ * Roles page needs to know which modules are on, and a module's settings are
+ * told without their secrets.
  */
 export function registerModuleAdmin(
   app: FastifyInstance,
@@ -33,6 +37,15 @@ export function registerModuleAdmin(
   const requireAdmin = async (request: FastifyRequest) => {
     const context = await access.requireOrganization(request);
     if (context.role !== "owner" && context.role !== "admin") {
+      throw new CoreError("error.permission.denied", 403);
+    }
+    return context;
+  };
+
+  const requirePrimaryOwner = async (request: FastifyRequest) => {
+    const context = await access.requireOrganization(request);
+    const { orgId, session } = context;
+    if (!(await isPrimaryOwner(services.db, orgId, session.user.id))) {
       throw new CoreError("error.permission.denied", 403);
     }
     return context;
@@ -65,7 +78,7 @@ export function registerModuleAdmin(
     ...s.setModuleEnabled,
     ...trustedOrigin,
     async handler(request) {
-      const { orgId } = await requireAdmin(request);
+      const { orgId } = await requirePrimaryOwner(request);
       const { moduleId } = request.params;
       await setModuleEnabled(
         services,
@@ -82,7 +95,7 @@ export function registerModuleAdmin(
     ...s.decideHeldJobs,
     ...trustedOrigin,
     async handler(request) {
-      const { orgId } = await requireAdmin(request);
+      const { orgId } = await requirePrimaryOwner(request);
       const { moduleId } = request.params;
       requireInstalled(moduleId);
       const { action, ids } = request.body;
@@ -112,7 +125,7 @@ export function registerModuleAdmin(
     ...moduleSettingsRoutes.updateModuleSettings,
     ...trustedOrigin,
     async handler(request) {
-      const { orgId } = await requireAdmin(request);
+      const { orgId } = await requirePrimaryOwner(request);
       const { values, secrets } = request.body;
       return updateModuleSettings(
         services,

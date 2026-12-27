@@ -48,7 +48,9 @@ import {
   inviteMember,
   listInvitations,
   listMembers,
+  mayPassPrimaryOwner,
   mayRemove,
+  passPrimaryOwner,
   nextRead,
   removeMember,
   renewInvitation,
@@ -119,6 +121,7 @@ const south: Organization = {
 const bootstrap: Bootstrap = {
   orgId: north.orgId,
   role: "admin",
+  primaryOwner: false,
   modules: ["notes"],
   permissions: [],
   emailSettings: false,
@@ -1258,11 +1261,26 @@ const states: ModuleState[] = [
 const ready = (role: Bootstrap["role"]): SessionState => ({
   status: "ready",
   user,
-  bootstrap: { ...bootstrap, role },
+  bootstrap: { ...bootstrap, role, primaryOwner: role === "owner" },
 });
 
 describe("the modules page", () => {
-  it("is for owners and admins", () => {
+  it("is not for an owner or admin who is not the primary owner", async () => {
+    const other: SessionState = {
+      status: "ready",
+      user,
+      bootstrap: { ...bootstrap, role: "owner", primaryOwner: false },
+    };
+    for (const state of [other, ready("admin")]) {
+      const html = await renderSession(state, "en", "/settings/modules", {
+        [MODULES]: [200, { modules: states }],
+      });
+      expect(html).toMatch(/<h1[^>]*>Page not found<\/h1>/);
+      expect(html).not.toContain('href="/settings/modules"');
+    }
+  });
+
+  it("tells owners and admins from members", () => {
     expect(isAdmin("owner")).toBe(true);
     expect(isAdmin("admin")).toBe(true);
     expect(isAdmin("member")).toBe(false);
@@ -1311,7 +1329,7 @@ describe("the modules page", () => {
 
   it("shows each installed module with its state and the work kept", async () => {
     const html = await renderSession(
-      ready("admin"),
+      ready("owner"),
       "en",
       "/settings/modules",
       {
@@ -1403,7 +1421,7 @@ describe("the modules page", () => {
 
   it("says why when the list could not be read, and offers to try again", async () => {
     const html = await renderSession(
-      ready("admin"),
+      ready("owner"),
       "en",
       "/settings/modules",
       {
@@ -1439,11 +1457,13 @@ const person = (
   name: string,
   role: Member["role"],
   joinedAt = "2026-11-02T09:30:00.000Z",
+  primaryOwner = false,
 ): Member => ({
   userId: `0198f2c4-7b8e-7a51-9b3c-2f4d6e8a0c${String(n).padStart(2, "0")}`,
   name,
   email: `${name.split(" ")[0]?.toLowerCase()}@example.com`,
   role,
+  primaryOwner,
   joinedAt,
 });
 // The signed-in person is the first of these: the ids are the same.
@@ -1522,6 +1542,70 @@ describe("the members page", () => {
     expect(mayRemove(viewer("admin"), omar, [zainab("admin"), omar])).toBe(
       false,
     );
+  });
+
+  it("keeps the primary owner, who alone may pass that on, to an owner", () => {
+    const first = { ...zainab("owner"), primaryOwner: true };
+    const all = [first, omar, hana, yusuf];
+    const other = { userId: omar.userId, role: "owner" as const };
+    for (const who of [viewer("owner"), other]) {
+      expect(rolesToGive(who, first, all)).toEqual([]);
+      expect(mayRemove(who, first, all)).toBe(false);
+    }
+    expect(mayRemove(other, omar, all)).toBe(true);
+    const passable = (who: Parameters<typeof mayPassPrimaryOwner>[0]) =>
+      all.filter((one) => mayPassPrimaryOwner(who, one, all));
+    expect(passable(viewer("owner"))).toEqual([omar]);
+    expect(passable(other)).toEqual([]);
+  });
+
+  it("passes the primary ownership on through the declared route", async () => {
+    const { api, calls } = server({
+      "PUT /api/organizations/current/primary-owner": [
+        200,
+        { userId: omar.userId },
+      ],
+    });
+    await passPrimaryOwner(api, omar.userId);
+    expect(calls[0]?.body).toEqual({ userId: omar.userId });
+  });
+
+  it("marks the primary owner, and offers them to pass that on", async () => {
+    const first = { ...zainab("owner"), primaryOwner: true };
+    const html = await renderSession(
+      ready("owner"),
+      "en",
+      "/settings/members",
+      {
+        [MEMBERS]: [200, { members: [omar, hana, first] }],
+        [INVITATIONS]: NONE_PENDING,
+      },
+    );
+    const table = html.slice(html.indexOf("<table"), html.indexOf("</table>"));
+    const [owner = "", admin = "", own = ""] = table.split("<tr").slice(2);
+    expect(own).toContain(">Primary owner<");
+    expect(owner).not.toContain(">Primary owner<");
+    expect(owner).toContain('aria-label="Make Omar K. the primary owner"');
+    for (const row of [admin, own]) {
+      expect(row).not.toContain("Make primary owner");
+    }
+    // Their own place is not offered to leave.
+    expect(own).not.toContain("Leave");
+    // An admin sees the mark, and no action.
+    const seen = await renderSession(
+      ready("admin"),
+      "ar",
+      "/settings/members",
+      {
+        [MEMBERS]: [
+          200,
+          { members: [{ ...omar, primaryOwner: true }, zainab("admin")] },
+        ],
+        [INVITATIONS]: NONE_PENDING,
+      },
+    );
+    expect(seen).toContain("المالك الأساسي");
+    expect(seen).not.toContain("جعله المالك الأساسي");
   });
 
   it("invites with no role above one's own", () => {

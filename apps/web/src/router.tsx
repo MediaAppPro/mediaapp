@@ -44,7 +44,11 @@ import {
   ProgrammesPage,
 } from "./items/programmes.tsx";
 import { TrashFailed, TrashLoading, TrashPage } from "./items/trash.tsx";
-import { listInvitations, listMembers } from "./member-admin.ts";
+import {
+  listInvitations,
+  listMembers,
+  primaryOwnerName,
+} from "./member-admin.ts";
 import { isAdmin, listModules } from "./module-admin.ts";
 import { type NavigationItem, navigationFor } from "./navigation.ts";
 import { type UnreadCount, createUnreadCount } from "./notifications/count.ts";
@@ -179,6 +183,8 @@ function absentWhenRefused(error: unknown): never {
 interface AppContext {
   navigation: NavigationItem[];
   role: Role;
+  /** Whether the user is the organization's primary owner. */
+  primaryOwner: boolean;
   /** What the user may do: core's permissions and enabled modules'. */
   permissions: readonly string[];
   /** The item page's panels, from enabled modules. */
@@ -359,6 +365,13 @@ function createRouteTree(moduleRoutes: {
   const home = createRoute({
     getParentRoute: () => root,
     path: "/",
+    // With nothing to open, the page names who can change that.
+    loader: async ({ context }) => {
+      const { api, navigation, primaryOwner } = context;
+      if (!api || navigation.length > 0 || primaryOwner) return {};
+      const name = await primaryOwnerName(api);
+      return name === undefined ? {} : { primaryOwnerName: name };
+    },
     component: Home,
   });
   // The organization's settings are for its owners and admins. For anyone
@@ -421,11 +434,12 @@ function createRouteTree(moduleRoutes: {
     pendingComponent: OrganizationLoading,
     errorComponent: OrganizationFailed,
   });
+  // Turning modules on and off is for the primary owner alone (#176).
   const modules = createRoute({
     getParentRoute: () => root,
     path: "settings/modules",
     beforeLoad: ({ context }) => {
-      if (!isAdmin(context.role)) throw notFound();
+      if (!context.primaryOwner) throw notFound();
     },
     loader: async ({ context }) => {
       const { api } = context;
@@ -807,6 +821,7 @@ export function createAppRouter(options: {
     Partial<
       Pick<
         Bootstrap,
+        | "primaryOwner"
         | "emailSettings"
         | "workspaces"
         | "workspace"
@@ -875,6 +890,7 @@ export function createAppRouter(options: {
         path: workspacePath(entry.path, workspace),
       })),
       role: bootstrap.role,
+      primaryOwner: bootstrap.primaryOwner ?? false,
       permissions: bootstrap.permissions,
       itemPanels: itemPanelsFor(modules, bootstrap),
       notificationKinds: notificationKindsFor(modules, bootstrap),

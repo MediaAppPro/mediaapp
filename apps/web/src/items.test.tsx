@@ -248,6 +248,7 @@ async function renderAt(
   const full: Bootstrap = {
     orgId: ORG,
     role: "member",
+    primaryOwner: false,
     modules: ["notes"],
     permissions: MEMBER,
     emailSettings: false,

@@ -16,6 +16,8 @@ export interface Member {
   name: string;
   email: string;
   role: Role;
+  /** True for one member: the organization's primary owner. */
+  primaryOwner: boolean;
   /** When they joined, as the server writes a moment. */
   joinedAt: string;
 }
@@ -38,6 +40,28 @@ export async function changeMemberRole(
     params: { userId },
     body: { role },
   });
+}
+
+/** Makes another owner the primary owner in the signed-in person's place. */
+export async function passPrimaryOwner(
+  api: Api,
+  userId: string,
+): Promise<void> {
+  await api(accountRoutes.passPrimaryOwner, { body: { userId } });
+}
+
+/**
+ * The name of the organization's primary owner, for any member to be told.
+ * Undefined where there is none to show: a blank name, or a list that could
+ * not be read, which must not keep the page that names them from opening.
+ */
+export async function primaryOwnerName(api: Api): Promise<string | undefined> {
+  try {
+    const { members } = await api(accountRoutes.listMemberNames);
+    return members.find((one) => one.primaryOwner)?.name.trim() || undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** Removes a member. With one's own id, it is how one leaves. */
@@ -205,11 +229,15 @@ export interface Viewer {
   role: Role;
 }
 
-/** The only owner keeps the role and the membership, whoever asks. */
-function onlyOwner(member: Member, members: readonly Member[]): boolean {
+/**
+ * The only owner and the primary owner keep the role and the membership,
+ * whoever asks.
+ */
+function kept(member: Member, members: readonly Member[]): boolean {
   return (
-    member.role === "owner" &&
-    members.filter((other) => other.role === "owner").length < 2
+    member.primaryOwner ||
+    (member.role === "owner" &&
+      members.filter((other) => other.role === "owner").length < 2)
   );
 }
 
@@ -225,7 +253,7 @@ export function rolesToGive(
   member: Member,
   members: readonly Member[],
 ): Role[] {
-  if (onlyOwner(member, members)) return [];
+  if (kept(member, members)) return [];
   const self = viewer.userId === member.userId;
   return ROLES_ASCENDING.filter((next) => {
     if (next === member.role) return false;
@@ -258,9 +286,22 @@ export function mayRemove(
   member: Member,
   members: readonly Member[],
 ): boolean {
-  if (onlyOwner(member, members)) return false;
+  if (kept(member, members)) return false;
   if (viewer.userId === member.userId || viewer.role === "owner") return true;
   return viewer.role === "admin" && member.role === "member";
+}
+
+/** Whether `viewer`, if they are the primary owner, may pass that to `member`. */
+export function mayPassPrimaryOwner(
+  viewer: Viewer,
+  member: Member,
+  members: readonly Member[],
+): boolean {
+  return (
+    member.role === "owner" &&
+    member.userId !== viewer.userId &&
+    members.some((one) => one.userId === viewer.userId && one.primaryOwner)
+  );
 }
 
 /** The roles `role` may invite someone with: none above its own. */

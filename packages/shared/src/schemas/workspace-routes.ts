@@ -22,7 +22,12 @@ export const ROLE_PERMISSION_CHANGE_MAX = 500;
 export const ACCESS_HISTORY_PAGE_MAX = 100;
 
 /** The kinds of thing an access change is made to. */
-export const ACCESS_SUBJECTS = ["workspace", "workspace_role", "team"] as const;
+export const ACCESS_SUBJECTS = [
+  "organization",
+  "workspace",
+  "workspace_role",
+  "team",
+] as const;
 export type AccessSubject = (typeof ACCESS_SUBJECTS)[number];
 
 /** A workspace's number as it appears in an address: digits only. */

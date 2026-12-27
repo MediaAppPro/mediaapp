@@ -1,8 +1,10 @@
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
+import { APIError } from "better-auth/api";
 import type { Cache } from "../cache.ts";
 import type { Database } from "../db/client.ts";
 import { authTables } from "../db/auth-schema.ts";
+import { ownsAnyOrganization } from "../organizations/organizations.ts";
 import { deriveAuthSecret } from "./secret.ts";
 import {
   type CacheErrorReporter,
@@ -69,6 +71,23 @@ export function createAuth({
       additionalFields: {
         locale: { type: "string", required: false, input: false },
         colorScheme: { type: "string", required: false, input: false },
+      },
+    },
+    databaseHooks: {
+      user: {
+        delete: {
+          // Before anything of the account goes, whichever way it is
+          // deleted: the primary owner of an organization passes that on
+          // first (#176). The database refuses it too.
+          before: async (person) => {
+            if (await ownsAnyOrganization(db, person.id)) {
+              throw new APIError("CONFLICT", {
+                code: "error.organization.primary_owner",
+                message: "error.organization.primary_owner",
+              });
+            }
+          },
+        },
       },
     },
     session: {

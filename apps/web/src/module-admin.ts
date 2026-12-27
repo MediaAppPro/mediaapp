@@ -1,4 +1,4 @@
-// Turning an organization's modules on and off, for its owners and admins.
+// Turning an organization's modules on and off, for its primary owner.
 import { type Role, moduleAdminRoutes } from "@mediaapp/shared";
 import type { TFunction } from "i18next";
 import type { Api } from "./api.ts";

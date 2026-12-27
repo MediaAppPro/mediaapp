@@ -104,17 +104,20 @@ do:
 
 | Who                                             | What Settings shows                          |
 | ----------------------------------------------- | -------------------------------------------- |
-| Owners and admins                               | Every page                                   |
+| The primary owner                               | Every page                                   |
+| Other owners, and admins                        | Every page except **Modules**                |
 | A member who manages the members of a workspace | **Teams**, and that workspace's members page |
 | A member who leads a team                       | **Teams**                                    |
 | Any other member                                | Nothing: there is no **Settings** entry      |
 
 - The page lists every member with their role and the day they joined. Your
-  own row is marked.
+  own row is marked, and so is the primary owner's.
 - A role is changed from the menu on the role itself, and applies at once.
   Only the roles you may give are offered; where there is none, the role is
   plain text.
 - **Remove** asks first. On your own row the button is **Leave**.
+- **Make primary owner** is on the rows of the other owners, for the primary
+  owner only (see [The primary owner](#the-primary-owner)).
 - Changing your own role asks first too: you may not be able to change it
   back yourself. After that, or after leaving, the app shows what you may
   still open.
@@ -142,15 +145,17 @@ The new role applies on that person's very next request.
 Anything else is refused with `error.permission.denied`. An organization
 always keeps at least one owner: removing or demoting the last owner, even by
 themselves, is refused with `error.organization.last_owner`. To hand an
-organization over, make the other person an owner first, then step down.
+organization over, make the other person an owner first, make them the primary
+owner, then step down.
 
 Owners and admins can list the organization's members: each one's name, email
-address, role and the day they joined.
+address, role and the day they joined, and which of them is the primary owner.
 
 Every member, whatever their role, can read the names of the organization's
 members, so that the app can show who changed an item or caused a
-notification. That list holds each member's user id and name and nothing
-else: no email address and no role. It covers only the organization chosen
+notification, and who the primary owner is. That list holds each member's user
+id and name and whether they are the primary owner, and nothing else: no email
+address and no role. It covers only the organization chosen
 for the session; the members of your other organizations are never in it.
 
 A member who is removed loses access on their very next request, also when a
@@ -159,6 +164,30 @@ request of theirs was under way at that moment.
 While Valkey is unreachable, changing a role and removing a member are
 refused with `error.service.unavailable`, and nothing is changed. This makes
 sure an old role cannot stay in the cache. Try again once Valkey is back.
+
+### The primary owner
+
+Every organization has exactly one primary owner, who is one of its owners. It
+starts as the person who created the organization. In an organization that
+existed before there were primary owners, it is the owner who joined first.
+
+The primary owner is the only one who turns [modules](/docs/modules) on and
+off, decides about their held jobs and changes their settings. In everything
+else they are an owner like any other.
+
+To pass this on, the primary owner chooses **Make primary owner** on another
+owner's row on the **Members** page, and confirms. The other person takes their
+place at once, and **Access history** shows the change. Only the new primary
+owner can pass it back.
+
+- Nobody else can pass it on (`error.permission.denied`), and it goes only to
+  an owner of the same organization (`error.organization.owner_required`
+  otherwise).
+- Until it is passed on, the primary owner cannot be removed, leave the
+  organization, be given a lower role or have their account deleted. Each is
+  refused with `error.organization.primary_owner`. Removing or demoting an
+  organization's only owner is refused with `error.organization.last_owner`,
+  as above.
 
 ### Organization settings
 
@@ -292,30 +321,31 @@ belongs to it. Owners and admins manage them under **Settings**:
 
 ## API routes
 
-| Route                                                   | Purpose                                                                |
-| ------------------------------------------------------- | ---------------------------------------------------------------------- |
-| `GET /api/setup`                                        | Whether first-run setup is open                                        |
-| `POST /api/setup`                                       | Create the owner and the organization with the setup token             |
-| `GET /api/auth/get-session`                             | Who is signed in, or `null`                                            |
-| `GET /api/profile`                                      | Your name, email, language and appearance                              |
-| `PATCH /api/profile`                                    | Change your `name`, `locale` or `colorScheme`                          |
-| `POST /api/auth/sign-in/email`                          | Sign in                                                                |
-| `POST /api/auth/sign-out`                               | Sign out                                                               |
-| `GET /api/organizations`                                | Your organizations and your role in each                               |
-| `POST /api/session/organization`                        | Choose the organization to work in                                     |
-| `GET /api/organizations/current`                        | The chosen organization and your role                                  |
-| `POST /api/organizations/current/invitations`           | Invite someone                                                         |
-| `GET /api/organizations/current/invitations`            | The pending invitations, for owners and admins                         |
-| `POST /api/organizations/current/invitations/:id/renew` | Resend with `{ "by": "email" }`, or a new link with `{ "by": "link" }` |
-| `DELETE /api/organizations/current/invitations/:id`     | Revoke a pending invitation                                            |
-| `GET /api/organizations/current/members`                | The members, for owners and admins                                     |
-| `GET /api/organizations/current/member-names`           | The members' ids and names, for every member                           |
-| `PATCH /api/organizations/current/members/:id`          | Change a member's role with `{ "role": "admin" }`                      |
-| `DELETE /api/organizations/current/members/:id`         | Remove a member, or leave                                              |
-| `GET /api/organizations/current/settings`               | The time zone and default language, for every member                   |
-| `PATCH /api/organizations/current/settings`             | Change `timeZone` or `defaultLanguage`, for owners and admins          |
-| `POST /api/invitations/preview`                         | What an invitation offers, for `{ "org": …, "token": … }`              |
-| `POST /api/invitations/accept`                          | Accept an invitation                                                   |
+| Route                                                   | Purpose                                                                    |
+| ------------------------------------------------------- | -------------------------------------------------------------------------- |
+| `GET /api/setup`                                        | Whether first-run setup is open                                            |
+| `POST /api/setup`                                       | Create the owner and the organization with the setup token                 |
+| `GET /api/auth/get-session`                             | Who is signed in, or `null`                                                |
+| `GET /api/profile`                                      | Your name, email, language and appearance                                  |
+| `PATCH /api/profile`                                    | Change your `name`, `locale` or `colorScheme`                              |
+| `POST /api/auth/sign-in/email`                          | Sign in                                                                    |
+| `POST /api/auth/sign-out`                               | Sign out                                                                   |
+| `GET /api/organizations`                                | Your organizations and your role in each                                   |
+| `POST /api/session/organization`                        | Choose the organization to work in                                         |
+| `GET /api/organizations/current`                        | The chosen organization and your role                                      |
+| `POST /api/organizations/current/invitations`           | Invite someone                                                             |
+| `GET /api/organizations/current/invitations`            | The pending invitations, for owners and admins                             |
+| `POST /api/organizations/current/invitations/:id/renew` | Resend with `{ "by": "email" }`, or a new link with `{ "by": "link" }`     |
+| `DELETE /api/organizations/current/invitations/:id`     | Revoke a pending invitation                                                |
+| `GET /api/organizations/current/members`                | The members, for owners and admins                                         |
+| `GET /api/organizations/current/member-names`           | The members' ids and names, and who the primary owner is, for every member |
+| `PATCH /api/organizations/current/members/:id`          | Change a member's role with `{ "role": "admin" }`                          |
+| `DELETE /api/organizations/current/members/:id`         | Remove a member, or leave                                                  |
+| `PUT /api/organizations/current/primary-owner`          | Make another owner the primary owner with `{ "userId": … }`                |
+| `GET /api/organizations/current/settings`               | The time zone and default language, for every member                       |
+| `PATCH /api/organizations/current/settings`             | Change `timeZone` or `defaultLanguage`, for owners and admins              |
+| `POST /api/invitations/preview`                         | What an invitation offers, for `{ "org": …, "token": … }`                  |
+| `POST /api/invitations/accept`                          | Accept an invitation                                                       |
 
 A name is changed only through `PATCH /api/profile`, which checks it:
 `POST /api/auth/update-user` answers `error.route.not_found`. In the profile,

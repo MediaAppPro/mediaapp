@@ -68,6 +68,7 @@ describe("item visibility in the item policies", () => {
   const orgA = randomUUID();
   const orgB = randomUUID();
   const member = randomUUID();
+  const owner = randomUUID();
   const main = randomUUID();
   const studio = randomUUID();
 
@@ -119,8 +120,9 @@ describe("item visibility in the item policies", () => {
     // restricted mode. Beta has items of its own.
     await client.query(
       `insert into auth.user (id, name, email, email_verified)
-       values ($1, 'Member', 'member@example.com', true)`,
-      [member],
+       values ($1, 'Member', 'member@example.com', true),
+              ($2, 'Owner', 'owner@example.com', true)`,
+      [member, owner],
     );
     for (const [orgId, slug] of [
       [orgA, "alpha"],
@@ -134,6 +136,11 @@ describe("item visibility in the item policies", () => {
       await client.query(
         "insert into core.organization (org_id, slug, name) values ($1, $2, $2)",
         [orgId, slug],
+      );
+      await client.query(
+        `insert into core.membership (org_id, user_id, role, primary_owner)
+         values ($1, $2, 'owner', true)`,
+        [orgId, owner],
       );
       const first = orgId === orgA ? main : randomUUID();
       await client.query(

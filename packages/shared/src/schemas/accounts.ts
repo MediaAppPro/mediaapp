@@ -210,6 +210,8 @@ export const accountRoutes = defineRoutes({
               name: z.string(),
               email: z.string(),
               role,
+              /** True for one member: the organization's primary owner. */
+              primaryOwner: z.boolean(),
               joinedAt: timestamp,
             }),
           ),
@@ -219,14 +221,21 @@ export const accountRoutes = defineRoutes({
   },
 
   // Who did what, for every member: only names, never email addresses or
-  // roles, so that any member may read it.
+  // roles, so that any member may read it. The primary owner is marked, so
+  // that the app can say who turns modules on and off.
   listMemberNames: {
     method: "GET",
     url: "/api/organizations/current/member-names",
     schema: {
       response: {
         200: z.object({
-          members: z.array(z.object({ userId: id, name: z.string() })),
+          members: z.array(
+            z.object({
+              userId: id,
+              name: z.string(),
+              primaryOwner: z.boolean(),
+            }),
+          ),
         }),
       },
     },
@@ -239,6 +248,16 @@ export const accountRoutes = defineRoutes({
       params: z.strictObject({ userId: id }),
       body: z.strictObject({ role }),
       response: { 200: z.object({ userId: id, role }) },
+    },
+  },
+
+  // For the primary owner: another owner takes the title in their place.
+  passPrimaryOwner: {
+    method: "PUT",
+    url: "/api/organizations/current/primary-owner",
+    schema: {
+      body: z.strictObject({ userId: id }),
+      response: { 200: z.object({ userId: id }) },
     },
   },
 

@@ -273,5 +273,14 @@ export function accessEntries(self: string): AccessHistoryEntry[] {
       workspaceNumber: null,
       change: { action: "permissions.changed", granted: [], revoked: [] },
     },
+    {
+      id: id("0a06"),
+      at: at(12),
+      actorId: HASSAN,
+      subjectType: "organization",
+      subjectId: id("0c12"),
+      workspaceNumber: null,
+      change: { action: "primary_owner.changed", from: HASSAN, to: self },
+    },
   ];
 }

@@ -232,6 +232,7 @@ function fakeApi(server: Server) {
 const bootstrap = (role: Bootstrap["role"]): Bootstrap => ({
   orgId: ORG,
   role,
+  primaryOwner: role === "owner",
   modules: [],
   permissions: [],
   emailSettings: false,

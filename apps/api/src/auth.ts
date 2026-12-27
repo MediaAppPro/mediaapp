@@ -26,6 +26,7 @@ import {
   listOrganizations,
   noopErrorReporter,
   openableWorkspace,
+  passPrimaryOwner,
   previewInvitation,
   renewInvitation,
   revokeInvitation,
@@ -528,7 +529,8 @@ export function registerAuth(
     },
   });
 
-  // Names only, so that every member can tell who did what.
+  // Names only, so that every member can tell who did what, and who the
+  // primary owner is.
   routes.route({
     ...s.listMemberNames,
     async handler(request) {
@@ -551,8 +553,21 @@ export function registerAuth(
     },
   });
 
-  // Anyone may leave; an admin may remove only members; an owner may remove
-  // anyone. Core checks both roles in the removing transaction.
+  // Core refuses anyone but the primary owner, and anyone who is not an
+  // owner in their place, in the transaction that passes the title on.
+  routes.route({
+    ...s.passPrimaryOwner,
+    ...trustedOrigin,
+    async handler(request) {
+      const { orgId, session } = await requireOrganization(request);
+      const { userId } = request.body;
+      await passPrimaryOwner(db, orgId, session.user.id, userId);
+      return { userId };
+    },
+  });
+
+  // Anyone may leave but the primary owner; an admin may remove only
+  // members; an owner may remove anyone but the primary owner. Core checks both roles in the removing transaction.
   routes.route({
     ...s.removeMember,
     ...trustedOrigin,

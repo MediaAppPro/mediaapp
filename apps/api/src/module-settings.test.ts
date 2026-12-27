@@ -17,6 +17,7 @@ import { sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import * as z from "zod";
 import {
+  insertBareOrganization,
   TEST_KEY,
   TEST_ORIGIN,
   type TestDatabase,
@@ -99,9 +100,7 @@ describe("module settings", () => {
   const createOrganization = async (slug: string) => {
     const id = randomUUID();
     await withOrgContext(database.client.db, id, (tx) =>
-      tx.execute(
-        sql`insert into core.organization (org_id, slug, name) values (${id}, ${slug}, ${slug})`,
-      ),
+      insertBareOrganization(tx, id, slug),
     );
     return id;
   };

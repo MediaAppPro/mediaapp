@@ -8,22 +8,25 @@ import {
   PageHeader,
   buttonVariants,
 } from "@mediaapp/ui";
-import { Link, useRouteContext } from "@tanstack/react-router";
+import { Link, getRouteApi, useRouteContext } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { isAdmin } from "../module-admin.ts";
 
+const route = getRouteApi("/");
+
 /**
  * The first page: what this person can open, the same entries as the rail
- * with their names written out. With nothing to open it says who can change
- * that, and leads an owner or admin to the modules: to turn them on, or,
- * when some are on and offer this person nothing, to the others. A member
+ * with their names written out. With nothing to open it names the primary
+ * owner, who can change that, and leads the primary owner to the modules: to
+ * turn them on, or, when some are on and offer them nothing, to the others.
+ * A member
  * in no workspace is told that first, since a module's pages are in one.
  */
 export function Home() {
   const { t } = useTranslation();
-  const { navigation, role, modulesOn, workspace } = useRouteContext({
-    from: "__root__",
-  });
+  const { navigation, role, primaryOwner, modulesOn, workspace } =
+    useRouteContext({ from: "__root__" });
+  const { primaryOwnerName } = route.useLoaderData();
   let content;
   if (!workspace && !isAdmin(role)) {
     content = (
@@ -59,7 +62,7 @@ export function Home() {
         })}
       </ItemGroup>
     );
-  } else if (isAdmin(role)) {
+  } else if (primaryOwner) {
     content = (
       <EmptyState
         title={t("app.home.empty.title")}
@@ -77,7 +80,14 @@ export function Home() {
     content = (
       <EmptyState
         title={t("app.home.empty.title")}
-        description={t("app.home.empty.member")}
+        description={
+          primaryOwnerName === undefined
+            ? t("app.home.empty.other.unnamed")
+            : t("app.home.empty.other", {
+                // Isolated: a name in one script in a sentence in another.
+                name: `\u2068${primaryOwnerName}\u2069`,
+              })
+        }
       />
     );
   }

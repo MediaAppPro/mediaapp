@@ -89,8 +89,10 @@ import {
   invitationRequest,
   inviteMember,
   listInvitations,
+  mayPassPrimaryOwner,
   mayRemove,
   nextRead,
+  passPrimaryOwner,
   removeMember,
   renewInvitation,
   reversible,
@@ -535,10 +537,13 @@ function MemberRow(props: {
   /** The roles that may be given to this member, besides their own. */
   give: readonly Role[];
   removable: boolean;
+  /** Whether the viewer may make them the primary owner. */
+  passable: boolean;
   busy: boolean;
   /** Each is told the button it came from, where focus returns to. */
   onRole: (role: Role, from: HTMLElement | null) => void;
   onRemove: (from: HTMLElement) => void;
+  onPass: (from: HTMLElement) => void;
 }) {
   const { t } = useTranslation();
   const locale = useLocale();
@@ -552,6 +557,9 @@ function MemberRow(props: {
           <span className="flex flex-wrap items-center gap-2 font-medium">
             <bdi>{member.name}</bdi>
             {self ? <Badge>{t("app.members.you")}</Badge> : null}
+            {member.primaryOwner ? (
+              <Badge>{t("app.members.primary_owner")}</Badge>
+            ) : null}
           </span>
           <bdi className="text-muted-foreground">{member.email}</bdi>
         </div>
@@ -605,20 +613,32 @@ function MemberRow(props: {
       </TableCell>
       <TableCell>{formatDay(locale, new Date(member.joinedAt))}</TableCell>
       <TableCell className="text-end">
-        {props.removable ? (
-          <Button
-            variant="ghost"
-            disabled={busy}
-            aria-label={
-              self
-                ? t("app.members.leave")
-                : t("app.members.remove.label", { name: member.name })
-            }
-            onClick={(event) => props.onRemove(event.currentTarget)}
-          >
-            {t(self ? "app.members.leave" : "app.members.remove")}
-          </Button>
-        ) : null}
+        <div className="flex justify-end gap-1">
+          {props.passable ? (
+            <Button
+              variant="ghost"
+              disabled={busy}
+              aria-label={t("app.members.pass.label", { name: member.name })}
+              onClick={(event) => props.onPass(event.currentTarget)}
+            >
+              {t("app.members.pass")}
+            </Button>
+          ) : null}
+          {props.removable ? (
+            <Button
+              variant="ghost"
+              disabled={busy}
+              aria-label={
+                self
+                  ? t("app.members.leave")
+                  : t("app.members.remove.label", { name: member.name })
+              }
+              onClick={(event) => props.onRemove(event.currentTarget)}
+            >
+              {t(self ? "app.members.leave" : "app.members.remove")}
+            </Button>
+          ) : null}
+        </div>
       </TableCell>
     </TableRow>
   );
@@ -634,9 +654,11 @@ function MemberItem(props: {
   self: boolean;
   give: readonly Role[];
   removable: boolean;
+  passable: boolean;
   busy: boolean;
   onRole: (role: Role, from: HTMLElement | null) => void;
   onRemove: (from: HTMLElement) => void;
+  onPass: (from: HTMLElement) => void;
 }) {
   const { t } = useTranslation();
   const menu = useRef<HTMLButtonElement>(null);
@@ -644,7 +666,7 @@ function MemberItem(props: {
   // top of another.
   const chosen = useRef<(() => void) | null>(null);
   const { member, self, give, busy } = props;
-  const actionable = give.length > 0 || props.removable;
+  const actionable = give.length > 0 || props.removable || props.passable;
   return (
     <Item role="listitem">
       <span
@@ -671,7 +693,13 @@ function MemberItem(props: {
           <bdi className="block truncate rtl:text-end">{member.email}</bdi>
         </ItemDescription>
       </ItemContent>
-      <Badge>{t(`app.role.${member.role}`)}</Badge>
+      <Badge>
+        {t(
+          member.primaryOwner
+            ? "app.members.primary_owner"
+            : `app.role.${member.role}`,
+        )}
+      </Badge>
       {actionable ? (
         <DropdownMenu
           onOpenChangeComplete={(open) => {
@@ -723,8 +751,19 @@ function MemberItem(props: {
                 </DropdownMenuRadioGroup>
               </DropdownMenuGroup>
             ) : null}
-            {give.length > 0 && props.removable ? (
+            {give.length > 0 && (props.removable || props.passable) ? (
               <DropdownMenuSeparator />
+            ) : null}
+            {props.passable ? (
+              <DropdownMenuItem
+                onClick={() => {
+                  chosen.current = () => {
+                    if (menu.current) props.onPass(menu.current);
+                  };
+                }}
+              >
+                {t("app.members.pass")}
+              </DropdownMenuItem>
             ) : null}
             {props.removable ? (
               <DropdownMenuItem
@@ -988,7 +1027,7 @@ const ORDER: Record<Role, number> = { member: 0, admin: 1, owner: 2 };
 
 /** What is asked before it is done. */
 type Question =
-  | { kind: "remove" | "leave"; member: Member }
+  | { kind: "remove" | "leave" | "pass"; member: Member }
   | { kind: "own-role" | "grant"; member: Member; role: Role }
   | { kind: "revoke"; invitation: PendingInvitation };
 
@@ -1002,9 +1041,9 @@ function usable(element: HTMLElement | null): element is HTMLElement {
 /**
  * The organization's members in a table. A role is changed from its row and
  * applies at once where the viewer can change it back; removing someone,
- * leaving, revoking an invitation, and a role change the viewer cannot undo (their own, or one only
- * an owner can take back) ask first. Each handler rejects with what the
- * server answered.
+ * leaving, revoking an invitation, making someone else the primary owner, and
+ * a role change the viewer cannot undo (their own, or one only an owner can
+ * take back) ask first. Each handler rejects with what the server answered.
  */
 export function MemberList(props: {
   members: readonly Member[];
@@ -1013,6 +1052,8 @@ export function MemberList(props: {
   origin: string;
   onChangeRole: (userId: string, role: Role) => Promise<void>;
   onRemove: (userId: string) => Promise<void>;
+  /** Makes them the primary owner in the viewer's place. */
+  onPassPrimaryOwner: (userId: string) => Promise<void>;
   onInvite: (input: InvitationInput) => Promise<NewInvitation>;
   /** Where an invitation may place someone; absent with one workspace. */
   places?: InvitationPlaces;
@@ -1110,11 +1151,14 @@ export function MemberList(props: {
       run(id, () => props.onRevoke(id));
       return;
     }
-    run(asking.member.userId, () =>
-      asking.kind === "own-role" || asking.kind === "grant"
+    run(asking.member.userId, () => {
+      if (asking.kind === "pass") {
+        return props.onPassPrimaryOwner(asking.member.userId);
+      }
+      return asking.kind === "own-role" || asking.kind === "grant"
         ? props.onChangeRole(asking.member.userId, asking.role)
-        : props.onRemove(asking.member.userId),
-    );
+        : props.onRemove(asking.member.userId);
+    });
   };
 
   // A role chosen from a row: at once where the viewer can change it back,
@@ -1196,11 +1240,13 @@ export function MemberList(props: {
                 self={self}
                 give={rolesToGive(viewer, member, members)}
                 removable={mayRemove(viewer, member, members)}
+                passable={mayPassPrimaryOwner(viewer, member, members)}
                 busy={busy !== null}
                 onRole={(role, from) => change(member, self, role, from)}
                 onRemove={(from) =>
                   ask({ kind: self ? "leave" : "remove", member }, from)
                 }
+                onPass={(from) => ask({ kind: "pass", member }, from)}
               />
             );
           })}
@@ -1231,11 +1277,13 @@ export function MemberList(props: {
                   self={self}
                   give={rolesToGive(viewer, member, members)}
                   removable={mayRemove(viewer, member, members)}
+                  passable={mayPassPrimaryOwner(viewer, member, members)}
                   busy={busy !== null}
                   onRole={(role, from) => change(member, self, role, from)}
                   onRemove={(from) =>
                     ask({ kind: self ? "leave" : "remove", member }, from)
                   }
+                  onPass={(from) => ask({ kind: "pass", member }, from)}
                 />
               );
             })}
@@ -1276,8 +1324,12 @@ export function MemberList(props: {
           <DialogHeader>
             <DialogTitle>
               {t(`app.members.${kind}.title`, {
-                name: asked && "member" in asked ? asked.member.name : "",
-                // Kept apart from the sentence, which may run right to left.
+                // Both kept apart from the sentence, which may run the
+                // other way.
+                name:
+                  asked && "member" in asked
+                    ? `\u2068${asked.member.name}\u2069`
+                    : "",
                 email:
                   asked?.kind === "revoke"
                     ? `\u2068${asked.invitation.email}\u2069`
@@ -1433,6 +1485,11 @@ export function MembersPage() {
       onRemove={async (userId) => {
         await removeMember(api, userId).catch(refused);
         await reread(userId, false);
+      }}
+      onPassPrimaryOwner={async (userId) => {
+        await passPrimaryOwner(api, userId).catch(refused);
+        // The Modules page is no longer theirs.
+        await reread(user.id, true);
       }}
       onInvite={async (input) => listed(await inviteMember(api, input))}
       {...(loaded.places ? { places: loaded.places } : {})}

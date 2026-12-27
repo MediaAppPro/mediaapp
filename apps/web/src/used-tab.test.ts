@@ -33,6 +33,7 @@ const INVITE = `invite#org=${ORG}&token=one-time-secret`;
 const bootstrap: Bootstrap = {
   orgId: ORG,
   role: "member",
+  primaryOwner: false,
   modules: [],
   permissions: [],
   emailSettings: false,
