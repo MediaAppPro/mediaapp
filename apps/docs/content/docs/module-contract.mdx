@@ -583,14 +583,39 @@ has not been removed for good, so an event delivered late does not bring that
 data back. Items made from a deleted item are not deleted: they keep the id
 of what they were made from, and the item page shows the source as deleted.
 
-**The web side.** A module's web package may add two things through its web
-manifest (section 15), neither shown while the module is disabled:
+**What a module shows on items.** A module may add two things to the pages of
+items, neither shown while the module is disabled:
 
-- **A panel on the item page,** with `itemPanels`. It is a short summary with a
-  link to the module's own page, and loads its own data from the module's API.
-  Heavy tools live only on the module's page.
-- **A column in the item list,** with `itemColumns`. Sorting and filtering by a
+- **A panel on the item page,** with `itemPanels` in its web manifest (section
+  15). It is a short summary with a link to the module's own page, and loads its
+  own data from the module's API. Heavy tools live only on the module's page.
+- **A column in the item list,** with `itemColumns` in its server manifest
+  (section 4), because core reads it on the server. Sorting and filtering by a
   module's data happen on that module's pages, not in the general item list.
+
+**How `itemColumns` works.** Each entry names three things: one of the module's
+own published views, the column in it that holds the value, and the column's
+title as a translation key.
+
+```ts
+itemColumns: [
+  {
+    view: "item_progress", // listed under `publishes`
+    column: "open_tasks",
+    title: "projects.items.open_tasks",
+  },
+],
+```
+
+- The view is listed under `publishes` like any other (section 10). It has one
+  row per item and exposes `item_id`.
+- Core adds a left join to that view, on `item_id`, in its own query of the
+  item list, only for modules enabled for the organization. An item with no row
+  in the view stays in the list, with an empty cell.
+- Core names no module; it reads the entries.
+- The module's tables are not touched, and core's tables do not change.
+- The title's key starts with `<id>.` and its text is in the messages of the
+  module's web package, in both languages.
 
 ### The `search` capability
 
@@ -840,9 +865,10 @@ export default defineWebModule({
   from its module's API, so a slow panel does not hold up the page. A panel is
   a short summary with a link to the module's own page, and is not shown while
   its module is disabled.
-- A module may add a column to the item list with `itemColumns` (section 11).
-  The list does not sort or filter by it. A column is not shown while its
-  module is disabled.
+- A module may add a column to the item list with `itemColumns`, which it
+  declares in its server manifest (section 11). Its title is a message of the
+  web package. The list does not sort or filter by it. A column is not shown
+  while its module is disabled.
 
 ## 16. At most one provider per capability
 
@@ -895,7 +921,7 @@ per organization and changed in the admin panel.
 | D15 | Notifications                                        | Declared in the manifest; sent with `ctx.notify` through the outbox, delivered by core per recipient. Each type declares a `scope`; a workspace-scoped type is sent with the workspace's id, reaches only recipients who can open that workspace, and its inbox rows store the workspace's id. Row-Level Security by organization and recipient; hidden while the module is off; kept 90 days                                                                                                                                                                                                                                                                                                                                                      |
 | D16 | Workspaces                                           | Every organization has at least one; workspace 0 can never be archived or deleted, and only owners and admins can open an archived workspace. Organization roles are unchanged; workspace roles are one list per organization, held directly (at most one per person per workspace) or through a team, and a person's rights in a workspace are the union of the roles they hold there, with no denials. Every permission declares its `scope`; `ctx.workspace` and `ctx.can(permission, { workspace })` with the workspace's id, checked in a record's own workspace. Workspace-level tables have `workspace_id` and a policy that compares it with `core.visible_workspaces()`, listed once per statement. Modules stay enabled per organization |
 | D17 | Reading data across modules                          | Through read-only views only. Core publishes a view of items that applies trash and visibility rules. A module lists its stable views under `publishes` and the views it uses under `reads`, and asks `ctx.reads()` for a view, which is `null` when the other module is absent or disabled. A published view exposes `org_id` and has `security_invoker = true`; at startup core checks that it exists and has that option. Raw tables stay private; no foreign keys between modules and no importing another module's code                                                                                                                                                                                                                       |
-| D18 | Modules on the item list and page                    | `itemColumns` adds a column to the item list; `itemPanels` adds a short summary with a link to the module's own page. Heavy tools, and sorting and filtering by a module's data, live on the module's pages                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| D18 | Modules on the item list and page                    | `itemColumns` in the server manifest adds a column to the item list: an entry names one of the module's own published views, with one row per item and an `item_id`, the column that holds the value, and a translation key for the title. Core left joins the view in its own query of the list, only for enabled modules, by reading the entries and without naming a module; no table changes on either side. `itemPanels` adds a short summary with a link to the module's own page. Heavy tools, and sorting and filtering by a module's data, live on the module's pages                                                                                                                                                                     |
 | D19 | Enabling and disabling a module                      | For the whole organization, by its primary owner only. Disabling is guided: active workflows block it, the `reads` of other enabled modules are shown as a dependency report, the primary owner confirms, and data is kept                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | D20 | Workflow definitions and step types                  | An ordered list of steps, with no branches and no custom statuses. Modules declare step types and keep their rules; core runs them and has two of its own, "create" and "approve". A module's step type may stand in for "approve"; it falls back to core's when the module is disabled and does not block. A step a person performs says how the person is chosen, and core checks it on the server                                                                                                                                                                                                                                                                                                                                               |
 
