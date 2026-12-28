@@ -112,6 +112,8 @@ export {
 } from "./schemas/settings.ts";
 export type { SettingsSchema } from "./schemas/settings.ts";
 export { unboundedFields } from "./schemas/bounds.ts";
+export { stepSettingsProblems } from "./schemas/workflow-steps.ts";
+export type { StepSettingsSchema } from "./schemas/workflow-steps.ts";
 export { toValidationIssues, validationIssues } from "./schemas/issues.ts";
 export type { SchemaIssue } from "./schemas/issues.ts";
 export type {

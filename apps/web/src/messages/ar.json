@@ -868,6 +868,8 @@
   "app.permission.teams.read": "عرض جميع الفرق وأعضائها",
   "app.permission.teams.manage": "إنشاء الفرق وتغييرها وأرشفتها واستعادتها وتعيين قادتها",
   "app.permission.workspace.members.manage": "إضافة أعضاء مساحة العمل وإزالتهم وتغيير أدوارهم",
+  "app.workflow.step.create": "إنشاء",
+  "app.workflow.step.approve": "اعتماد",
   "app.error.workspace_role.in_use": "يحمل أشخاص أو فرق هذا الدور، لذا لا يمكن أرشفته.",
   "app.error.workspace_role.name_taken": "لدور آخر هذا الاسم بالفعل.",
   "app.error.workspace_role.permission_unknown": "هذه الصلاحية لم تعد موجودة. أعد تحميل الصفحة.",

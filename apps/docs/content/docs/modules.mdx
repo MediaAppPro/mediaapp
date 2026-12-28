@@ -282,6 +282,45 @@ default or removes a secret. The result must pass the module's schema;
 otherwise nothing changes and the answer is `error.request.invalid` naming the
 fields, never their values. No route ever returns a secret.
 
+## Workflow steps
+
+A module offers step types to the workflow engine under `workflowSteps` (module
+contract, section 14). So far core reads and checks the declarations; workflows
+themselves are not built yet.
+
+```ts
+import { defineModule, defineWorkflowStep } from "@mediaapp/core";
+
+const freeStep = defineWorkflowStep({
+  id: "free", // the full name is projects/free
+  name: "projects.steps.free",
+  performedBy: "person", // or "system"
+  settings: z.strictObject({
+    label: z.string().trim().min(1).max(100),
+    instructions: z.string().max(1000).optional(),
+  }),
+  outcomes: ["done"],
+  page: "/projects/steps",
+});
+
+export default defineModule({ id: "projects", workflowSteps: [freeStep] });
+```
+
+- **`id`** is lower-case kebab and never changes: workflows store the full name.
+- **`name`** is a message key that starts with the module's id. Its text is in
+  the web package's messages, in both languages.
+- **`settings`** is what is filled in for each step of this type in a workflow. It
+  is a `z.strictObject` of plain JSON values: every string and array has an upper
+  bound, and dates, transforms and secrets are refused. A field may be required.
+- **`outcomes`** are lower-case snake, at least one. Every step type can also
+  report `failed`; do not list it.
+- **`page`** is optional: the module's page that lists the items waiting at the
+  step, under `/<id>`.
+
+A malformed declaration stops the API at startup, with a message that names the
+step. An organization can use core's own steps, `core/create` and `core/approve`,
+and those of the modules it has turned on.
+
 ## Short transactions
 
 Transactions must stay short, and slow work happens outside them (module

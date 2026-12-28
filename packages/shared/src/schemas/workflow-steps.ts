@@ -1,0 +1,61 @@
+// The settings schema of a workflow step type (module contract, section 14).
+import * as z from "zod";
+import { unboundedFields } from "./bounds.ts";
+import { isSecretSetting } from "./settings.ts";
+
+/**
+ * A step type's settings: a strict Zod object of plain JSON values. The
+ * person who builds a workflow fills them in for each step, so a field may be
+ * required.
+ */
+export type StepSettingsSchema = z.ZodObject;
+
+/** Whether the schema has a secret at any depth, also a wrapped one. */
+function hasSecret(schema: z.ZodType): boolean {
+  let found = false;
+  z.toJSONSchema(schema, {
+    unrepresentable: "any",
+    override: ({ zodSchema }) => {
+      if (isSecretSetting(zodSchema as unknown as z.ZodType)) found = true;
+    },
+  });
+  return found;
+}
+
+/** Whether every value the schema takes and gives is plain JSON. */
+function isPlainJson(schema: z.ZodType): boolean {
+  try {
+    z.toJSONSchema(schema, { io: "input" });
+    z.toJSONSchema(schema, { io: "output" });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Why a value cannot be a step type's settings schema, or an empty list.
+ * Step settings arrive in a request and are stored as JSON in a definition,
+ * so unknown fields are refused, every string and array has an upper bound
+ * and no value is a date, a transform or a secret.
+ */
+export function stepSettingsProblems(schema: unknown): string[] {
+  if (!(schema instanceof z.ZodObject)) {
+    return ["settings must be a Zod object"];
+  }
+  const secrets = Object.entries(schema.shape)
+    .filter(([, field]) => hasSecret(field as z.ZodType))
+    .map(([name]) => `setting "${name}" must not be or hold a secret`);
+  if (secrets.length > 0) return secrets;
+  if (!isPlainJson(schema)) {
+    return ["settings must take and give plain JSON values only"];
+  }
+  const problems = unboundedFields(schema).map(
+    (path) => `setting "${path}" must have an upper bound`,
+  );
+  // Read as input: as output, an object that drops unknown fields looks strict.
+  if (z.toJSONSchema(schema, { io: "input" }).additionalProperties !== false) {
+    problems.push("settings must be a strict object (z.strictObject)");
+  }
+  return problems;
+}

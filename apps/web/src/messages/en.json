@@ -765,6 +765,8 @@
   "app.permission.teams.read": "See all teams and their members",
   "app.permission.teams.manage": "Create, change, archive and restore teams and set their leads",
   "app.permission.workspace.members.manage": "Add and remove the workspace's members and change their roles",
+  "app.workflow.step.create": "Create",
+  "app.workflow.step.approve": "Approve",
   "app.error.workspace_role.in_use": "People or teams hold this role, so it cannot be archived.",
   "app.error.workspace_role.name_taken": "Another role already has this name.",
   "app.error.workspace_role.permission_unknown": "That permission no longer exists. Reload the page.",
