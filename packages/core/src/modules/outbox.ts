@@ -26,6 +26,8 @@ export interface QueuedJob {
 interface OpenTransaction {
   tx: Transaction;
   orgId: string;
+  /** Set when `work` ends, before the commit or the rollback. */
+  ended: boolean;
 }
 
 const openTransaction = new AsyncLocalStorage<OpenTransaction>();
@@ -33,20 +35,29 @@ const openTransaction = new AsyncLocalStorage<OpenTransaction>();
 /**
  * Runs `work` with `tx` as the open transaction of the organization, so
  * `ctx.events.emit` and `ctx.queue().add` called from it write to the outbox
- * in that transaction.
+ * in that transaction. What `work` started and did not wait for finds no open
+ * transaction once `work` has ended: by then the connection may be another
+ * request's.
  */
 export function inTransaction<T>(
   tx: Transaction,
   orgId: string,
   work: () => Promise<T>,
 ): Promise<T> {
-  return openTransaction.run({ tx, orgId }, work);
+  const open: OpenTransaction = { tx, orgId, ended: false };
+  return openTransaction.run(open, async () => {
+    try {
+      return await work();
+    } finally {
+      open.ended = true;
+    }
+  });
 }
 
 /** The transaction `ctx.db.tx` has open for the organization, if any. */
 export function currentTransaction(orgId: string): Transaction | undefined {
   const open = openTransaction.getStore();
-  return open?.orgId === orgId ? open.tx : undefined;
+  return open && !open.ended && open.orgId === orgId ? open.tx : undefined;
 }
 
 /**

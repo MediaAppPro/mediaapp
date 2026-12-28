@@ -19,6 +19,8 @@ describe("defineModule", () => {
       id: "projects",
       provides: { "work-items": () => ({}) },
       uses: ["assets"],
+      publishes: ["task_status"],
+      reads: ["review.approvals", "work-monitoring.daily_hours"],
       permissions: [
         {
           key: "projects.task.create",
@@ -288,6 +290,90 @@ describe("validateManifest", () => {
     expect(
       validateManifest({ id: "projects", uses: ["assets", "assets"] }),
     ).toHaveLength(1);
+  });
+
+  describe("publishes", () => {
+    for (const view of [
+      "TaskStatus",
+      "task-status",
+      "projects.task_status",
+      "task_status_",
+      "1st",
+      "",
+      "a".repeat(64),
+      7,
+    ]) {
+      it(`rejects ${JSON.stringify(view)}`, () => {
+        const [problem, ...rest] = validateManifest(
+          loose({ id: "projects", publishes: [view] }),
+        );
+        expect(problem).toContain(
+          `module "projects" publishes ${JSON.stringify(view)}, which must be the name of a view in its own schema`,
+        );
+        expect(rest).toEqual([]);
+      });
+    }
+
+    it("rejects a view listed twice, and a value that is not a list", () => {
+      expect(
+        validateManifest({ id: "projects", publishes: ["tasks", "tasks"] }),
+      ).toEqual([
+        'module "projects" lists a view under "publishes" more than once',
+      ]);
+      expect(
+        validateManifest(loose({ id: "projects", publishes: "tasks" })),
+      ).toEqual([
+        'module "projects" must give publishes as a list of view names',
+      ]);
+    });
+  });
+
+  describe("reads", () => {
+    for (const entry of [
+      "approvals",
+      "review.",
+      ".approvals",
+      "review.approvals.open",
+      "Review.approvals",
+      "review.Approvals",
+      "work_monitoring.hours",
+      // Core's view of items needs no declaration.
+      "core.items_view",
+      "",
+      null,
+    ]) {
+      it(`rejects ${JSON.stringify(entry)}`, () => {
+        expect(
+          validateManifest(loose({ id: "projects", reads: [entry] })),
+        ).toEqual([
+          `module "projects" reads ${JSON.stringify(entry)}, which must be <module-id>.<view> of another module, such as review.approvals`,
+        ]);
+      });
+    }
+
+    it("rejects a view of the module itself", () => {
+      expect(
+        validateManifest({ id: "projects", reads: ["projects.task_status"] }),
+      ).toEqual([
+        'module "projects" reads "projects.task_status", a view of its own; reads lists only other modules\' views',
+      ]);
+    });
+
+    it("rejects a view listed twice, and a value that is not a list", () => {
+      expect(
+        validateManifest({
+          id: "projects",
+          reads: ["review.approvals", "review.approvals"],
+        }),
+      ).toEqual([
+        'module "projects" lists a view under "reads" more than once',
+      ]);
+      expect(
+        validateManifest(loose({ id: "projects", reads: "review.approvals" })),
+      ).toEqual([
+        'module "projects" must give reads as a list of <module-id>.<view>',
+      ]);
+    });
   });
 
   it("requires event names of three kebab parts", () => {

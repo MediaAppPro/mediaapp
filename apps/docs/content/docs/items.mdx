@@ -276,7 +276,8 @@ checked against the items themselves, so a result always matches them.
 Modules read and write items through the `items` capability, which core
 provides and which is always present, and receive `items.item.*` events. The
 [module contract](/docs/module-contract) describes the capability, its events
-and the rules for modules.
+and the rules for modules. A module can create an item inside its own transaction
+(see [Capabilities](/docs/modules#capabilities)).
 
 To join items in a query of its own, a module reads the view
 `core.items_view`, never core's tables. It is read-only, it follows the

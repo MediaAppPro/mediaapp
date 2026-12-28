@@ -13,6 +13,9 @@ import {
 
 const MIGRATIONS = fileURLToPath(new URL("../../migrations", import.meta.url));
 
+/** The views core itself publishes to modules (module contract, section 11). */
+const CORE_VIEWS: readonly string[] = ["items_view"];
+
 /** Any fixed number; it only has to be the same for every instance. */
 const MIGRATION_LOCK = 4_712_001;
 
@@ -62,7 +65,8 @@ export class CoreSchemaError extends Error {
  * module tables are checked: every table with a `workspace_id` column needs
  * the agreed form in its policy, except the few listed, with their reasons,
  * in `CORE_WORKSPACE_POLICY_EXEMPT`. Throws `CoreSchemaError` naming the
- * tables otherwise.
+ * tables otherwise. Core's own published view, of items, is checked as a
+ * module's are.
  */
 export async function migrateCore(database: DatabaseClient): Promise<void> {
   await withMigrationLock(database, async (connection) => {
@@ -79,6 +83,12 @@ export async function migrateCore(database: DatabaseClient): Promise<void> {
     if (problems.length > 0) {
       throw new CoreSchemaError(
         `core breaks the data rules (module contract, section 20):\n${problems.join("\n")}`,
+      );
+    }
+    const views = await viewProblems(connection, "core", CORE_VIEWS);
+    if (views.length > 0) {
+      throw new CoreSchemaError(
+        `core breaks the rules of published views (module contract, section 10):\n${views.join("\n")}`,
       );
     }
   });
@@ -104,16 +114,17 @@ export async function createModuleSchemas(
  * enabled or not, in installation order (module contract, sections 7 and 11).
  * Then checks that every table in the schema has an `org_id` column and
  * Row-Level Security enabled and forced, and that every table with a
- * `workspace_id` column has the agreed form in its policy (section 20).
- * Throws `ModuleMigrationError`, naming the module and the tables, on the
- * first failing module.
+ * `workspace_id` column has the agreed form in its policy (section 20); and
+ * that every view the module publishes exists, runs with its reader's rights
+ * and exposes `org_id` (section 10). Throws `ModuleMigrationError`, naming
+ * the module and the tables or views, on the first failing module.
  */
 export async function migrateModules(
   database: DatabaseClient,
-  manifests: readonly Pick<ModuleManifest, "id" | "migrations">[],
+  manifests: readonly Pick<ModuleManifest, "id" | "migrations" | "publishes">[],
 ): Promise<void> {
   await withMigrationLock(database, async (connection) => {
-    for (const { id, migrations } of manifests) {
+    for (const { id, migrations, publishes = [] } of manifests) {
       const schema = moduleSchemaName(id);
       await connection.query(`create schema if not exists "${schema}"`);
       if (migrations) {
@@ -138,6 +149,12 @@ export async function migrateModules(
       if (problems.length > 0) {
         throw new ModuleMigrationError(
           `module "${id}" breaks the data rules (module contract, section 12):\n${problems.join("\n")}`,
+        );
+      }
+      const views = await viewProblems(connection, schema, publishes);
+      if (views.length > 0) {
+        throw new ModuleMigrationError(
+          `module "${id}" breaks the rules of published views (module contract, section 10):\n${views.join("\n")}`,
         );
       }
     }
@@ -190,4 +207,52 @@ async function schemaProblems(
     ),
   );
   return problems;
+}
+
+/**
+ * The published views of `schema` that do not exist, do not have
+ * `security_invoker` on, so that Row-Level Security would apply to their
+ * owner and not to whoever reads them, or have no `org_id` column.
+ */
+async function viewProblems(
+  connection: PoolClient,
+  schema: string,
+  views: readonly string[],
+): Promise<string[]> {
+  if (views.length === 0) return [];
+  // The option is stored as it was written (`true`, `on`, `1`), so
+  // PostgreSQL reads it back as a boolean.
+  const { rows } = await connection.query<{
+    name: string;
+    invoker: boolean;
+    orgId: boolean;
+  }>(
+    `select c.relname as name,
+            coalesce((
+              select o.option_value::boolean
+                from pg_options_to_table(c.reloptions) o
+               where o.option_name = 'security_invoker'
+            ), false) as invoker,
+            exists (
+              select 1 from pg_attribute a
+              where a.attrelid = c.oid and a.attname = 'org_id'
+                and a.attnum > 0 and not a.attisdropped
+            ) as "orgId"
+       from pg_class c
+       join pg_namespace n on n.oid = c.relnamespace
+      where n.nspname = $1
+        and c.relkind = 'v'
+        and c.relname = any ($2::text[])`,
+    [schema, views],
+  );
+  const found = new Map(rows.map((row) => [row.name, row]));
+  return views.flatMap((name) => {
+    const at = `view "${schema}"."${name}"`;
+    const view = found.get(name);
+    if (!view) return [`${at} is published but does not exist`];
+    return [
+      ...(view.invoker ? [] : [`${at} does not have security_invoker = true`]),
+      ...(view.orgId ? [] : [`${at} does not expose org_id`]),
+    ];
+  });
 }

@@ -31,6 +31,7 @@ import {
   writeJob,
 } from "./outbox.ts";
 import type { ModuleRegistry } from "./registry.ts";
+import { moduleSchemaName } from "./schema-name.ts";
 import { readModuleSettings } from "./settings.ts";
 
 /** The threshold for the slow-transaction warning outside production. */
@@ -282,6 +283,20 @@ export function createModuleContext(input: ModuleContextInput): ModuleContext {
         );
       }
       return built.get(name) as T;
+    },
+    async reads(name) {
+      if (currentTransaction(orgId)) {
+        throw new Error(
+          "ctx.reads must not be called inside ctx.db.tx; call it before the transaction",
+        );
+      }
+      if (!manifest?.reads?.includes(name)) return null;
+      // The manifest check made it `<module-id>.<view>`, both safe to quote.
+      const [ownerId = "", view = ""] = name.split(".");
+      const owner = registry.module(ownerId);
+      if (!owner?.publishes?.includes(view)) return null;
+      if (!(await isModuleEnabled(services, orgId, ownerId))) return null;
+      return `"${moduleSchemaName(ownerId)}"."${view}"`;
     },
     settings: {
       get<T>() {

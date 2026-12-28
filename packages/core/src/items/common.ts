@@ -76,12 +76,18 @@ export async function checkRead(ctx: ModuleContext): Promise<void> {
   if (ctx.user && !(await ctx.can(ITEM_PERMISSIONS.read))) throw denied();
 }
 
-/** Writes run as the current user, who must hold the permission. */
+/**
+ * Writes run as the current user, who must hold the permission. `joined` is
+ * the module's own transaction, for the calls that may run inside one. The
+ * items permissions are organization-scoped, so checking them opens no
+ * transaction and does no I/O.
+ */
 export async function requireUser(
   ctx: ModuleContext,
   permission: string,
+  joined?: Transaction,
 ): Promise<ModuleUser> {
-  checkNoTransaction(ctx);
+  if (!joined) checkNoTransaction(ctx);
   if (!ctx.user || !(await ctx.can(permission))) throw denied();
   return ctx.user;
 }
@@ -89,9 +95,29 @@ export async function requireUser(
 function checkNoTransaction(ctx: ModuleContext): void {
   if (currentTransaction(ctx.org.id)) {
     throw new Error(
-      "items must not be called inside ctx.db.tx; call it before or after the transaction",
+      "items must not be called inside ctx.db.tx; call it before or after the transaction (only create may join it, when given the transaction)",
     );
   }
+}
+
+/**
+ * The transaction a module passed to a call that may join it: the one
+ * `ctx.db.tx` has open for this organization, whose settings core made.
+ * Anything else, such as a finished transaction or another organization's,
+ * is refused.
+ */
+export function joinedTransaction(
+  ctx: ModuleContext,
+  tx: object | undefined,
+): Transaction | undefined {
+  if (tx === undefined) return undefined;
+  const open = currentTransaction(ctx.org.id);
+  if (!open || open !== tx) {
+    throw new Error(
+      "items.create joins only the transaction ctx.db.tx has open; pass the one it gave, while it is open",
+    );
+  }
+  return open;
 }
 
 /** The home workspaces a viewer can open, by id. */
