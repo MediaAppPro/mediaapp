@@ -14,13 +14,16 @@ import {
   settingsSchemaProblems,
 } from "@mediaapp/shared";
 import type { Transaction } from "../db/client.ts";
+import {
+  type WorkflowStepType,
+  workflowStepProblems,
+} from "../workflows/steps.ts";
 
 /**
  * The server manifest of a module (module contract, section 4).
  *
- * Members whose runtime shape is built in later issues (routes, settings,
- * workflow steps) are typed loosely here and tightened when that part is
- * implemented.
+ * Members whose runtime shape is built in later issues (routes, settings) are
+ * typed loosely here and tightened when that part is implemented.
  */
 
 /**
@@ -306,8 +309,11 @@ export interface ModuleManifest {
    * `<module-id>.<type>`.
    */
   notifications?: Readonly<Record<string, NotificationTypeDeclaration>>;
-  /** Step types offered to the workflow engine. */
-  workflowSteps?: readonly unknown[];
+  /**
+   * Step types offered to the workflow engine, each made with
+   * `defineWorkflowStep` (section 14).
+   */
+  workflowSteps?: readonly WorkflowStepType[];
   onEnable?: (ctx: ModuleContext) => unknown;
   onDisable?: (ctx: ModuleContext) => unknown;
 }
@@ -489,6 +495,7 @@ export function validateManifest(
   }
 
   problems.push(...notificationProblems(at, manifest.notifications));
+  problems.push(...workflowStepProblems(at, id, manifest.workflowSteps));
 
   return problems;
 }

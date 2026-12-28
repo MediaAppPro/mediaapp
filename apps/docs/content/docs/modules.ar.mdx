@@ -268,6 +268,44 @@ settings: z.object({
 شيء ويكون الرد `error.request.invalid` مسمّيًا الحقول لا قيمها. ولا يُرجع أي
 مسار سرًّا أبدًا.
 
+## خطوات سير العمل
+
+تعرض الوحدة أنواع خطوات على محرّك سير العمل تحت `workflowSteps` (عقد الوحدات،
+القسم 14). وحتى الآن تقرأ النواة التصريحات وتتحقق منها؛ أما سير العمل نفسه فلم
+يُبنَ بعد.
+
+```ts
+import { defineModule, defineWorkflowStep } from "@mediaapp/core";
+
+const freeStep = defineWorkflowStep({
+  id: "free", // the full name is projects/free
+  name: "projects.steps.free",
+  performedBy: "person", // or "system"
+  settings: z.strictObject({
+    label: z.string().trim().min(1).max(100),
+    instructions: z.string().max(1000).optional(),
+  }),
+  outcomes: ["done"],
+  page: "/projects/steps",
+});
+
+export default defineModule({ id: "projects", workflowSteps: [freeStep] });
+```
+
+- **`id`** بحروف صغيرة وشرطات (kebab) ولا يتغير أبدًا: فسير العمل يحفظ الاسم الكامل.
+- **`name`** مفتاح رسالة يبدأ بمعرّف الوحدة. ونصه في رسائل حزمة الويب، باللغتين.
+- **`settings`** ما يُملأ لكل خطوة من هذا النوع في سير العمل. وهو `z.strictObject`
+  من قيم JSON العادية: لكل نص ومصفوفة حد أعلى، وتُرفض التواريخ والتحويلات
+  والأسرار. ويجوز أن يكون الحقل إلزاميًا.
+- **`outcomes`** بحروف صغيرة وشرطات سفلية (snake)، وواحدة منها على الأقل. ويمكن
+  لكل نوع خطوة أن يبلّغ أيضًا بالنتيجة `failed`؛ فلا تدرجها.
+- **`page`** اختياري: صفحة الوحدة التي تسرد العناصر المنتظرة عند الخطوة، تحت
+  `/<id>`.
+
+التصريح المعيب يوقف الواجهة البرمجية عند بدء التشغيل برسالة تسمّي الخطوة. وتستطيع
+المؤسسة استخدام خطوتي النواة، `core/create` و`core/approve`، وخطوات الوحدات التي
+شغّلتها.
+
 ## معاملات قصيرة
 
 يجب أن تبقى المعاملات قصيرة، وأن يجري العمل البطيء خارجها (عقد الوحدات، القسم

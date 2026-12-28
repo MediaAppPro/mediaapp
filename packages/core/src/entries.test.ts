@@ -50,6 +50,7 @@ describe("the module entry", () => {
     expect(Object.keys(moduleEntry).sort()).toEqual([
       "CoreError",
       "defineModule",
+      "defineWorkflowStep",
       "moduleContext",
     ]);
   });

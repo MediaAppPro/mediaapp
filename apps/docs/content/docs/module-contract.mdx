@@ -78,10 +78,10 @@ enforces this table.
 
 Core has two entries:
 
-| Entry                 | For                    | Exports                                                                |
-| --------------------- | ---------------------- | ---------------------------------------------------------------------- |
-| `@mediaapp/core`      | module server packages | `defineModule`, `moduleContext`, `CoreError`, manifest and `ctx` types |
-| `@mediaapp/core/host` | `apps/api` and tests   | the above, plus database, cache, queue, auth, migrations and runtime   |
+| Entry                 | For                    | Exports                                                                                      |
+| --------------------- | ---------------------- | -------------------------------------------------------------------------------------------- |
+| `@mediaapp/core`      | module server packages | `defineModule`, `defineWorkflowStep`, `moduleContext`, `CoreError`, manifest and `ctx` types |
+| `@mediaapp/core/host` | `apps/api` and tests   | the above, plus database, cache, queue, auth, migrations and runtime                         |
 
 A module server package imports only `@mediaapp/core`; a module web package
 imports neither. Nothing imports core's source files
@@ -731,12 +731,12 @@ Core has two step types of its own:
 - **"create"** is the first step. It says who may create an item of that type.
 - **"approve"** has four outcomes:
 
-| Outcome              | What happens                                                                                                             |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| approve              | The item goes to the next step.                                                                                          |
-| approve with changes | The item goes back to an earlier step with a note. After that step it continues without a second approval.               |
-| return               | The item goes back to an earlier step with a reason, and is approved again afterwards.                                   |
-| reject               | The workflow stops and the item is kept as rejected. A manager can lift the rejection and put the item back at any step. |
+| Outcome              | What happens                                                                                                                                  |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| approve              | The item goes to the next step.                                                                                                               |
+| approve with changes | The item goes back to an earlier step with a note. That step and the steps in between run again, and only this one approval is skipped.       |
+| return               | The item goes back to an earlier step with a reason. That step and the steps in between run again, and the item is approved again afterwards. |
+| reject               | The workflow stops and the item is kept as rejected. A manager can lift the rejection and put the item back at any step.                      |
 
 A module may declare that its step type stands in for core's "approve" while
 the module is enabled. When that module is disabled, those steps fall back to

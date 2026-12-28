@@ -222,6 +222,9 @@ export type {
   RuntimeLogger,
 } from "./modules/runtime.ts";
 export { moduleSchemaName } from "./modules/schema-name.ts";
+export { availableWorkflowSteps } from "./workflows/catalog.ts";
+export type { AvailableWorkflowStep } from "./workflows/catalog.ts";
+export { CORE_WORKFLOW_STEPS } from "./workflows/steps.ts";
 export {
   isSetupOpen,
   isSetupToken,
