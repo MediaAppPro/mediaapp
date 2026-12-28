@@ -8,7 +8,9 @@ import {
   type Workflow,
   type WorkflowStep,
   type WorkflowStepInput,
+  type WorkflowStepTypeInfo,
   type WorkflowSummary,
+  stepSettingFields,
 } from "@mediaapp/shared";
 import { and, asc, eq, sql } from "drizzle-orm";
 import type { Transaction } from "../db/client.ts";
@@ -237,6 +239,18 @@ export function workflowDefinitionsOf(
           ),
       );
       return rows.map(toSummary);
+    },
+
+    /** The step types a definition can use now. */
+    async stepTypes(): Promise<WorkflowStepTypeInfo[]> {
+      await requireManager();
+      return (await available()).map(({ type, moduleId, step }) => ({
+        type,
+        moduleId,
+        name: step.name,
+        performedBy: step.performedBy,
+        settings: stepSettingFields(step.settings),
+      }));
     },
 
     async get(id: string): Promise<Workflow> {

@@ -1,6 +1,6 @@
 import * as z from "zod";
 import { secretSetting } from "./settings.ts";
-import { stepSettingsProblems } from "./workflow-steps.ts";
+import { stepSettingFields, stepSettingsProblems } from "./workflow-steps.ts";
 
 describe("stepSettingsProblems", () => {
   it("accepts a strict object of bounded plain values", () => {
@@ -79,5 +79,43 @@ describe("stepSettingsProblems", () => {
         'setting "key" must not be or hold a secret',
       ]);
     }
+  });
+});
+
+describe("stepSettingFields", () => {
+  it("describes each setting as a form shows it, in order", () => {
+    expect(
+      stepSettingFields(
+        z.strictObject({
+          label: z.string().trim().min(1).max(100),
+          instructions: z.string().max(1000).optional(),
+          days: z.number().int().default(1),
+          urgent: z.boolean().default(false),
+          length: z.enum(["short", "long"]),
+          only: z.literal("one").optional(),
+          tags: z.array(z.string().max(20)).max(5).optional(),
+          size: z.literal([1, 2]),
+        }),
+      ),
+    ).toEqual([
+      { name: "label", kind: "text", required: true, maxLength: 100 },
+      { name: "instructions", kind: "text", required: false, maxLength: 1000 },
+      { name: "days", kind: "number", required: false, default: 1 },
+      { name: "urgent", kind: "switch", required: false, default: false },
+      {
+        name: "length",
+        kind: "choice",
+        required: true,
+        options: ["short", "long"],
+      },
+      { name: "only", kind: "choice", required: false, options: ["one"] },
+      { name: "tags", kind: "other", required: false },
+      { name: "size", kind: "other", required: true },
+    ]);
+  });
+
+  it("has nothing for a step type without settings", () => {
+    expect(stepSettingFields()).toEqual([]);
+    expect(stepSettingFields(z.strictObject({}))).toEqual([]);
   });
 });

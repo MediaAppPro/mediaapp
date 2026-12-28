@@ -695,6 +695,46 @@ describe("workflow definitions", () => {
     });
   });
 
+  describe("the step types", () => {
+    it("are core's and those of the modules that are on, with their settings", async () => {
+      expect(await done("GET", "/api/workflows/step-types")).toEqual({
+        stepTypes: [
+          {
+            type: "core/create",
+            moduleId: "core",
+            name: "app.workflow.step.create",
+            performedBy: "person",
+            settings: [],
+          },
+          {
+            type: "core/approve",
+            moduleId: "core",
+            name: "app.workflow.step.approve",
+            performedBy: "person",
+            settings: [],
+          },
+          {
+            type: "studio/shoot",
+            moduleId: "studio",
+            name: "studio.steps.shoot",
+            performedBy: "person",
+            settings: [
+              { name: "label", kind: "text", required: true, maxLength: 10 },
+              { name: "days", kind: "number", required: false, default: 1 },
+            ],
+          },
+          {
+            type: "studio/copy",
+            moduleId: "studio",
+            name: "studio.steps.copy",
+            performedBy: "system",
+            settings: [],
+          },
+        ],
+      });
+    });
+  });
+
   describe("the on/off switch", () => {
     const turn = (id: string, active: boolean) =>
       call("Owner", "PUT", `/api/workflows/${id}/active`, { active });
@@ -775,6 +815,7 @@ describe("workflow definitions", () => {
     const requests = () =>
       [
         ["GET", "/api/workflows", undefined],
+        ["GET", "/api/workflows/step-types", undefined],
         ["GET", `/api/workflows/${id}`, undefined],
         ["POST", "/api/workflows", { typeId, steps: [create] }],
         ["PUT", `/api/workflows/${id}`, { steps: [create] }],
@@ -829,6 +870,13 @@ describe("workflow definitions", () => {
         const response = await call("Outsider", method, url, payload);
         if (url === "/api/workflows" && method === "GET") {
           expect(response.json()).toEqual({ workflows: [] });
+        } else if (url === "/api/workflows/step-types") {
+          // Beta has turned no module on: core's own, and nothing of Alpha's.
+          const { stepTypes } = response.json();
+          expect(stepTypes.map(({ type }: { type: string }) => type)).toEqual([
+            "core/create",
+            "core/approve",
+          ]);
         } else {
           expect(response.statusCode).toBe(404);
         }

@@ -8,6 +8,8 @@ import {
   type Bootstrap,
   ITEM_PERMISSIONS,
   type VisibleWorkspace,
+  WORKFLOW_ERRORS,
+  WORKFLOW_PERMISSIONS,
   WORKSPACE_PERMISSIONS,
   LOCALES,
   type SessionUser,
@@ -22,6 +24,7 @@ import {
   profileRoutes,
   programmeRoutes,
   teamRoutes,
+  workflowRoutes,
   workspaceRoutes,
 } from "@mediaapp/shared";
 import { createMemoryHistory } from "@tanstack/react-router";
@@ -68,6 +71,13 @@ import {
 } from "./workspaces.ts";
 import { LAYOUT_PAGES, type LayoutPage } from "./pages.ts";
 import { layoutTeam, layoutTeamHistory, layoutTeams } from "./teams.ts";
+import {
+  NEW_WORKFLOW,
+  layoutWorkflow,
+  problems,
+  stepTypes,
+  workflows,
+} from "./workflows.ts";
 
 const params = new URLSearchParams(location.search);
 const page: LayoutPage =
@@ -130,6 +140,9 @@ const invitations: PendingInvitation[] = (
   delivery,
 }));
 
+/** The definition "workflow" pages show, as it was last saved. */
+let workflow = layoutWorkflow(page === "workflow-problems");
+
 const moduleStates: ModuleState[] = [
   { id: "studio", enabled: true, parked: { expire: 0, resume: 0, hold: 3 } },
   { id: "notes", enabled: true, parked: { expire: 0, resume: 0, hold: 0 } },
@@ -139,9 +152,9 @@ const moduleStates: ModuleState[] = [
 /** The server, made up: it answers, never answers, or refuses. */
 function fakeApi(mode: "answer" | "wait" | "fail"): Api {
   return (async (route: unknown, input?: { query?: object; body?: object }) => {
-    // Each request leaves a mark, so a test can count them.
+    // Each request leaves a mark with its body, so a test can read them.
     const { method, url } = route as { method: string; url: string };
-    performance.mark(`${method} ${url}`);
+    performance.mark(`${method} ${url}`, { detail: input?.body });
     if (mode === "wait") return new Promise(() => {});
     if (mode === "fail") throw new ApiError(503, "error.service.unavailable");
     if (route === accountRoutes.listMembers) return { members };
@@ -235,6 +248,38 @@ function fakeApi(mode: "answer" | "wait" | "fail"): Api {
       return { status: page === "email-invalid" ? "invalid" : "configured" };
     }
     if (route === emailRoutes.sendTestEmail) return { sent: true };
+    if (route === workflowRoutes.listWorkflows) {
+      return { workflows: page === "workflows-empty" ? [] : [...workflows] };
+    }
+    if (route === workflowRoutes.listWorkflowStepTypes) return { stepTypes };
+    if (route === workflowRoutes.getWorkflow) return workflow;
+    if (route === workflowRoutes.createWorkflow) {
+      workflow = {
+        ...workflow,
+        programmeId: null,
+        ...(input?.body as Pick<typeof workflow, "steps" | "typeId">),
+        id: NEW_WORKFLOW,
+        version: 1,
+        active: false,
+      };
+      return workflow;
+    }
+    if (route === workflowRoutes.saveWorkflow) {
+      const { steps } = input?.body as Pick<typeof workflow, "steps">;
+      workflow = { ...workflow, steps, version: workflow.version + 1 };
+      return workflow;
+    }
+    if (route === workflowRoutes.setWorkflowActive) {
+      if (page === "workflow-problems") {
+        throw new ApiError(409, WORKFLOW_ERRORS.incomplete, { problems });
+      }
+      if (page === "workflow-saved-by-other") {
+        const steps = workflow.steps.slice(0, 2);
+        workflow = { ...workflow, steps, version: workflow.version + 1 };
+      }
+      workflow = { ...workflow, ...(input?.body as { active: boolean }) };
+      return workflow;
+    }
     if (route === moduleAdminRoutes.listModules) {
       return { modules: page === "modules-empty" ? [] : moduleStates };
     }
@@ -365,7 +410,10 @@ const owner = (modules: string[]): Bootstrap => ({
   role: "owner",
   primaryOwner: true,
   modules,
-  permissions: Object.values(ITEM_PERMISSIONS),
+  permissions: [
+    ...Object.values(ITEM_PERMISSIONS),
+    ...Object.values(WORKFLOW_PERMISSIONS),
+  ],
   emailSettings: true,
   ...inWorkspace(layoutWorkspaces(true)),
   manageMembersIn: [],
@@ -406,6 +454,7 @@ const nowhere: Bootstrap = {
   severalWorkspaces: true,
   role: "member",
   primaryOwner: false,
+  permissions: Object.values(ITEM_PERMISSIONS),
   emailSettings: false,
   ...inWorkspace([]),
 };
@@ -419,7 +468,10 @@ const manager: Bootstrap = {
   role: "member",
   primaryOwner: false,
   emailSettings: false,
-  permissions: [...owner(ALL).permissions, WORKSPACE_PERMISSIONS.manageMembers],
+  permissions: [
+    ...Object.values(ITEM_PERMISSIONS),
+    WORKSPACE_PERMISSIONS.manageMembers,
+  ],
   ...inWorkspace(layoutWorkspaces(false).filter((one) => one.number === 2)),
   manageMembersIn: [2],
 };
@@ -547,6 +599,38 @@ const inside: Partial<Record<LayoutPage, Inside>> = {
   // The form that adds members, with what membership gives.
   "team-add": {
     path: `/settings/teams/${layoutTeams(false)[0]?.id ?? ""}`,
+    bootstrap: owner(ALL),
+    api: "answer",
+  },
+  workflows: {
+    path: "/settings/workflows",
+    bootstrap: owner(ALL),
+    api: "answer",
+  },
+  "workflows-empty": {
+    path: "/settings/workflows",
+    bootstrap: owner(ALL),
+    api: "answer",
+  },
+  workflow: {
+    path: `/settings/workflows/${workflow.id}`,
+    bootstrap: owner(ALL),
+    api: "answer",
+  },
+  "workflow-new": {
+    path: "/settings/workflows/new",
+    bootstrap: owner(ALL),
+    api: "answer",
+  },
+  // Turned on, and refused for every reason there is.
+  "workflow-problems": {
+    path: `/settings/workflows/${workflow.id}`,
+    bootstrap: owner(ALL),
+    api: "answer",
+  },
+  // Someone else saves a shorter version before the switch is pressed.
+  "workflow-saved-by-other": {
+    path: `/settings/workflows/${workflow.id}`,
     bootstrap: owner(ALL),
     api: "answer",
   },
@@ -731,6 +815,7 @@ if (root && app) {
   }
   if (page === "item-move") press("[data-move-item]");
   if (page === "team-add") press("[data-add-members]");
+  if (page === "workflow-problems") press("[data-workflow-switch]");
   if (page === "organization-time-zone") {
     press("[data-time-zone]", () =>
       typeInto("[data-time-zone-search]", "america"),

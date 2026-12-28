@@ -4,6 +4,7 @@ import {
   type Role,
   type SessionUser,
   type VisibleWorkspace,
+  WORKFLOW_PERMISSIONS,
   accountRoutes,
   itemRoutes,
   notificationRoutes,
@@ -110,6 +111,17 @@ import { RolesFailed, RolesLoading, RolesPage } from "./pages/roles.tsx";
 import { TeamFailed, TeamLoading, TeamPage } from "./pages/team.tsx";
 import { TeamsFailed, TeamsLoading, TeamsPage } from "./pages/teams.tsx";
 import {
+  WorkflowFailed,
+  WorkflowLoading,
+  WorkflowPage,
+  WorkflowNewPage,
+} from "./pages/workflow.tsx";
+import {
+  WorkflowsFailed,
+  WorkflowsLoading,
+  WorkflowsPage,
+} from "./pages/workflows.tsx";
+import {
   asAccessHistory,
   getTeam,
   listTeams,
@@ -133,6 +145,7 @@ import { listRoles } from "./role-admin.ts";
 import { ProfileSaver, createSaveProfile } from "./profile-saver.ts";
 import { Shell } from "./shell/shell.tsx";
 import type { Updates } from "./updates.ts";
+import { loadWorkflowList, loadWorkflowPage } from "./workflow-admin.ts";
 import {
   type AccessFilter,
   accessHistory,
@@ -654,6 +667,56 @@ function createRouteTree(moduleRoutes: {
     pendingComponent: TeamLoading,
     errorComponent: TeamFailed,
   });
+  // Workflow definitions (#173), for those who hold `workflows.manage`.
+  // For anyone else the addresses are not found.
+  const managesWorkflows = ({ context }: { context: AppContext }) => {
+    if (!context.permissions.includes(WORKFLOW_PERMISSIONS.manage)) {
+      throw notFound();
+    }
+  };
+  const workflowsPage = createRoute({
+    getParentRoute: () => root,
+    path: "settings/workflows",
+    beforeLoad: managesWorkflows,
+    // Read afresh on every visit: a definition's page changes it.
+    gcTime: 0,
+    loader: ({ context }) => {
+      if (!context.api) throw notFound();
+      return loadWorkflowList(context.api);
+    },
+    component: WorkflowsPage,
+    pendingComponent: WorkflowsLoading,
+    errorComponent: WorkflowsFailed,
+  });
+  const workflowNewPage = createRoute({
+    getParentRoute: () => root,
+    path: "settings/workflows/new",
+    beforeLoad: managesWorkflows,
+    gcTime: 0,
+    loader: ({ context }) => {
+      if (!context.api) throw notFound();
+      return loadWorkflowPage(context.api);
+    },
+    component: WorkflowNewPage,
+    pendingComponent: WorkflowLoading,
+    errorComponent: WorkflowFailed,
+  });
+  const workflowPage = createRoute({
+    getParentRoute: () => root,
+    path: "settings/workflows/$workflowId",
+    beforeLoad: managesWorkflows,
+    // Read afresh on every visit: the page edits what it was given.
+    gcTime: 0,
+    loader: ({ context, params }) => {
+      if (!context.api) throw notFound();
+      return loadWorkflowPage(context.api, params.workflowId).catch(
+        absentWhenRefused,
+      );
+    },
+    component: WorkflowPage,
+    pendingComponent: WorkflowLoading,
+    errorComponent: WorkflowFailed,
+  });
   // The install's email (#104), where the server says the user sees it.
   // For anyone else the address is not found.
   const email = createRoute({
@@ -795,6 +858,9 @@ function createRouteTree(moduleRoutes: {
     accessHistoryPage,
     teamsPage,
     teamPage,
+    workflowsPage,
+    workflowNewPage,
+    workflowPage,
     email,
     items,
     programmes,

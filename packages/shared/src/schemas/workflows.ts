@@ -6,6 +6,7 @@ import { noNul } from "../contracts/search.ts";
 import type { ValidationIssue } from "../errors.ts";
 import { id, timestamp } from "./common.ts";
 import { defineRoutes } from "./routes.ts";
+import { stepSettingField } from "./workflow-steps.ts";
 
 /** Organization-scoped; owners and admins hold it. */
 export const WORKFLOW_PERMISSIONS = {
@@ -171,6 +172,19 @@ export const workflow = workflowSummary.extend({
 });
 export type Workflow = z.infer<typeof workflow>;
 
+/** A step type the organization can use, as the page that adds steps needs it. */
+export const workflowStepType = z.object({
+  /** The full name, such as `core/approve`: what a step stores. */
+  type: z.string(),
+  /** The module that declares it, or `core`. */
+  moduleId: z.string(),
+  /** The key of its name, in the module's messages. */
+  name: z.string(),
+  performedBy: z.enum(["person", "system"]),
+  settings: z.array(stepSettingField),
+});
+export type WorkflowStepTypeInfo = z.infer<typeof workflowStepType>;
+
 const params = z.strictObject({ workflowId: id });
 
 /** Every route needs `workflows.manage`. */
@@ -181,6 +195,15 @@ export const workflowRoutes = defineRoutes({
     url: "/api/workflows",
     schema: {
       response: { 200: z.object({ workflows: z.array(workflowSummary) }) },
+    },
+  },
+
+  /** The step types a definition can use now: core's, then the modules'. */
+  listWorkflowStepTypes: {
+    method: "GET",
+    url: "/api/workflows/step-types",
+    schema: {
+      response: { 200: z.object({ stepTypes: z.array(workflowStepType) }) },
     },
   },
 

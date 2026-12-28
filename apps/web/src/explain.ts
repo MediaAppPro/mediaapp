@@ -75,6 +75,9 @@ export const EXPLAINED_ERRORS: readonly string[] = [
   "error.team.too_many_members",
   "error.team.workspace_exists",
   "error.team.workspace_not_found",
+  "error.workflow.exists",
+  "error.workflow.incomplete",
+  "error.workflow.not_found",
   "error.workspace.archived",
   "error.workspace.main_kept",
   "error.workspace.member_exists",
@@ -136,6 +139,10 @@ export function issueMessage(
       return t("app.issue.too_short", { count: issue.minimum ?? 0 });
     case "too_long":
       return t("app.issue.too_long", { count: issue.maximum ?? 0 });
+    case "too_small":
+      return t("app.issue.too_small", { minimum: issue.minimum ?? 0 });
+    case "too_big":
+      return t("app.issue.too_big", { maximum: issue.maximum ?? 0 });
     case "invalid_format":
       return t(
         issue.format === "email" ? "app.issue.email" : "app.issue.invalid",

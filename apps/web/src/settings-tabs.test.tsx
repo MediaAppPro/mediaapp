@@ -2,7 +2,12 @@
 // someone who has something to do there. The four cases, on the rail, in the
 // phone's "More" and on the pages; and that no owner-or-admin page is shown
 // to, or opens for, anyone else.
-import { type Bootstrap, type Locale, teamRoutes } from "@mediaapp/shared";
+import {
+  type Bootstrap,
+  type Locale,
+  WORKFLOW_PERMISSIONS,
+  teamRoutes,
+} from "@mediaapp/shared";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { renderToString } from "react-dom/server";
 import { type Api, ApiError } from "./api.ts";
@@ -49,9 +54,14 @@ const owner = bootstrap({
   role: "owner",
   primaryOwner: true,
   emailSettings: true,
+  permissions: [WORKFLOW_PERMISSIONS.manage],
   manageMembersIn: [0, 1],
 });
-const admin = bootstrap({ role: "admin", manageMembersIn: [0, 1] });
+const admin = bootstrap({
+  role: "admin",
+  permissions: [WORKFLOW_PERMISSIONS.manage],
+  manageMembersIn: [0, 1],
+});
 
 /** The pages only an owner or admin opens. */
 const ADMIN_PAGES = [
@@ -59,6 +69,7 @@ const ADMIN_PAGES = [
   "/settings/members",
   "/settings/workspaces",
   "/settings/roles",
+  "/settings/workflows",
   "/settings/modules",
   "/settings/access-history",
   "/settings/email",

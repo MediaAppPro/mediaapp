@@ -53,6 +53,13 @@ export function registerWorkflows(
   });
 
   routes.route({
+    ...s.listWorkflowStepTypes,
+    handler: async (request) => ({
+      stepTypes: await (await definitionsOf(request)).stepTypes(),
+    }),
+  });
+
+  routes.route({
     ...s.createWorkflow,
     ...trustedOrigin,
     async handler(request, reply) {

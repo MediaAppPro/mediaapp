@@ -1,7 +1,11 @@
 // Which settings a person is shown the way to (#151): only the pages where
 // they have something to do. It decides what the navigation offers and
 // nothing else: each page and the server still check who may open it.
-import type { Role, VisibleWorkspace } from "@mediaapp/shared";
+import {
+  type Role,
+  type VisibleWorkspace,
+  WORKFLOW_PERMISSIONS,
+} from "@mediaapp/shared";
 import { useRouteContext } from "@tanstack/react-router";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
@@ -20,6 +24,8 @@ export interface SettingsViewer {
   role: Role;
   /** Whether they are the organization's primary owner. */
   primaryOwner: boolean;
+  /** What the user may do: core's permissions and enabled modules'. */
+  permissions: readonly string[];
   /** Whether the user sees the install's email status. */
   emailSettings: boolean;
   /** Whether they lead a team that is not archived. */
@@ -33,6 +39,7 @@ export interface SettingsViewer {
  * The tabs of the settings for one person, in order:
  *
  * - owners and admins: every one, but Modules for the primary owner only;
+ * - whoever holds `workflows.manage`: Workflows;
  * - someone who manages the members of a workspace: Teams, and the members
  *   page of each workspace they manage, by the workspace's name;
  * - a team's lead: Teams;
@@ -43,6 +50,9 @@ export function settingsTabs(
   viewer: SettingsViewer,
 ): SettingsTab[] {
   const teams = { to: "/settings/teams", label: t("app.teams.title") };
+  const workflows = viewer.permissions.includes(WORKFLOW_PERMISSIONS.manage)
+    ? [{ to: "/settings/workflows", label: t("app.workflows.title") }]
+    : [];
   if (isAdmin(viewer.role)) {
     return [
       { to: "/settings/organization", label: t("app.organization.title") },
@@ -50,6 +60,7 @@ export function settingsTabs(
       teams,
       { to: "/settings/workspaces", label: t("app.workspaces.title") },
       { to: "/settings/roles", label: t("app.roles.title") },
+      ...workflows,
       ...(viewer.primaryOwner
         ? [{ to: "/settings/modules", label: t("app.modules.title") }]
         : []),
@@ -60,13 +71,14 @@ export function settingsTabs(
     ];
   }
   const managed = workspaceManagement(viewer).members;
-  if (!viewer.leadsTeam && managed.length === 0) return [];
+  if (!viewer.leadsTeam && managed.length === 0) return workflows;
   return [
     teams,
     ...managed.map((workspace) => ({
       to: `/settings/workspaces/${workspace.number}`,
       label: workspaceName(t, workspace),
     })),
+    ...workflows,
   ];
 }
 
