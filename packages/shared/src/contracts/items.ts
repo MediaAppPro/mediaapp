@@ -276,14 +276,23 @@ export const ITEM_EVENTS = {
  * What `ctx.capability<Items>("items")` returns. Every call runs in the
  * caller's organization. Reads are open to a handler or job with no user;
  * writes run as the current user and are checked against their permissions.
- * Never called inside `ctx.db.tx`.
+ * Never called inside `ctx.db.tx`, except `create` when it is given the
+ * transaction.
  */
 export interface Items {
   /** Up to 500 items by id; missing and deleted ids are reported, not thrown. */
   get(ids: readonly string[]): Promise<ItemsFound>;
   /** Items not in the trash, filtered, a page at a time. */
   list(filter?: ItemFilter, cursor?: string): Promise<ItemPage>;
-  create(input: ItemInput): Promise<Item>;
+  /**
+   * Creates an item, in a transaction of its own. Transaction-safe (module
+   * contract, section 6): given the transaction `ctx.db.tx` passed to the
+   * module's `work`, it writes the item, its history and its event there, so
+   * they commit or roll back with the module's own rows. Get the capability
+   * before opening the transaction, await this call before the transaction's
+   * next query, and let an error it throws end the transaction.
+   */
+  create(input: ItemInput, tx?: object): Promise<Item>;
   /** Up to 500 items in one transaction: all are created, or none. */
   createMany(inputs: readonly ItemInput[]): Promise<Item[]>;
   update(id: string, patch: ItemPatch): Promise<Item>;

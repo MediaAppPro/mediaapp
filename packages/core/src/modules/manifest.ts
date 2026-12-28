@@ -100,7 +100,8 @@ export interface ModuleContext {
   readonly db: {
     /**
      * Runs `work` in a short transaction scoped to the organization. No
-     * external I/O and no capability calls inside (section 6). For a
+     * external I/O and no capability calls inside, except a core function
+     * marked as transaction-safe that is given `tx` (section 6). For a
      * request it acts for the user, so workspace-level tables show only the
      * rows of workspaces they can open; for an event handler or a job it
      * acts for the whole organization, archived workspaces included
@@ -148,9 +149,18 @@ export interface ModuleContext {
    * provides it or its provider is disabled for the organization (sections
    * 10 and 15). Only for capabilities under `uses`, provided by this module
    * or declared by core. Never inside `ctx.db.tx`, and neither are calls to
-   * what it returns.
+   * what it returns, except a core function marked as transaction-safe.
    */
   capability<T = unknown>(name: string): Promise<T | undefined>;
+  /**
+   * The qualified name of another module's published view, given as
+   * `<module-id>.<view>`: quoted, so it goes into a query as it is
+   * (`sql.raw(name)`). `null` when the view is not under this module's
+   * `reads`, when that module is not in the build or does not publish it, or
+   * when it is disabled for the organization (section 10). Ask on every
+   * request and handle `null`. Never inside `ctx.db.tx`.
+   */
+  reads(view: string): Promise<string | null>;
   /**
    * Whether the user holds a permission declared by core or an installed
    * module. Always false without a user, and for a permission of a disabled
@@ -258,6 +268,18 @@ export interface ModuleManifest {
   provides?: Readonly<Record<string, CapabilityFactory>>;
   /** Capabilities it can use if present. Always optional. */
   uses?: readonly string[];
+  /**
+   * The read-only views in this module's own schema that other modules may
+   * read, by name, such as `task_status`. Kept stable. Each is created
+   * `WITH (security_invoker = true)` and exposes `org_id`, or core refuses
+   * to start (section 10).
+   */
+  publishes?: readonly string[];
+  /**
+   * The published views of other modules this module reads, each as
+   * `<module-id>.<view>`. Always optional; see `ctx.reads`.
+   */
+  reads?: readonly string[];
   permissions?: readonly PermissionDeclaration[];
   events?: {
     emits?: readonly string[];
@@ -296,11 +318,14 @@ export class ModuleDefinitionError extends Error {
 }
 
 const KEBAB = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
+/** A view's name: lower-case snake, so it means the same quoted or not. */
+const VIEW_NAME = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/;
 const DURATION = /^[1-9][0-9]*[smhd]$/;
 const POLICIES: readonly string[] = ["expire", "resume", "hold"];
 
-/** PostgreSQL limits identifiers to 63 bytes, and the id names a schema. */
+/** PostgreSQL limits identifiers to 63 bytes: an id names a schema. */
 const MAX_ID_LENGTH = 63;
+const MAX_VIEW_LENGTH = 63;
 
 /** Ids no module may take (see `RESERVED_MODULE_IDS` in shared). */
 const RESERVED_IDS = RESERVED_MODULE_IDS;
@@ -332,6 +357,10 @@ export function isModuleId(id: string): boolean {
     !RESERVED_IDS.includes(id) &&
     !id.startsWith("pg-")
   );
+}
+
+function isViewName(name: string): boolean {
+  return VIEW_NAME.test(name) && name.length <= MAX_VIEW_LENGTH;
 }
 
 export function isCapabilityName(name: string): boolean {
@@ -372,6 +401,9 @@ export function validateManifest(
   if (new Set(uses).size !== uses.length) {
     problems.push(`${at} lists a capability under "uses" more than once`);
   }
+
+  problems.push(...publishesProblems(at, manifest.publishes));
+  problems.push(...readsProblems(at, id, manifest.reads));
 
   problems.push(...permissionProblems(at, id, manifest.permissions));
 
@@ -458,6 +490,58 @@ export function validateManifest(
 
   problems.push(...notificationProblems(at, manifest.notifications));
 
+  return problems;
+}
+
+/** What is wrong with a manifest's `publishes`. */
+function publishesProblems(at: string, publishes: unknown): string[] {
+  if (publishes === undefined) return [];
+  if (!Array.isArray(publishes)) {
+    return [`${at} must give publishes as a list of view names`];
+  }
+  const problems: string[] = [];
+  for (const view of publishes as unknown[]) {
+    if (typeof view !== "string" || !isViewName(view)) {
+      problems.push(
+        `${at} publishes ${JSON.stringify(view)}, which must be the name of a view in its own schema: lower-case snake, such as task_status, at most ${MAX_VIEW_LENGTH} characters`,
+      );
+    }
+  }
+  if (new Set(publishes).size !== publishes.length) {
+    problems.push(`${at} lists a view under "publishes" more than once`);
+  }
+  return problems;
+}
+
+/** What is wrong with the `reads` of the module `id`. */
+function readsProblems(at: string, id: string, reads: unknown): string[] {
+  if (reads === undefined) return [];
+  if (!Array.isArray(reads)) {
+    return [`${at} must give reads as a list of <module-id>.<view>`];
+  }
+  const problems: string[] = [];
+  for (const entry of reads as unknown[]) {
+    const [owner, view, ...rest] =
+      typeof entry === "string" ? entry.split(".") : [];
+    if (owner === id) {
+      problems.push(
+        `${at} reads ${JSON.stringify(entry)}, a view of its own; reads lists only other modules' views`,
+      );
+    } else if (
+      owner === undefined ||
+      view === undefined ||
+      rest.length > 0 ||
+      !isModuleId(owner) ||
+      !isViewName(view)
+    ) {
+      problems.push(
+        `${at} reads ${JSON.stringify(entry)}, which must be <module-id>.<view> of another module, such as review.approvals`,
+      );
+    }
+  }
+  if (new Set(reads).size !== reads.length) {
+    problems.push(`${at} lists a view under "reads" more than once`);
+  }
   return problems;
 }
 

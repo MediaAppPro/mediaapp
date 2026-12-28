@@ -50,7 +50,6 @@ import {
 } from "../db/schema.ts";
 import { CoreError } from "../errors.ts";
 import type { ModuleContext, ModuleUser } from "../modules/manifest.ts";
-import { asWholeOrganization } from "../workspaces/workspaces.ts";
 import {
   type Changes,
   type Homes,
@@ -65,6 +64,7 @@ import {
   homesOf,
   homesOfRows,
   itemIn,
+  joinedTransaction,
   lockLinks,
   parseInput,
   recordChanges,
@@ -155,24 +155,29 @@ type Claims = { key: EpisodeKey; index?: number }[];
  * check (two changes at the same moment) into `error.item.episode_taken`.
  * PostgreSQL does not say which key clashed on a table with Row-Level
  * Security, so `work` records the numbers it claims in `claims`, and the
- * item that now holds one of them is looked up after the rollback.
+ * item that now holds one of them is looked up after the rollback. In a
+ * module's transaction (`joined`) that is not possible, since the rollback
+ * is still to come, so the holder is not named there.
  */
 async function episodeChecked<T>(
   ctx: ModuleContext,
   work: (claims: Claims) => Promise<T>,
+  joined?: Transaction,
 ): Promise<T> {
   const claims: Claims = [];
   try {
     return await work(claims);
   } catch (error) {
     if (violatedConstraint(error) !== "items_episode_unique") throw error;
-    const holders = await ctx.db.tx((tx) =>
-      episodeHolders(
-        tx,
-        ctx.org.id,
-        claims.map(({ key }) => key),
-      ),
-    );
+    const holders = joined
+      ? new Map<string, string>()
+      : await ctx.db.tx((tx) =>
+          episodeHolders(
+            tx,
+            ctx.org.id,
+            claims.map(({ key }) => key),
+          ),
+        );
     // The other change may have been undone since; the number was taken.
     const taken =
       claims.find(({ key }) => holders.has(keyOf(key))) ?? claims[0];
@@ -374,30 +379,21 @@ async function descendants(
  * The home workspace of a new item (#105, section 4): the workspace the
  * request, event or job works in, otherwise workspace 0. Not an archived
  * one, which an owner, an admin or a job may still work in. The workspace
- * is held until the transaction ends, so it is not archived in between,
- * and read acting for the whole organization, because a member who
- * belongs to no workspace cannot open workspace 0.
+ * is held until the transaction ends, so it is not archived in between.
+ * `core.home_workspace` reads it acting for the whole organization, because
+ * a member who belongs to no workspace cannot open workspace 0, in the one
+ * statement: `tx` may be a module's, whose other queries must not.
  */
 async function homeWorkspaceFor(
   ctx: ModuleContext,
   tx: Transaction,
 ): Promise<string> {
-  const [home] = await asWholeOrganization(tx, () =>
-    tx
-      .select({ id: workspaces.id, archivedAt: workspaces.archivedAt })
-      .from(workspaces)
-      .where(
-        and(
-          eq(workspaces.orgId, ctx.org.id),
-          ctx.workspace
-            ? eq(workspaces.id, ctx.workspace.id)
-            : eq(workspaces.number, 0),
-        ),
-      )
-      .for("share"),
+  const { rows } = await tx.execute<{ id: string; archived: boolean }>(
+    sql`select id, archived from core.home_workspace(${ctx.workspace?.id ?? null}::uuid)`,
   );
+  const [home] = rows;
   if (!home) throw new Error("The item's home workspace is missing.");
-  if (home.archivedAt) throw new CoreError("error.workspace.archived", 409);
+  if (home.archived) throw new CoreError("error.workspace.archived", 409);
   return home.id;
 }
 
@@ -685,13 +681,19 @@ async function listItems(
   };
 }
 
-/** The new item's fields, checked against the rules of #91, section 2. */
+/**
+ * Creates items, their fields checked against the rules of #91, section 2.
+ * Everything is written in one transaction: the module's own when it passed
+ * one (`joined`; module contract, section 6), otherwise one of core's. Joined,
+ * it does nothing the module's rollback would not undo.
+ */
 async function createItems(
   ctx: ModuleContext,
   input: unknown,
   batch: boolean,
+  joined?: Transaction,
 ): Promise<Item[]> {
-  const user = await requireUser(ctx, ITEM_PERMISSIONS.create);
+  const user = await requireUser(ctx, ITEM_PERMISSIONS.create, joined);
   const inputs: ItemInput[] = batch
     ? parseInput(itemInputs, input)
     : [parseInput(itemInput, input)];
@@ -705,116 +707,127 @@ async function createItems(
     if (entry.madeFromId) wanted.sources.add(entry.madeFromId);
   }
 
-  return episodeChecked(ctx, (claims) =>
-    ctx.db.tx(async (tx) => {
-      // Before any row lock: a source is locked for share below.
-      if (wanted.sources.size > 0) await lockLinks(tx, orgId);
-      const refs = await loadReferences(tx, orgId, wanted);
-      const workspaceId = await homeWorkspaceFor(ctx, tx);
-      const rows: (typeof items.$inferInsert & { id: string })[] = [];
-      /** The input that claims each episode number. */
-      const claimed = new Map<string, { index: number; key: EpisodeKey }>();
+  const write = async (tx: Transaction, claims: Claims) => {
+    // Before any row lock: a source is locked for share below. A module's
+    // transaction may create another item after this one, with a source,
+    // while it still holds this one's programme; so there the lock comes
+    // before a programme's too.
+    if (
+      wanted.sources.size > 0 ||
+      (joined !== undefined && wanted.programmes.size > 0)
+    ) {
+      await lockLinks(tx, orgId);
+    }
+    const refs = await loadReferences(tx, orgId, wanted);
+    const workspaceId = await homeWorkspaceFor(ctx, tx);
+    const rows: (typeof items.$inferInsert & { id: string })[] = [];
+    /** The input that claims each episode number. */
+    const claimed = new Map<string, { index: number; key: EpisodeKey }>();
 
-      inputs.forEach((entry, index) => {
-        const fail: Refuse = (code, status, params = {}) =>
-          refuse(code, status, batch ? { ...params, index } : params);
-        const typeId = entry.typeId ?? null;
-        const programmeId = entry.programmeId ?? null;
-        const season = entry.season ?? null;
-        const episode = entry.episode ?? null;
-        const madeFromId = entry.madeFromId ?? null;
-        const madeFromKindId = entry.madeFromKindId ?? null;
+    inputs.forEach((entry, index) => {
+      const fail: Refuse = (code, status, params = {}) =>
+        refuse(code, status, batch ? { ...params, index } : params);
+      const typeId = entry.typeId ?? null;
+      const programmeId = entry.programmeId ?? null;
+      const season = entry.season ?? null;
+      const episode = entry.episode ?? null;
+      const madeFromId = entry.madeFromId ?? null;
+      const madeFromKindId = entry.madeFromKindId ?? null;
 
-        if (madeFromId && !madeFromKindId) {
-          throw fail("error.item.kind_required", 400);
-        }
-        if (!madeFromId && madeFromKindId) {
-          throw fail("error.item.kind_without_source", 400);
-        }
-        if (
-          (season !== null || episode !== null) &&
-          (!programmeId || madeFromId)
-        ) {
-          throw fail("error.item.numbering_not_allowed", 400);
-        }
-        if (typeId) checkType(refs, typeId, fail);
-        if (madeFromKindId) checkKind(refs, madeFromKindId, fail);
-        if (madeFromId) checkSource(refs, madeFromId, fail);
-        let scope: number | null = null;
-        if (programmeId) {
-          checkProgramme(refs, programmeId, fail);
-          if (episode !== null) {
-            const numbering =
-              refs.programmes.get(programmeId)?.episodeNumbering;
-            scope = episodeScope(numbering ?? "per_season", season);
-            const key = { programmeId, scope, episode };
-            const earlier = claimed.get(keyOf(key));
-            if (earlier) {
-              throw fail("error.item.episode_taken", 409, {
-                episode,
-                itemId: null,
-                otherIndex: earlier.index,
-              });
-            }
-            claimed.set(keyOf(key), { index, key });
-            claims.push(batch ? { key, index } : { key });
+      if (madeFromId && !madeFromKindId) {
+        throw fail("error.item.kind_required", 400);
+      }
+      if (!madeFromId && madeFromKindId) {
+        throw fail("error.item.kind_without_source", 400);
+      }
+      if (
+        (season !== null || episode !== null) &&
+        (!programmeId || madeFromId)
+      ) {
+        throw fail("error.item.numbering_not_allowed", 400);
+      }
+      if (typeId) checkType(refs, typeId, fail);
+      if (madeFromKindId) checkKind(refs, madeFromKindId, fail);
+      if (madeFromId) checkSource(refs, madeFromId, fail);
+      let scope: number | null = null;
+      if (programmeId) {
+        checkProgramme(refs, programmeId, fail);
+        if (episode !== null) {
+          const numbering = refs.programmes.get(programmeId)?.episodeNumbering;
+          scope = episodeScope(numbering ?? "per_season", season);
+          const key = { programmeId, scope, episode };
+          const earlier = claimed.get(keyOf(key));
+          if (earlier) {
+            throw fail("error.item.episode_taken", 409, {
+              episode,
+              itemId: null,
+              otherIndex: earlier.index,
+            });
           }
-        }
-        rows.push({
-          id: randomUUID(),
-          orgId,
-          title: entry.title,
-          description: entry.description ?? null,
-          typeId,
-          programmeId,
-          season,
-          episode,
-          episodeScope: scope,
-          madeFromId,
-          madeFromKindId,
-          createdBy: user.id,
-          workspaceId,
-        });
-      });
-
-      const holders = await episodeHolders(
-        tx,
-        orgId,
-        [...claimed.values()].map(({ key }) => key),
-      );
-      for (const [
-        key,
-        {
-          index,
-          key: { episode },
-        },
-      ] of claimed) {
-        const holder = holders.get(key);
-        if (holder) {
-          throw new CoreError("error.item.episode_taken", 409, {
-            episode,
-            itemId: holder,
-            ...(batch ? { index } : {}),
-          });
+          claimed.set(keyOf(key), { index, key });
+          claims.push(batch ? { key, index } : { key });
         }
       }
-
-      const inserted = await tx.insert(items).values(rows).returning();
-      const byId = new Map(inserted.map((row) => [row.id, row]));
-      const created = rows.map(({ id }) => byId.get(id) as ItemRow);
-      await recordChanges(
-        tx,
+      rows.push({
+        id: randomUUID(),
         orgId,
-        user.id,
-        created.map((row) => ({
-          item: row,
-          event: ITEM_EVENTS.created,
-          history: changesBetween(NO_FIELDS, fieldValues(row)),
-        })),
-      );
-      const homes = await homesOfRows(tx, orgId, created);
-      return created.map((row) => toItem(row, homes));
-    }),
+        title: entry.title,
+        description: entry.description ?? null,
+        typeId,
+        programmeId,
+        season,
+        episode,
+        episodeScope: scope,
+        madeFromId,
+        madeFromKindId,
+        createdBy: user.id,
+        workspaceId,
+      });
+    });
+
+    const holders = await episodeHolders(
+      tx,
+      orgId,
+      [...claimed.values()].map(({ key }) => key),
+    );
+    for (const [
+      key,
+      {
+        index,
+        key: { episode },
+      },
+    ] of claimed) {
+      const holder = holders.get(key);
+      if (holder) {
+        throw new CoreError("error.item.episode_taken", 409, {
+          episode,
+          itemId: holder,
+          ...(batch ? { index } : {}),
+        });
+      }
+    }
+
+    const inserted = await tx.insert(items).values(rows).returning();
+    const byId = new Map(inserted.map((row) => [row.id, row]));
+    const created = rows.map(({ id }) => byId.get(id) as ItemRow);
+    await recordChanges(
+      tx,
+      orgId,
+      user.id,
+      created.map((row) => ({
+        item: row,
+        event: ITEM_EVENTS.created,
+        history: changesBetween(NO_FIELDS, fieldValues(row)),
+      })),
+    );
+    const homes = await homesOfRows(tx, orgId, created);
+    return created.map((row) => toItem(row, homes));
+  };
+  return episodeChecked(
+    ctx,
+    (claims) =>
+      joined ? write(joined, claims) : ctx.db.tx((tx) => write(tx, claims)),
+    joined,
   );
 }
 
@@ -1030,8 +1043,9 @@ export function createItemsCapability(ctx: ModuleContext): Items {
   return {
     get: (ids) => getItems(ctx, ids),
     list: (filter, cursor) => listItems(ctx, filter, cursor),
-    async create(input) {
-      const [created] = await createItems(ctx, input, false);
+    async create(input, tx) {
+      const joined = joinedTransaction(ctx, tx);
+      const [created] = await createItems(ctx, input, false, joined);
       return created as Item;
     },
     createMany: (inputs) => createItems(ctx, inputs, true),

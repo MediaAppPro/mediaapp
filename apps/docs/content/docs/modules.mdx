@@ -92,6 +92,7 @@ from `@mediaapp/core`:
 | `ctx.events.emit`      | Publishes one of the module's events (see below)                     |
 | `ctx.queue(name).add`  | Queues one of the module's own jobs (see below)                      |
 | `ctx.capability(name)` | Another capability, or `undefined` (see below)                       |
+| `ctx.reads(view)`      | The name of another module's published view, or `null` (see below)   |
 
 Every permission declares its `scope`, `organization` or `workspace`; a
 manifest without it is refused at startup. For an organization-scoped
@@ -151,7 +152,55 @@ of a capability, typed with the contract's interface:
 - A module may ask only for a capability under its `uses`, one it provides,
   or one core declares. Anything else throws.
 - Calling it inside `ctx.db.tx` throws. Do not call what it returns inside a
-  transaction either.
+  transaction either. The one exception is a core function marked as
+  transaction-safe, when the module passes its transaction to it.
+
+Creating an item is transaction-safe, so an item and the module's rows about it
+are saved together or not at all:
+
+```ts
+const items = await ctx.capability<Items>("items");
+await ctx.db.tx(async (tx) => {
+  const item = await items!.create({ title }, tx);
+  await tx.insert(tasks).values({ orgId: ctx.org.id, itemId: item.id });
+});
+```
+
+- Without `tx`, `create` opens a transaction of its own, and calling it inside
+  `ctx.db.tx` throws. The other calls of `items` never join a transaction.
+- Only the transaction that `ctx.db.tx` has open is accepted.
+- Await the call before the transaction's next query, and let an error it throws
+  end the transaction.
+
+## Reading another module's data
+
+A module reads another module's data in its own queries only through a view that
+the other module publishes (module contract, section 10).
+
+- The owner lists the view under `publishes`, by its name in the module's own
+  schema: `publishes: ["task_status"]`. It creates the view in a migration,
+  `WITH (security_invoker = true)` and with an `org_id` column.
+- The reader lists it under `reads` as `<module-id>.<view>`:
+  `reads: ["projects.task_status"]`.
+
+A malformed entry on either side is refused at startup. The reader asks for the
+view on every request, before opening its transaction:
+
+```ts
+const view = await ctx.reads("projects.task_status");
+if (view) {
+  await ctx.db.tx((tx) => tx.execute(sql`select * from ${sql.raw(view)}`));
+}
+```
+
+- The answer is the view's qualified name, quoted and ready for a query.
+- It is `null` when the view is not under the module's `reads`, when the other
+  module is not installed or does not publish the view, and when it is off in the
+  organization. The caller always handles `null`.
+- Calling it inside `ctx.db.tx` throws.
+
+Core's own view of items, `core.items_view`, is always there and needs no entry
+under `reads` (see [Items](/docs/items#for-module-authors)).
 
 ## Events
 
@@ -276,7 +325,11 @@ order. Several instances starting at once take turns.
   has an `org_id` column and Row-Level Security enabled and forced, and that
   every table with a `workspace_id` column has the workspace test in its
   policy (see [Workspaces](#workspaces)).
-- A failed migration or check stops the API with a message naming the module.
+- It also checks that every view the module lists under `publishes` exists, has
+  `security_invoker = true` and has an `org_id` column. Core's own view of items
+  is checked the same way.
+- A failed migration or check stops the API with a message naming the module,
+  and the table or view a check refused.
 - There are no down migrations. A fix is a new migration.
 
 ## The web side
