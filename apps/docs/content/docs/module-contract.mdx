@@ -3,7 +3,7 @@ title: Module contract
 description: What a module is, what it may touch, and how modules cooperate without depending on each other.
 ---
 
-Status: **approved v0.7.** All decisions so far are recorded in section 17. Code samples show intent, not final signatures. What v0.7 adds is not built yet; the core changes are listed in issue #172.
+Status: **approved v0.8.** All decisions so far are recorded in section 17. Code samples show intent, not final signatures. What v0.7 and v0.8 add is not all built yet; the core changes are listed in issues #172 and #173.
 
 ## 1. Purpose
 
@@ -138,7 +138,7 @@ export default defineModule({
   },
   migrations: new URL("./migrations/", import.meta.url),
   settings: projectsSettingsSchema, // per-organization settings
-  workflowSteps: [assignTaskStep], // step types offered to the workflow engine
+  workflowSteps: [freeStep], // step types offered to the workflow engine
   notifications: {
     // sent with ctx.notify; the full key is projects.task_assigned
     task_assigned: { default: "on", scope: "workspace" },
@@ -670,22 +670,76 @@ organizations and no rows visible outside a transaction.
 ## 14. Workflows and the disable check
 
 - The workflow engine is part of core.
-- A module offers step types through `workflowSteps`. A step type's full name
-  is `<module-id>/<step>`, for example `projects/assign-task`.
+- A workflow definition is an ordered list of steps. There are no branches and
+  no custom statuses. The only move backwards in it is a return from an
+  approval to an earlier step.
 - Workflow definitions are versioned. Each version stores the full names of
   the steps it uses.
 - A running workflow instance stays bound to the version it started with.
   Editing the definition creates a new version and does not change running
   instances.
 
+### Step types
+
+A module declares its step types in its own folder and offers them through
+`workflowSteps`. A step type's full name is `<module-id>/<step>`, for example
+`projects/free`. A step type has:
+
+- an id;
+- a name in English and Arabic;
+- its settings;
+- whether a person or the system performs it;
+- the outcomes it can report;
+- optionally, the module page that lists the items waiting at it.
+
+The rules and settings of a step type live in the module that declares it.
+Core reads the declarations of enabled modules, shows them, and runs them.
+Core holds no rule that belongs to one module's step.
+
+Every step type can report "failed". Core then tells the people who manage the
+workflow, and the item shows it.
+
+### Core's own step types
+
+Core has two step types of its own:
+
+- **"create"** is the first step. It says who may create an item of that type.
+- **"approve"** has four outcomes:
+
+| Outcome              | What happens                                                                                                             |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| approve              | The item goes to the next step.                                                                                          |
+| approve with changes | The item goes back to an earlier step with a note. After that step it continues without a second approval.               |
+| return               | The item goes back to an earlier step with a reason, and is approved again afterwards.                                   |
+| reject               | The workflow stops and the item is kept as rejected. A manager can lift the rejection and put the item back at any step. |
+
+A module may declare that its step type stands in for core's "approve" while
+the module is enabled. When that module is disabled, those steps fall back to
+core's "approve", so they do not block disabling.
+
+### Who performs a step
+
+A step that a person performs says how the person is chosen:
+
+- any member of a team claims it; the step names the team;
+- anyone who can open the item claims it; the step names no team;
+- a manager chooses, from the step's team;
+- it is always one named person, with an exception per programme;
+- automatically; this is for a later version.
+
+Core checks this on the server.
+
+### Disabling a module
+
 Disabling is a guided operation. When the organization's primary owner asks to
 disable a module, core:
 
 1. Finds active workflow versions and running workflow instances in that
-   organization that reference any of the module's step types. If there are
-   some, it refuses with `error.module.in_use` and returns the list. The
-   active workflows are changed, and the running instances finish or are
-   cancelled, before the module can be disabled.
+   organization that reference any of the module's step types, apart from
+   steps that fall back to core's "approve". If there are some, it refuses
+   with `error.module.in_use` and returns the list. The active workflows are
+   changed, and the running instances finish or are cancelled, before the
+   module can be disabled.
 2. Shows the dependency report: the other enabled modules that declare one of
    this module's views under `reads`, and which views. The report informs; it
    does not block.
@@ -703,6 +757,9 @@ succeed. Both operations take the same per-organization lock and make their
 check inside the same transaction as their change: activation checks that
 every referenced module is enabled, and disabling checks that nothing active
 references the module.
+
+Steps that fall back to core's "approve" are left out of this guarantee and of
+both checks: they run with the module disabled.
 
 The guarantee is fixed here; it is implemented together with the workflow
 engine.
@@ -840,6 +897,7 @@ per organization and changed in the admin panel.
 | D17 | Reading data across modules                          | Through read-only views only. Core publishes a view of items that applies trash and visibility rules. A module lists its stable views under `publishes` and the views it uses under `reads`, and asks `ctx.reads()` for a view, which is `null` when the other module is absent or disabled. A published view exposes `org_id` and has `security_invoker = true`; at startup core checks that it exists and has that option. Raw tables stay private; no foreign keys between modules and no importing another module's code                                                                                                                                                                                                                       |
 | D18 | Modules on the item list and page                    | `itemColumns` adds a column to the item list; `itemPanels` adds a short summary with a link to the module's own page. Heavy tools, and sorting and filtering by a module's data, live on the module's pages                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | D19 | Enabling and disabling a module                      | For the whole organization, by its primary owner only. Disabling is guided: active workflows block it, the `reads` of other enabled modules are shown as a dependency report, the primary owner confirms, and data is kept                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| D20 | Workflow definitions and step types                  | An ordered list of steps, with no branches and no custom statuses. Modules declare step types and keep their rules; core runs them and has two of its own, "create" and "approve". A module's step type may stand in for "approve"; it falls back to core's when the module is disabled and does not block. A step a person performs says how the person is chosen, and core checks it on the server                                                                                                                                                                                                                                                                                                                                               |
 
 ## 18. Adding a module: checklist
 
