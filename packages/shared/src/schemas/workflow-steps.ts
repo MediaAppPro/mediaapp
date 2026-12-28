@@ -1,6 +1,8 @@
 // The settings schema of a workflow step type (module contract, section 14).
 import * as z from "zod";
+import type { ValidationIssue } from "../errors.ts";
 import { unboundedFields } from "./bounds.ts";
+import { type SchemaIssue, toValidationIssues } from "./issues.ts";
 import { isSecretSetting } from "./settings.ts";
 
 /**
@@ -58,4 +60,28 @@ export function stepSettingsProblems(schema: unknown): string[] {
     problems.push("settings must be a strict object (z.strictObject)");
   }
   return problems;
+}
+
+/** The settings of a step type that declares none: nothing may be filled in. */
+const NO_SETTINGS = z.strictObject({});
+
+/**
+ * Checks what was filled in for a step against its type's schema. `values`
+ * are the settings as the schema gives them, with defaults and trimming
+ * applied. Issues never carry the refused values.
+ */
+export function readStepSettings(
+  schema: StepSettingsSchema = NO_SETTINGS,
+  settings: Readonly<Record<string, unknown>>,
+): { values: Record<string, unknown> } | { issues: ValidationIssue[] } {
+  const result = schema.safeParse(settings);
+  return result.success
+    ? { values: result.data }
+    : {
+        issues: toValidationIssues(
+          "body",
+          result.error.issues as readonly SchemaIssue[],
+          settings,
+        ),
+      };
 }

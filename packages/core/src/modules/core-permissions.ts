@@ -1,6 +1,7 @@
 import {
   ITEM_PERMISSIONS,
   TEAM_PERMISSIONS,
+  WORKFLOW_PERMISSIONS,
   WORKSPACE_PERMISSIONS,
 } from "@mediaapp/shared";
 import type { ModuleManifest, PermissionDeclaration } from "./manifest.ts";
@@ -20,6 +21,9 @@ import type { ModuleManifest, PermissionDeclaration } from "./manifest.ts";
  * `teams.read` lets every member see all teams and their members;
  * `teams.manage` is for owners and admins (#103). A lead changes the
  * ordinary members of their own team without it; core checks the flag.
+ *
+ * `workflows.manage` is for owners and admins, who define the workflows of
+ * the whole organization (#173).
  */
 export const CORE_PERMISSIONS: readonly PermissionDeclaration[] = [
   {
@@ -59,6 +63,11 @@ export const CORE_PERMISSIONS: readonly PermissionDeclaration[] = [
   },
   {
     key: TEAM_PERMISSIONS.manage,
+    scope: "organization",
+    defaultRoles: ["admin"],
+  },
+  {
+    key: WORKFLOW_PERMISSIONS.manage,
     scope: "organization",
     defaultRoles: ["admin"],
   },

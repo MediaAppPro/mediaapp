@@ -167,8 +167,8 @@ Rules:
   the app's own paths (`account`, `inbox`, `invite`, `items`, `settings`,
   `w`), a name core uses for its own features, capabilities and schemas
   (`auth`, `core`, `drizzle`, `information-schema`, `notifications`,
-  `programmes`, `public`, `search`, `trash`, `workspace`, `workspaces`), or
-  an id that starts with `pg-`. The server manifest and the web manifest both
+  `programmes`, `public`, `search`, `trash`, `workflows`, `workspace`, `workspaces`),
+  or an id that starts with `pg-`. The server manifest and the web manifest both
   refuse the names listed, and the application does not start.
 - **Every job declares `whenDisabled`.** It is required; a manifest with a job
   that omits it is rejected at startup. See section 8.
@@ -703,6 +703,9 @@ organizations and no rows visible outside a transaction.
 - A running workflow instance stays bound to the version it started with.
   Editing the definition creates a new version and does not change running
   instances.
+- Owners and admins read, save and turn on or off the definitions; core checks
+  its permission `workflows.manage` for it. An incomplete definition is
+  neither saved nor turned on.
 
 ### Step types
 

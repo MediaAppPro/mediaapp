@@ -20,6 +20,7 @@ const URL = "/api/organizations/current/bootstrap";
 const CORE_OWNER = [
   ...Object.values(ITEM_PERMISSIONS),
   ...Object.values(TEAM_PERMISSIONS),
+  "workflows.manage",
 ];
 const CORE_MEMBER = [
   ITEM_PERMISSIONS.read,

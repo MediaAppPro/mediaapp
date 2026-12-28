@@ -17,6 +17,7 @@ import {
   primaryKey,
   text,
   timestamp,
+  unique,
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
@@ -1433,6 +1434,284 @@ export const teamWorkspace = coreSchema
         "team_workspace",
         table.orgId,
         table.workspaceId,
+      ),
+    ],
+  )
+  .enableRLS();
+
+/**
+ * The policies of a table of what a definition's versions hold. Reading:
+ * rows of the organization in `app.org_id`. Adding: owners, admins and core,
+ * with `writable` on top. No policy allows an update or a delete, so a
+ * version stays as it was written; the cascade from deleting the
+ * organization is not subject to them.
+ */
+const writtenOncePolicies = (
+  name: string,
+  orgId: AnyPgColumn,
+  writable?: SQL,
+) => {
+  const allowed = sql`${orgId} = ${currentOrg} and (select core.sees_all_workspaces())`;
+  return [
+    pgPolicy(`${name}_read`, {
+      for: "select",
+      using: sql`${orgId} = ${currentOrg}`,
+    }),
+    pgPolicy(`${name}_insert`, {
+      for: "insert",
+      withCheck: writable ? sql`${allowed} and ${writable}` : allowed,
+    }),
+  ];
+};
+
+/**
+ * Workflow definitions (module contract, section 14; #173): one for an item
+ * type, and one more for the type in each programme that has its own. Only
+ * owners, admins and core write them. A definition is turned off, never
+ * deleted: work in progress stays on the version it started with.
+ */
+export const workflowDefinitions = coreSchema
+  .table(
+    "workflow_definitions",
+    {
+      id: uuid("id").notNull().defaultRandom(),
+      orgId: uuid("org_id")
+        .notNull()
+        .references(() => organization.orgId, { onDelete: "cascade" }),
+      typeId: uuid("type_id").notNull(),
+      /** Null for the type's own definition. */
+      programmeId: uuid("programme_id"),
+      /** The version new items start with. */
+      currentVersion: integer("current_version").notNull().default(1),
+      /** The on/off switch. */
+      active: boolean("active").notNull().default(false),
+      createdBy: uuid("created_by").references(() => user.id, {
+        onDelete: "set null",
+      }),
+      createdAt: timestamp("created_at", { withTimezone: true })
+        .notNull()
+        .defaultNow(),
+      updatedAt: timestamp("updated_at", { withTimezone: true })
+        .notNull()
+        .defaultNow(),
+    },
+    (table) => {
+      const writable = sql`${table.orgId} = ${currentOrg} and (select core.sees_all_workspaces())`;
+      return [
+        primaryKey({ columns: [table.orgId, table.id] }),
+        foreignKey({
+          name: "workflow_definitions_type_fk",
+          columns: [table.orgId, table.typeId],
+          foreignColumns: [itemTypes.orgId, itemTypes.id],
+        }),
+        foreignKey({
+          name: "workflow_definitions_programme_fk",
+          columns: [table.orgId, table.programmeId],
+          foreignColumns: [itemProgrammes.orgId, itemProgrammes.id],
+        }),
+        unique("workflow_definitions_subject_unique")
+          .on(table.orgId, table.typeId, table.programmeId)
+          .nullsNotDistinct(),
+        check(
+          "workflow_definitions_current_version",
+          sql`${table.currentVersion} >= 1`,
+        ),
+        pgPolicy("workflow_definitions_read", {
+          for: "select",
+          using: sql`${table.orgId} = ${currentOrg}`,
+        }),
+        pgPolicy("workflow_definitions_insert", {
+          for: "insert",
+          withCheck: writable,
+        }),
+        pgPolicy("workflow_definitions_update", {
+          for: "update",
+          using: writable,
+          withCheck: writable,
+        }),
+      ];
+    },
+  )
+  .enableRLS();
+
+/** Each save of a definition, numbered from 1. Never changed. */
+export const workflowVersions = coreSchema
+  .table(
+    "workflow_versions",
+    {
+      orgId: uuid("org_id")
+        .notNull()
+        .references(() => organization.orgId, { onDelete: "cascade" }),
+      definitionId: uuid("definition_id").notNull(),
+      version: integer("version").notNull(),
+      /** Who saved it; null once that account is deleted. */
+      createdBy: uuid("created_by").references(() => user.id, {
+        onDelete: "set null",
+      }),
+      /** Steps are added only in the transaction that starts at this time. */
+      createdAt: timestamp("created_at", { withTimezone: true })
+        .notNull()
+        .defaultNow(),
+    },
+    (table) => [
+      primaryKey({ columns: [table.orgId, table.definitionId, table.version] }),
+      foreignKey({
+        name: "workflow_versions_definition_fk",
+        columns: [table.orgId, table.definitionId],
+        foreignColumns: [workflowDefinitions.orgId, workflowDefinitions.id],
+      }).onDelete("cascade"),
+      check("workflow_versions_version", sql`${table.version} >= 1`),
+      ...writtenOncePolicies("workflow_versions", table.orgId),
+    ],
+  )
+  .enableRLS();
+
+/** Only in the transaction that wrote the version, so no version grows later. */
+const versionJustWritten = (table: {
+  orgId: AnyPgColumn;
+  definitionId: AnyPgColumn;
+  version: AnyPgColumn;
+}) =>
+  sql`exists (select 1 from core.workflow_versions v where v.org_id = ${table.orgId} and v.definition_id = ${table.definitionId} and v.version = ${table.version} and v.created_at = now())`;
+
+/** How the person who does a step is chosen. */
+export const WORKFLOW_PERFORMERS = [
+  "team",
+  "anyone",
+  "assigned",
+  "person",
+] as const;
+
+/**
+ * The steps of each version, in order from position 1. Never changed.
+ * `user_id` has no foreign key: a step keeps the person it names after they
+ * leave, and says so, rather than changing.
+ */
+export const workflowSteps = coreSchema
+  .table(
+    "workflow_steps",
+    {
+      orgId: uuid("org_id")
+        .notNull()
+        .references(() => organization.orgId, { onDelete: "cascade" }),
+      definitionId: uuid("definition_id").notNull(),
+      version: integer("version").notNull(),
+      position: integer("position").notNull(),
+      /** The full name, `<module-id>/<step>` or `core/<step>`. */
+      stepType: text("step_type").notNull(),
+      settings: jsonb("settings").$type<Record<string, unknown>>().notNull(),
+      /** Null for a step the system does. */
+      performer: text("performer", { enum: WORKFLOW_PERFORMERS }),
+      teamId: uuid("team_id"),
+      userId: uuid("user_id"),
+      /** For an approval: the position of the step it returns to. */
+      returnTo: integer("return_to"),
+    },
+    (table) => [
+      primaryKey({
+        columns: [
+          table.orgId,
+          table.definitionId,
+          table.version,
+          table.position,
+        ],
+      }),
+      foreignKey({
+        name: "workflow_steps_version_fk",
+        columns: [table.orgId, table.definitionId, table.version],
+        foreignColumns: [
+          workflowVersions.orgId,
+          workflowVersions.definitionId,
+          workflowVersions.version,
+        ],
+      }).onDelete("cascade"),
+      foreignKey({
+        name: "workflow_steps_team_fk",
+        columns: [table.orgId, table.teamId],
+        foreignColumns: [team.orgId, team.id],
+      }),
+      check("workflow_steps_position", sql`${table.position} >= 1`),
+      check(
+        "workflow_steps_settings",
+        sql`jsonb_typeof(${table.settings}) = 'object'`,
+      ),
+      check(
+        "workflow_steps_performer",
+        sql`${table.performer} in ('team', 'anyone', 'assigned', 'person')`,
+      ),
+      check(
+        "workflow_steps_team",
+        sql`(${table.teamId} is not null) = (coalesce(${table.performer}, '') in ('team', 'assigned'))`,
+      ),
+      check(
+        "workflow_steps_person",
+        sql`(${table.userId} is not null) = (coalesce(${table.performer}, '') = 'person')`,
+      ),
+      check(
+        "workflow_steps_return_to",
+        sql`${table.returnTo} >= 1 and ${table.returnTo} < ${table.position}`,
+      ),
+      ...writtenOncePolicies(
+        "workflow_steps",
+        table.orgId,
+        versionJustWritten(table),
+      ),
+    ],
+  )
+  .enableRLS();
+
+/**
+ * The exceptions of a step that is always one named person: who does it in a
+ * programme instead. Never changed; `user_id` as in `workflow_steps`.
+ */
+export const workflowStepPeople = coreSchema
+  .table(
+    "workflow_step_people",
+    {
+      orgId: uuid("org_id")
+        .notNull()
+        .references(() => organization.orgId, { onDelete: "cascade" }),
+      definitionId: uuid("definition_id").notNull(),
+      version: integer("version").notNull(),
+      position: integer("position").notNull(),
+      programmeId: uuid("programme_id").notNull(),
+      userId: uuid("user_id").notNull(),
+    },
+    (table) => [
+      primaryKey({
+        name: "workflow_step_people_pk",
+        columns: [
+          table.orgId,
+          table.definitionId,
+          table.version,
+          table.position,
+          table.programmeId,
+        ],
+      }),
+      foreignKey({
+        name: "workflow_step_people_step_fk",
+        columns: [
+          table.orgId,
+          table.definitionId,
+          table.version,
+          table.position,
+        ],
+        foreignColumns: [
+          workflowSteps.orgId,
+          workflowSteps.definitionId,
+          workflowSteps.version,
+          workflowSteps.position,
+        ],
+      }).onDelete("cascade"),
+      foreignKey({
+        name: "workflow_step_people_programme_fk",
+        columns: [table.orgId, table.programmeId],
+        foreignColumns: [itemProgrammes.orgId, itemProgrammes.id],
+      }),
+      ...writtenOncePolicies(
+        "workflow_step_people",
+        table.orgId,
+        versionJustWritten(table),
       ),
     ],
   )

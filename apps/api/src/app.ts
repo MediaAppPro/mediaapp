@@ -40,6 +40,7 @@ import { registerOrganizationSettings } from "./organization-settings.ts";
 import { registerProfile } from "./profile.ts";
 import { installed } from "./modules.ts";
 import { registerTeams } from "./teams.ts";
+import { registerWorkflows } from "./workflows.ts";
 import { registerWorkspaceAdmin } from "./workspace-admin.ts";
 
 declare module "fastify" {
@@ -192,6 +193,7 @@ export function buildApp(
     registerNotifications(app, registry, services, access);
     registerWorkspaceAdmin(app, registry, services, access);
     registerTeams(app, services, access);
+    registerWorkflows(app, registry, services, access);
     mountModuleRoutes(app, registry, services, access);
   }
 
