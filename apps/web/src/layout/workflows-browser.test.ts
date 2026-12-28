@@ -72,15 +72,35 @@ async function reach(page: Page, selector: string, key = "Tab") {
   throw new Error(`the keyboard does not reach ${selector}`);
 }
 
+/** Waits until the focus is on the nth thing `selector` finds, from 0. */
+const focused = (page: Page, selector: string, nth: number) =>
+  page.waitForFunction(
+    ([wanted, at]) =>
+      document.activeElement === document.querySelectorAll(wanted)[at],
+    [selector, nth] as const,
+    { timeout: 10_000 },
+  );
+
 /** Opens the menu the focus is on and takes its nth choice, from 0. */
 async function take(page: Page, nth: number) {
-  const menu = page.locator('[data-slot="dropdown-menu-content"]');
+  const menu = '[data-slot="dropdown-menu-content"]';
+  const choices = `${menu} [role^=menuitem]`;
   await page.keyboard.press("Enter");
-  await menu.waitFor();
+  // The menu takes the focus a frame after it is shown. A key pressed before
+  // that is lost, so each one waits for the last to have done its work.
+  await page.waitForFunction(
+    (wanted) => document.activeElement?.matches(wanted) ?? false,
+    choices,
+    { timeout: 10_000 },
+  );
   await page.keyboard.press("Home");
-  for (let at = 0; at < nth; at++) await page.keyboard.press("ArrowDown");
+  await focused(page, choices, 0);
+  for (let at = 1; at <= nth; at++) {
+    await page.keyboard.press("ArrowDown");
+    await focused(page, choices, at);
+  }
   await page.keyboard.press("Enter");
-  await menu.waitFor({ state: "detached" });
+  await page.locator(menu).waitFor({ state: "detached" });
 }
 
 /** What was sent with the last request of this name. */
