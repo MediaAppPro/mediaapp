@@ -130,6 +130,7 @@
   "preview.field.email.error": "Enter a valid email address.",
   "preview.field.password": "Password",
   "preview.field.disabled": "Short name",
+  "preview.field.about": "A few lines about it",
   "preview.switch.title": "Switch",
   "preview.switch.on": "Notes",
   "preview.switch.off": "Archive",

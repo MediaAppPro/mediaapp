@@ -764,6 +764,7 @@ async function createItems(
           id: randomUUID(),
           orgId,
           title: entry.title,
+          description: entry.description ?? null,
           typeId,
           programmeId,
           season,
@@ -839,6 +840,7 @@ async function updateItem(
         (patch[key] !== undefined ? patch[key] : row[key]) as ItemRow[K];
       const next = {
         title: pick("title"),
+        description: pick("description"),
         typeId: pick("typeId"),
         programmeId: pick("programmeId"),
         season: pick("season"),

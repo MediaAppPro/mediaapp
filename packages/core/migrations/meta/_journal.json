@@ -295,6 +295,20 @@
       "when": 1798386022578,
       "tag": "0041_primary_owner_rule",
       "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1798393134910,
+      "tag": "0042_item_description",
+      "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1798393154362,
+      "tag": "0043_items_view",
+      "breakpoints": true
     }
   ]
 }

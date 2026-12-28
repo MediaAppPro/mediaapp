@@ -1,8 +1,9 @@
-// The item page (#91, section 5): the title edited in place, its type,
-// programme, season and episode, what it was made from and what was made
+// The item page (#91, section 5): the title and the description edited in
+// place, its type, programme, season and episode, what it was made from and what was made
 // from it, the panels of enabled modules, and its history.
 import {
   EPISODE_MAX,
+  ITEM_DESCRIPTION_MAX,
   ITEM_TITLE_MAX,
   type HistoryWorkspace,
   type Item,
@@ -32,6 +33,7 @@ import {
   ItemGroup,
   ItemTitle,
   PageHeader,
+  Textarea,
   useLocale,
 } from "@mediaapp/ui";
 import {
@@ -184,6 +186,95 @@ function TitleHeader(props: {
       ) : null}
       {props.actions}
     </PageHeader>
+  );
+}
+
+/**
+ * The description, and in its place the field that changes it. Saved empty,
+ * the item has none. Without one, only those who may write it see anything.
+ */
+function DescriptionText(props: {
+  item: Item;
+  editable: boolean;
+  onSave: (description: string | null) => Promise<void>;
+}) {
+  const { t } = useTranslation();
+  const { description } = props.item;
+  const [editing, setEditing] = useState(false);
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  if (editing && props.editable) {
+    return (
+      <form
+        className="flex flex-col gap-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const next = text.trim() || null;
+          if (next === description) {
+            setEditing(false);
+            return;
+          }
+          setBusy(true);
+          props
+            .onSave(next)
+            .then(() => setEditing(false))
+            .catch(() => {})
+            .finally(() => setBusy(false));
+        }}
+      >
+        <Textarea
+          autoFocus
+          aria-label={t("app.items.about.label")}
+          value={text}
+          {...autoDirection(text)}
+          maxLength={ITEM_DESCRIPTION_MAX}
+          onChange={(event) => setText(event.currentTarget.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") setEditing(false);
+          }}
+        />
+        <div className="flex flex-wrap gap-2">
+          <Button type="submit" disabled={busy} aria-busy={busy}>
+            {t("app.items.save")}
+          </Button>
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={busy}
+            onClick={() => setEditing(false)}
+          >
+            {t("app.items.cancel")}
+          </Button>
+        </div>
+      </form>
+    );
+  }
+  if (description === null && !props.editable) return null;
+  return (
+    <div className="flex flex-col items-start gap-2">
+      {description === null ? null : (
+        // Aligned with the page, whatever the description's own script.
+        <p className="max-inline-full text-sm break-words whitespace-pre-line">
+          <bdi>{description}</bdi>
+        </p>
+      )}
+      {props.editable ? (
+        <Button
+          variant="secondary"
+          onClick={() => {
+            setText(description ?? "");
+            setEditing(true);
+          }}
+        >
+          <PencilIcon aria-hidden="true" />
+          {t(
+            description === null
+              ? "app.items.about.add"
+              : "app.items.about.edit",
+          )}
+        </Button>
+      ) : null}
+    </div>
   );
 }
 
@@ -684,6 +775,7 @@ function placeText(t: TFunction, side: HistoryWorkspace): string {
 
 const FIELDS = [
   "title",
+  "description",
   "typeId",
   "programmeId",
   "season",
@@ -763,7 +855,10 @@ function History(props: {
               </span>
             </span>
             {lines.map((line, index) => (
-              <bdi key={index} className="block text-sm text-muted-foreground">
+              <bdi
+                key={index}
+                className="block text-sm break-words text-muted-foreground"
+              >
                 {line}
               </bdi>
             ))}
@@ -909,6 +1004,13 @@ export function ItemView(props: {
         description={description}
         actions={actions}
         onRename={(title) => attempt(() => props.onUpdate({ title }))()}
+      />
+      <DescriptionText
+        item={item}
+        editable={editable}
+        onSave={(text) =>
+          attempt(() => props.onUpdate({ description: text }))()
+        }
       />
       {trashed ? (
         <Card>

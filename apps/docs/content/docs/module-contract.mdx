@@ -517,8 +517,8 @@ saved together or not at all (section 6).
 
 Its HTTP side is the capability route `/api/items/...`, registered by core.
 
-**Reading items in a query.** Core publishes a read-only view of items. It
-applies the trash and visibility rules, so it leaves out items in the trash
+**Reading items in a query.** Core publishes a read-only view of items,
+`core.items_view`. It applies the trash and visibility rules, so it leaves out items in the trash
 and items the reader may not see. A module may join it in its own queries,
 with nothing to declare under `reads`. The view carries the home workspace's id
 only when the reader can open that workspace; otherwise the column is null, as
@@ -600,11 +600,15 @@ words. A provider indexes documents and answers queries; it knows nothing
 about items. All three calls are scoped to the current organization: a
 provider never returns, changes or removes another organization's documents.
 
-| Call                                        | Purpose                                                                                                                                                 |
-| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `index(documents)`                          | Add or replace documents: `source` (for example `items.item`), `id`, text fields, and attributes to filter on (type, programme, season, made-from kind) |
-| `remove(source, ids)`                       | Remove documents                                                                                                                                        |
-| `query({ text, sources, filters, cursor })` | Matching ids, best first                                                                                                                                |
+| Call                                        | Purpose                                                                                                                                                                  |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `index(documents)`                          | Add or replace documents: `source` (for example `items.item`), `id`, `text`, an optional `detail`, and attributes to filter on (type, programme, season, made-from kind) |
+| `remove(source, ids)`                       | Remove documents                                                                                                                                                         |
+| `query({ text, sources, filters, cursor })` | Matching ids, best first                                                                                                                                                 |
+
+A document is found by its `text`, such as a title, and by its `detail`, such
+as a description. One whose `text` has every word of the query comes before
+one that needs its `detail` for a match, whichever provider answers.
 
 Documents are kept current through jobs, never by a capability call inside a
 transaction (section 6). Core keeps the items' documents current this way,

@@ -45,6 +45,7 @@ import {
   PasswordInput,
   SegmentedControl,
   Switch,
+  Textarea,
   SegmentedControlItem,
   Table,
   TableBody,
@@ -462,6 +463,10 @@ function Fields({ index }: { index: number }) {
           <FieldLabel>{t("preview.field.disabled")}</FieldLabel>
           <Input defaultValue="north-studio" dir="ltr" />
         </Field>
+        <Textarea
+          aria-label={t("preview.field.about")}
+          placeholder={t("preview.field.about")}
+        />
       </FieldGroup>
     </Section>
   );

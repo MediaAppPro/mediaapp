@@ -899,6 +899,90 @@ describe("items", () => {
       expect(creation.changes.title).toEqual({ old: null, new: "First title" });
     });
 
+    it("sets, changes and clears the description, each in the history", async () => {
+      const made = await call(owner.cookie, "POST", "/api/items", {
+        title: "Described",
+        description: "  A walk through the old town.\nWith the archive team. ",
+      });
+      expect(made.statusCode).toBe(201);
+      const item = made.json() as Item;
+      const first = "A walk through the old town.\nWith the archive team.";
+      expect(item.description).toBe(first);
+
+      const items = await asOwner();
+      expect((await items.get([item.id])).items[0]?.description).toBe(first);
+      const second = "وصف قصير";
+      expect(
+        (await items.update(item.id, { description: ` ${second} ` }))
+          .description,
+      ).toBe(second);
+      // Left out, it stays; the same text is no change.
+      expect(
+        await items.update(item.id, { title: "Described again" }),
+      ).toMatchObject({ description: second, version: 3 });
+      expect(
+        (await items.update(item.id, { description: second })).version,
+      ).toBe(3);
+      const cleared = await call(
+        owner.cookie,
+        "PATCH",
+        `/api/items/${item.id}`,
+        { description: "   " },
+      );
+      expect(cleared.json()).toMatchObject({ description: null, version: 4 });
+
+      const history = await call(
+        owner.cookie,
+        "GET",
+        `/api/items/${item.id}/history`,
+      );
+      expect(
+        history
+          .json()
+          .entries.map(
+            (entry: { changes: Record<string, unknown> }) =>
+              entry.changes["description"],
+          ),
+      ).toEqual([
+        { old: second, new: null },
+        undefined,
+        { old: first, new: second },
+        { old: null, new: first },
+      ]);
+      await eventually(() => eventsOf(item.id).length >= 4);
+      expect(
+        eventsOf(item.id).flatMap(
+          (event) => (event.payload as { fields?: string[] }).fields ?? [],
+        ),
+      ).toEqual(expect.arrayContaining(["description", "title"]));
+    });
+
+    it("stores no empty description and refuses one that is too long", async () => {
+      const items = await asOwner();
+      const made = await items.createMany([
+        { title: "None" },
+        { title: "Null", description: null },
+        { title: "Empty", description: "" },
+        { title: "Spaces", description: " \n " },
+        { title: "Longest", description: ` ${"x".repeat(500)} ` },
+      ]);
+      expect(made.map((item) => item.description)).toEqual([
+        null,
+        null,
+        null,
+        null,
+        "x".repeat(500),
+      ]);
+      for (const description of ["x".repeat(501), "nul\u0000"]) {
+        const refused = await call(owner.cookie, "POST", "/api/items", {
+          title: "Refused",
+          description,
+        });
+        expect(refused.statusCode).toBe(400);
+        expect(refused.json().code).toBe("error.request.invalid");
+      }
+    });
+
     it("emits each event once, with the id, programme, season and a growing version", async () => {
       const programmeId = await createProgramme("Events");
       const items = await asOwner();
@@ -1172,6 +1256,24 @@ describe("items", () => {
       await eventually(
         async () => (await items.list({ text: "اعلان" })).items.length === 0,
       );
+    });
+
+    it("finds an item by its description, below one found by its title", async () => {
+      const byDescription = await create({
+        title: "Harvest special",
+        description: "An evening with the orchestra: the orchestra on stage",
+      });
+      const byTitle = await create({ title: "Philorchestra" });
+      const items = await asOwner();
+      const found = async (text: string) =>
+        (await items.list({ text })).items.map((item) => item.id);
+      await eventually(async () => (await found("orchestra")).length === 2);
+      expect(await found("orchestra")).toEqual([byTitle.id, byDescription.id]);
+      expect(await found("harvest stage")).toEqual([byDescription.id]);
+
+      await items.update(byDescription.id, { description: null });
+      await eventually(async () => (await found("orchestra")).length === 1);
+      expect(await found("orchestra")).toEqual([byTitle.id]);
     });
 
     it("checks the filters on the items too, when the index is behind", async () => {

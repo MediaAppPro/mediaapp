@@ -73,6 +73,7 @@ function itemOf(id: string, fields: Partial<Item> = {}): Item {
   return {
     id,
     title: `Item ${id.slice(-2)}`,
+    description: null,
     typeId: null,
     programmeId: null,
     season: null,
@@ -95,6 +96,7 @@ const id = (n: number) =>
 
 const episode45 = itemOf(id(1), {
   title: "المجلة الصباحية — الحلقة 45",
+  description: "Live from the northern studio",
   typeId: EPISODE_TYPE,
   programmeId: PROGRAMME,
   season: 5,
@@ -136,6 +138,13 @@ const programmes: Programme[] = [
 /** An item with more history than one page: the older entries wait. */
 const longHistory = itemOf(id(4), { title: "A much-changed promo" });
 
+/** An item in the trash, with a description. */
+const trashedDescribed = itemOf(id(7), {
+  title: "A trashed trailer",
+  description: "Cut for the spring season",
+  trashedAt: "2026-12-12T09:00:00.000Z",
+});
+
 /** An item changed by another member, and by someone who has left. */
 const sharedHistory = itemOf(id(5), { title: "A shared promo" });
 
@@ -149,7 +158,9 @@ const api = (async (route: unknown, options?: { params?: unknown }) => {
   }
   if (route === itemRoutes.getItems) return { items: [], missing: [] };
   if (route === itemRoutes.getItemLineage) {
-    return { item: episode45, sources: [], derived: [] };
+    const { itemId } = (options?.params ?? {}) as { itemId?: string };
+    const item = [longHistory, trashedDescribed].find((i) => i.id === itemId);
+    return { item: item ?? episode45, sources: [], derived: [] };
   }
   if (route === itemRoutes.listItemHistory) {
     const { itemId } = (options?.params ?? {}) as { itemId?: string };
@@ -207,7 +218,10 @@ const api = (async (route: unknown, options?: { params?: unknown }) => {
           id: id(40),
           actorId: ME,
           at: "2026-12-11T09:00:00.000Z",
-          changes: { title: { old: "A promo", new: longHistory.title } },
+          changes: {
+            title: { old: "A promo", new: longHistory.title },
+            description: { old: "For the spring season", new: null },
+          },
         },
       ],
       nextCursor: "older",
@@ -291,6 +305,43 @@ describe("the items pages", () => {
       modules: ["notes", "billing"],
     });
     expect(both).toContain("Invoices for this item");
+  });
+
+  it("shows the description on the item page, to change for those who may", async () => {
+    const page = await renderAt(`/items/${episode45.id}`);
+    expect(page).toContain("Live from the northern studio");
+    expect(page).toContain("Edit description");
+    const reader = { permissions: [ITEM_PERMISSIONS.read] };
+    const read = await renderAt(`/items/${episode45.id}`, reader);
+    expect(read).toContain("Live from the northern studio");
+    expect(read).not.toContain("Edit description");
+
+    // Without one: a way to add it, or nothing.
+    expect(await renderAt(`/items/${longHistory.id}`)).toContain(
+      "Add a description",
+    );
+    expect(await renderAt(`/items/${longHistory.id}`, {}, "ar")).toContain(
+      "إضافة وصف",
+    );
+    expect(await renderAt(`/items/${longHistory.id}`, reader)).not.toContain(
+      "Add a description",
+    );
+    // An item in the trash is not changed.
+    const trashed = await renderAt(`/items/${trashedDescribed.id}`);
+    expect(trashed).toContain("Cut for the spring season");
+    expect(trashed).not.toContain("Edit description");
+    // The history names the change.
+    expect(await renderAt(`/items/${longHistory.id}`)).toContain(
+      "Description: For the spring season → None",
+    );
+
+    // The list takes one for a new item, and shows none.
+    const list = await renderAt("/items");
+    expect(list).toContain('aria-label="New item description (optional)"');
+    expect(list).not.toContain("Live from the northern studio");
+    expect(await renderAt("/items", {}, "ar")).toContain(
+      'aria-label="وصف العنصر الجديد (اختياري)"',
+    );
   });
 
   it("offers the season filter only once a programme is chosen", async () => {

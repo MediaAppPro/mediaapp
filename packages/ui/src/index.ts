@@ -115,6 +115,7 @@ export {
   TabsList,
   TabsTrigger,
 } from "./components/tabs.tsx";
+export { Textarea } from "./components/textarea.tsx";
 export {
   Tooltip,
   TooltipContent,

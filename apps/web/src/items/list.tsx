@@ -2,8 +2,10 @@
 // title, and the next page on request. Sorted by last update; with search
 // text, best match first.
 import {
+  ITEM_DESCRIPTION_MAX,
   ITEM_TITLE_MAX,
   type Item,
+  type ItemInput,
   type ListedItem,
   itemRoutes,
 } from "@mediaapp/shared";
@@ -25,6 +27,7 @@ import {
   TableHead,
   TableHeader,
   TableRow,
+  Textarea,
   useLocale,
   useSmallScreen,
 } from "@mediaapp/ui";
@@ -78,35 +81,59 @@ function Header(props: { children?: ReactNode }) {
   );
 }
 
-/** A new item from a title alone; the rest is set on the item page. */
-function CreateItem(props: { onCreate: (title: string) => Promise<void> }) {
+/** What the form above the list makes an item from. */
+type NewItem = Pick<ItemInput, "title" | "description">;
+
+/**
+ * A new item from a title, and a description if there is one to write; the
+ * rest is set on the item page.
+ */
+function CreateItem(props: { onCreate: (input: NewItem) => Promise<void> }) {
   const { t } = useTranslation();
   const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
   const [busy, setBusy] = useState(false);
   const label = t("app.items.create.label");
+  const about = t("app.items.create.about");
   return (
     <form
-      className="flex flex-wrap items-center gap-2"
+      className="flex flex-wrap items-start gap-2"
       onSubmit={(event) => {
         event.preventDefault();
         if (title.trim() === "" || busy) return;
         setBusy(true);
         props
-          .onCreate(title.trim())
-          .then(() => setTitle(""))
+          .onCreate({
+            title: title.trim(),
+            ...(description.trim() ? { description: description.trim() } : {}),
+          })
+          .then(() => {
+            setTitle("");
+            setDescription("");
+          })
           .catch(() => {})
           .finally(() => setBusy(false));
       }}
     >
-      <Input
-        aria-label={label}
-        placeholder={label}
-        value={title}
-        {...autoDirection(title)}
-        maxLength={ITEM_TITLE_MAX}
-        onChange={(event) => setTitle(event.currentTarget.value)}
-        className="min-inline-0 flex-1 basis-60"
-      />
+      <div className="flex min-inline-0 flex-1 basis-60 flex-col gap-2">
+        <Input
+          aria-label={label}
+          placeholder={label}
+          value={title}
+          {...autoDirection(title)}
+          maxLength={ITEM_TITLE_MAX}
+          onChange={(event) => setTitle(event.currentTarget.value)}
+        />
+        <Textarea
+          aria-label={about}
+          placeholder={about}
+          value={description}
+          {...autoDirection(description)}
+          maxLength={ITEM_DESCRIPTION_MAX}
+          rows={1}
+          onChange={(event) => setDescription(event.currentTarget.value)}
+        />
+      </div>
       <Button
         type="submit"
         disabled={busy || title.trim() === ""}
@@ -443,7 +470,7 @@ export function ItemList(props: {
   data: ItemListData;
   canCreate: boolean;
   onSearch: (search: ItemSearch) => void;
-  onCreate: (title: string) => Promise<void>;
+  onCreate: (input: NewItem) => Promise<void>;
   onMore: (
     cursor: string,
   ) => Promise<Pick<ItemListData, "items" | "nextCursor" | "related">>;
@@ -484,10 +511,10 @@ export function ItemList(props: {
       <Header />
       {props.canCreate ? (
         <CreateItem
-          onCreate={async (title) => {
+          onCreate={async (input) => {
             setFailure(null);
             try {
-              await props.onCreate(title);
+              await props.onCreate(input);
             } catch (error) {
               await refuse(error);
               throw error;
@@ -559,8 +586,8 @@ export function ItemsPage() {
       // reads items and adds none (#105, section 7).
       canCreate={itemAbilities(permissions).create && workspace !== undefined}
       onSearch={(search) => void navigate({ search, replace: true })}
-      onCreate={async (title) => {
-        await api(itemRoutes.createItem, { body: { title } });
+      onCreate={async (input) => {
+        await api(itemRoutes.createItem, { body: input });
         await router.invalidate();
       }}
       onMore={(cursor) => loadItemPage(api, data.search, cursor)}

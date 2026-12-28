@@ -63,6 +63,7 @@ async function readForIndex(ctx: ModuleContext, ids: string[]) {
       .select({
         id: items.id,
         title: items.title,
+        description: items.description,
         typeId: items.typeId,
         programmeId: items.programmeId,
         season: items.season,
@@ -96,6 +97,7 @@ async function writeIndex(
         source: ITEMS_SEARCH_SOURCE,
         id: row.id,
         text: row.title,
+        ...(row.description === null ? {} : { detail: row.description }),
         attributes: {
           type: row.typeId,
           programme: row.programmeId,

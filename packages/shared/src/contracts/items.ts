@@ -16,6 +16,7 @@ export const ITEMS_SEARCH_SOURCE = "items.item";
 /** The most items `get` and `createMany` take per call. */
 export const ITEMS_BATCH_MAX = 500;
 export const ITEM_TITLE_MAX = 500;
+export const ITEM_DESCRIPTION_MAX = 500;
 export const SEASON_MAX = 9_999;
 export const EPISODE_MAX = 99_999;
 export const PROGRAMME_NAME_MAX = 200;
@@ -74,6 +75,13 @@ export const itemTitle = z
   .min(1)
   .max(ITEM_TITLE_MAX)
   .refine(noNul);
+/** Plain text, trimmed; an empty one is no description. */
+export const itemDescription = z
+  .string()
+  .trim()
+  .max(ITEM_DESCRIPTION_MAX)
+  .refine(noNul)
+  .transform((value) => (value === "" ? null : value));
 export const season = z.number().int().min(0).max(SEASON_MAX);
 export const episode = z.number().int().min(0).max(EPISODE_MAX);
 
@@ -81,6 +89,8 @@ export const episode = z.number().int().min(0).max(EPISODE_MAX);
 export const item = z.object({
   id,
   title: z.string(),
+  /** A short description in plain text; null when there is none. */
+  description: z.string().nullable(),
   typeId: id.nullable(),
   programmeId: id.nullable(),
   season: z.number().int().nullable(),
@@ -116,6 +126,7 @@ export type Item = z.infer<typeof item>;
  */
 export const itemInput = z.strictObject({
   title: itemTitle,
+  description: itemDescription.nullable().optional(),
   typeId: id.nullable().optional(),
   programmeId: id.nullable().optional(),
   season: season.nullable().optional(),
@@ -134,6 +145,7 @@ export const itemInputs = z.array(itemInput).min(1).max(ITEMS_BATCH_MAX);
  */
 export const itemPatch = z.strictObject({
   title: itemTitle.optional(),
+  description: itemDescription.nullable().optional(),
   typeId: id.nullable().optional(),
   programmeId: id.nullable().optional(),
   season: season.nullable().optional(),
@@ -149,6 +161,7 @@ export type ItemPatch = z.input<typeof itemPatch>;
  */
 export const ITEM_FIELDS = [
   "title",
+  "description",
   "typeId",
   "programmeId",
   "season",
