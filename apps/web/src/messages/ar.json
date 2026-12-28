@@ -867,6 +867,7 @@
   "app.permission.items.manage": "إدارة أنواع العناصر وأنواع الروابط والبرامج",
   "app.permission.teams.read": "عرض جميع الفرق وأعضائها",
   "app.permission.teams.manage": "إنشاء الفرق وتغييرها وأرشفتها واستعادتها وتعيين قادتها",
+  "app.permission.workflows.manage": "إنشاء مسارات سير العمل وتغييرها وتشغيلها وإيقافها",
   "app.permission.workspace.members.manage": "إضافة أعضاء مساحة العمل وإزالتهم وتغيير أدوارهم",
   "app.workflow.step.create": "إنشاء",
   "app.workflow.step.approve": "اعتماد",

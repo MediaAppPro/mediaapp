@@ -35,6 +35,7 @@ export const RESERVED_MODULE_IDS: readonly string[] = [
   "settings",
   "trash",
   "w",
+  "workflows",
   "workspace",
   "workspaces",
 ];

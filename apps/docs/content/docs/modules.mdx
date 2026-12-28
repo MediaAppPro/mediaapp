@@ -285,8 +285,8 @@ fields, never their values. No route ever returns a secret.
 ## Workflow steps
 
 A module offers step types to the workflow engine under `workflowSteps` (module
-contract, section 14). So far core reads and checks the declarations; workflows
-themselves are not built yet.
+contract, section 14). So far they can be used in
+[workflow definitions](/docs/workflows); no item starts on a workflow yet.
 
 ```ts
 import { defineModule, defineWorkflowStep } from "@mediaapp/core";

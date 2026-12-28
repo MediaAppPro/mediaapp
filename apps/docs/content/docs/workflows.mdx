@@ -1,0 +1,98 @@
+---
+title: Workflows
+description: Workflow definitions, their versions, the check before one is saved, and the API routes.
+---
+
+A **workflow** is the ordered list of steps an item goes through, such as
+create, edit and approve. An item type has one definition, and one more for
+each programme that needs its own. So far definitions can be saved and turned
+on through the API: there is no page for them yet, and no item starts on one.
+
+Reading and changing definitions needs the permission `workflows.manage`, which
+owners and admins hold.
+
+## Versions
+
+Every save writes a new version. The earlier versions, with their steps and the
+people they name, are never changed; the database refuses it for everyone.
+
+A new definition is off. While it is on, a save applies at once. A definition
+is turned off, never deleted.
+
+## Steps
+
+```json
+POST /api/workflows
+{
+  "typeId": "…",
+  "steps": [
+    { "type": "core/create", "performer": { "kind": "team", "teamId": "…" } },
+    { "type": "core/approve", "performer": { "kind": "anyone" }, "returnTo": 1 }
+  ]
+}
+```
+
+| Field       | What it holds                                                                                                   |
+| ----------- | --------------------------------------------------------------------------------------------------------------- |
+| `type`      | The full name of the step type: `core/create`, `core/approve`, or one of a module that is on                    |
+| `settings`  | What the step type asks for, checked against its schema; left out when there is nothing to fill in              |
+| `performer` | How the person who does the step is chosen; left out for a step the system does                                 |
+| `returnTo`  | For an approval: the number of the earlier step, counted from 1, that the item goes back to when it is returned |
+
+A `performer` is one of these:
+
+| `kind`     | Who does the step                                                                                                           |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `team`     | Any member of the team in `teamId`                                                                                          |
+| `anyone`   | Anyone who can open the item                                                                                                |
+| `assigned` | Someone a manager chooses from the team in `teamId`; not for `core/create`, since there is no item yet                      |
+| `person`   | Always the person in `userId`. `exceptions` names another person for a programme: `[{ "programmeId": "…", "userId": "…" }]` |
+
+A definition has at most 50 steps.
+
+## The check
+
+A definition is checked as a whole before it is saved, and again when it is
+turned on, because a module may have been turned off since, a team archived, or
+a person gone. If anything is missing, nothing changes and the answer is
+`error.workflow.incomplete`, with every problem in the order of the steps:
+
+```json
+{
+  "code": "error.workflow.incomplete",
+  "params": {
+    "problems": [
+      { "step": 1, "code": "create_missing" },
+      { "step": 3, "code": "team_archived" }
+    ]
+  }
+}
+```
+
+| Code                                              | What is wrong                                                                                   |
+| ------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `create_missing`                                  | The first step is not `core/create`                                                             |
+| `create_not_first`                                | A later step is `core/create`                                                                   |
+| `type_unavailable`                                | No such step type, or its module is off                                                         |
+| `settings_invalid`                                | The settings do not fit the step type; `issues` names the fields                                |
+| `performer_missing`                               | A person does the step, and nothing says how they are chosen                                    |
+| `performer_not_allowed`                           | The system does the step, or `core/create` has `assigned`                                       |
+| `team_missing`, `team_not_found`, `team_archived` | The team is not filled in, does not exist, or is archived                                       |
+| `person_missing`, `person_not_member`             | The person is not filled in, or is not a member; `programmeId` is there when it is an exception |
+| `programme_not_found`, `programme_repeated`       | An exception names a programme that does not exist, or two name the same one; see `programmeId` |
+| `return_missing`                                  | An approval does not say where it returns to                                                    |
+| `return_not_earlier`                              | An approval returns to itself or to a later step                                                |
+| `return_not_allowed`                              | A step that is not an approval has a `returnTo`                                                 |
+
+## API routes
+
+| Route                                   | Purpose                                                                         |
+| --------------------------------------- | ------------------------------------------------------------------------------- |
+| `GET /api/workflows`                    | Every definition, without its steps, oldest first                               |
+| `POST /api/workflows`                   | Create a definition: `typeId`, `steps`, and `programmeId` for a programme's own |
+| `GET /api/workflows/:workflowId`        | One definition with the steps of its current version                            |
+| `PUT /api/workflows/:workflowId`        | Save `{ "steps": [ … ] }` as a new version                                      |
+| `PUT /api/workflows/:workflowId/active` | Turn it on or off: `{ "active": true }`                                         |
+
+A second definition for the same type and programme is refused with
+`error.workflow.exists`.

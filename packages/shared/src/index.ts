@@ -112,8 +112,27 @@ export {
 } from "./schemas/settings.ts";
 export type { SettingsSchema } from "./schemas/settings.ts";
 export { unboundedFields } from "./schemas/bounds.ts";
-export { stepSettingsProblems } from "./schemas/workflow-steps.ts";
+export {
+  readStepSettings,
+  stepSettingsProblems,
+} from "./schemas/workflow-steps.ts";
 export type { StepSettingsSchema } from "./schemas/workflow-steps.ts";
+export {
+  WORKFLOW_ERRORS,
+  WORKFLOW_EXCEPTIONS_MAX,
+  WORKFLOW_PERMISSIONS,
+  WORKFLOW_STEPS_MAX,
+  workflowRoutes,
+} from "./schemas/workflows.ts";
+export type {
+  Workflow,
+  WorkflowPerformerInput,
+  WorkflowProblem,
+  WorkflowProblemCode,
+  WorkflowStep,
+  WorkflowStepInput,
+  WorkflowSummary,
+} from "./schemas/workflows.ts";
 export { toValidationIssues, validationIssues } from "./schemas/issues.ts";
 export type { SchemaIssue } from "./schemas/issues.ts";
 export type {

@@ -1175,6 +1175,7 @@ describe("items", () => {
         "items.manage",
         "teams.read",
         "teams.manage",
+        "workflows.manage",
       ]);
     });
 
