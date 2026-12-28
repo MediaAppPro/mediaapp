@@ -133,7 +133,7 @@ export default defineModule({
   },
   migrations: new URL("./migrations/", import.meta.url),
   settings: projectsSettingsSchema, // per-organization settings
-  workflowSteps: [assignTaskStep], // step types offered to the workflow engine
+  workflowSteps: [freeStep], // step types offered to the workflow engine
   notifications: {
     // sent with ctx.notify; the full key is projects.task_assigned
     task_assigned: { default: "on", scope: "workspace" },
@@ -636,7 +636,7 @@ const tasks = workItems ? await workItems.listForUser(userId) : [];
 ### أنواع الخطوات
 
 تصرّح الوحدة بأنواع خطواتها في مجلدها، وتعرضها عبر `workflowSteps`. الاسم
-الكامل لنوع الخطوة هو `<module-id>/<step>`، مثل `projects/assign-task`. لنوع
+الكامل لنوع الخطوة هو `<module-id>/<step>`، مثل `projects/free`. لنوع
 الخطوة:
 
 - معرّف؛

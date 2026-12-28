@@ -138,7 +138,7 @@ export default defineModule({
   },
   migrations: new URL("./migrations/", import.meta.url),
   settings: projectsSettingsSchema, // per-organization settings
-  workflowSteps: [assignTaskStep], // step types offered to the workflow engine
+  workflowSteps: [freeStep], // step types offered to the workflow engine
   notifications: {
     // sent with ctx.notify; the full key is projects.task_assigned
     task_assigned: { default: "on", scope: "workspace" },
@@ -683,7 +683,7 @@ organizations and no rows visible outside a transaction.
 
 A module declares its step types in its own folder and offers them through
 `workflowSteps`. A step type's full name is `<module-id>/<step>`, for example
-`projects/assign-task`. A step type has:
+`projects/free`. A step type has:
 
 - an id;
 - a name in English and Arabic;
