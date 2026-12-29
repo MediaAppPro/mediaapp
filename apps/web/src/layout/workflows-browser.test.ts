@@ -1,0 +1,415 @@
+// The workflow pages (#173) in a real browser, at the layout page with its
+// made-up server: a whole definition built with the keyboard alone, every
+// refusal shown at the step it is about, and nothing lost by leaving.
+import { fileURLToPath } from "node:url";
+import type { WorkflowProblem } from "@mediaapp/shared";
+import { type Browser, type Page, chromium } from "playwright-core";
+import { type ViteDevServer, createServer } from "vite";
+import arabic from "../messages/ar.json" with { type: "json" };
+import english from "../messages/en.json" with { type: "json" };
+import { problems } from "./workflows.ts";
+
+const root = fileURLToPath(new URL("../..", import.meta.url));
+const messages: Record<string, Record<string, string>> = {
+  en: english,
+  ar: arabic,
+};
+
+let server: ViteDevServer;
+let browser: Browser;
+let address: string;
+
+beforeAll(async () => {
+  server = await createServer({
+    root,
+    configFile: `${root}/vite.config.ts`,
+    logLevel: "error",
+    // Its own cache: the other browser tests' servers run at the same time.
+    cacheDir: `${root}/node_modules/.vite-workflows-browser`,
+    server: { port: 5399, strictPort: false, forwardConsole: false },
+    optimizeDeps: { entries: ["layout.html"] },
+  });
+  await server.listen();
+  address = server.resolvedUrls?.local[0] ?? "";
+  browser = await chromium.launch({ channel: "chrome", headless: true });
+}, 120_000);
+
+afterAll(async () => {
+  await browser?.close();
+  await server?.close();
+});
+
+async function opened(
+  name: string,
+  lng: string,
+  width: number,
+  step: (page: Page) => Promise<void>,
+): Promise<void> {
+  const page = await browser.newPage({
+    viewport: { width, height: 844 },
+    reducedMotion: "reduce",
+  });
+  try {
+    await page.goto(`${address}layout.html?page=${name}&lng=${lng}`);
+    await page.waitForSelector("h1", { timeout: 30_000 });
+    await page.waitForSelector("[data-step]", { timeout: 30_000 });
+    await step(page);
+  } finally {
+    await page.close();
+  }
+}
+
+/** Presses `key` until the focus is on what `selector` finds. */
+async function reach(page: Page, selector: string, key = "Tab") {
+  for (let presses = 0; presses < 80; presses++) {
+    await page.keyboard.press(key);
+    const there = await page.evaluate(
+      (wanted) => document.activeElement?.matches(wanted) ?? false,
+      selector,
+    );
+    if (there) return;
+  }
+  throw new Error(`the keyboard does not reach ${selector}`);
+}
+
+/** Waits until the focus is on the nth thing `selector` finds, from 0. */
+const focused = (page: Page, selector: string, nth: number) =>
+  page.waitForFunction(
+    ([wanted, at]) =>
+      document.activeElement === document.querySelectorAll(wanted)[at],
+    [selector, nth] as const,
+    { timeout: 10_000 },
+  );
+
+/** Opens the menu the focus is on and takes its nth choice, from 0. */
+async function take(page: Page, nth: number) {
+  const menu = '[data-slot="dropdown-menu-content"]';
+  const choices = `${menu} [role^=menuitem]`;
+  await page.keyboard.press("Enter");
+  // The menu takes the focus a frame after it is shown. A key pressed before
+  // that is lost, so each one waits for the last to have done its work.
+  await page.waitForFunction(
+    (wanted) => document.activeElement?.matches(wanted) ?? false,
+    choices,
+    { timeout: 10_000 },
+  );
+  await page.keyboard.press("Home");
+  await focused(page, choices, 0);
+  for (let at = 1; at <= nth; at++) {
+    await page.keyboard.press("ArrowDown");
+    await focused(page, choices, at);
+  }
+  await page.keyboard.press("Enter");
+  await page.locator(menu).waitFor({ state: "detached" });
+}
+
+/** What was sent with the last request of this name. */
+const sent = (page: Page, name: string) =>
+  page.evaluate(
+    (mark) =>
+      (performance.getEntriesByName(mark).at(-1) as PerformanceMark | undefined)
+        ?.detail as unknown,
+    name,
+  );
+
+const focusedText = (page: Page) =>
+  page.evaluate(() => document.activeElement?.textContent ?? "");
+
+const plain = (text: string | null) =>
+  (text ?? "").replace(/[\u2068\u2069]/g, "");
+
+describe("a workflow definition", () => {
+  for (const lng of ["en", "ar"]) {
+    const text = messages[lng] as Record<string, string>;
+    const step = (nth: number) => `[data-step]:nth-child(${nth})`;
+
+    it(`is built and turned on with the keyboard alone, in ${lng}`, async () => {
+      await opened("workflow-new", lng, 1280, async (page) => {
+        // Saving first says what is asked, and goes there.
+        await reach(page, "[data-save]");
+        await page.keyboard.press("Enter");
+        expect(await page.getByRole("alert").textContent()).toContain(
+          text["app.workflow.type.missing"],
+        );
+        expect(
+          await page.evaluate(() =>
+            document.activeElement?.getAttribute("data-choice"),
+          ),
+        ).toBe("type");
+        await take(page, 1);
+        await reach(page, "[data-choice=programme]");
+        await take(page, 1);
+
+        // 1. Create: anyone in a team.
+        await reach(page, `${step(1)} [data-choice=performer]`);
+        await take(page, 1);
+        await reach(page, `${step(1)} [data-choice=team]`);
+        await take(page, 0);
+
+        // 2. Approve, added first and moved behind the shoot below.
+        await reach(page, "[data-add-step]");
+        await take(page, 0);
+        expect(plain(await focusedText(page))).toBe(
+          `2. ${text["app.workflow.step.approve"]}`,
+        );
+        await reach(page, `${step(2)} [data-choice=performer]`);
+        await take(page, 2);
+        await reach(page, `${step(2)} [data-choice=team]`);
+        await take(page, 1);
+
+        // 3. The shoot, with every kind of setting.
+        await reach(page, "[data-add-step]");
+        await take(page, 1);
+        await reach(page, `${step(3)} input[name=label]`);
+        await page.keyboard.type("Shoot the opening");
+        await reach(page, `${step(3)} textarea`);
+        await page.keyboard.type("Two cameras");
+        await reach(page, `${step(3)} input[name=days]`);
+        expect(await page.locator(`${step(3)} input[name=days]`).inputValue())
+          // The default is there.
+          .toBe("1");
+        await page.keyboard.press("ControlOrMeta+a");
+        await page.keyboard.type(lng === "ar" ? "٣٫٥" : "3.5");
+        // Latin digits, whatever the keyboard gives.
+        expect(
+          await page.locator(`${step(3)} input[name=days]`).inputValue(),
+        ).toBe("3.5");
+        await reach(page, `${step(3)} [role=switch]`);
+        await page.keyboard.press("Space");
+        await reach(page, `${step(3)} button[aria-haspopup]`);
+        await take(page, 1);
+        await reach(page, `${step(3)} [data-choice=performer]`);
+        await take(page, 3);
+        await reach(page, `${step(3)} [data-choice=person]`);
+        await take(page, 0);
+
+        // Another copy step, and gone again.
+        await reach(page, "[data-add-step]");
+        await take(page, 2);
+        await reach(page, `${step(4)} [data-remove]`);
+        await page.keyboard.press("Enter");
+        await page.locator(step(4)).waitFor({ state: "detached" });
+
+        // The shoot moves up; the focus stays on its buttons.
+        await reach(page, `${step(3)} [data-move=up]`, "Shift+Tab");
+        await page.keyboard.press("Enter");
+        await page.locator(`${step(2)} textarea`).waitFor();
+        expect(
+          await page.evaluate(
+            (own) => document.activeElement?.closest(own) !== null,
+            step(2),
+          ),
+        ).toBe(true);
+        await reach(page, `${step(3)} [data-choice=return]`);
+        await take(page, 1);
+
+        await reach(page, "[data-save]");
+        await page.keyboard.press("Enter");
+        await page.locator("[data-workflow-switch]").waitFor();
+        // The definition's own page is shown now; the focus is on its Save.
+        await page.waitForFunction(() =>
+          document.activeElement?.matches("[data-save]"),
+        );
+        expect(await sent(page, "POST /api/workflows")).toMatchObject({
+          programmeId: expect.any(String),
+          typeId: expect.any(String),
+          steps: [
+            {
+              type: "core/create",
+              performer: { kind: "team", teamId: expect.any(String) },
+            },
+            {
+              type: "studio/shoot",
+              settings: {
+                label: "Shoot the opening",
+                notes: "Two cameras",
+                days: 3.5,
+                urgent: true,
+                place: "outside",
+              },
+              performer: {
+                kind: "person",
+                userId: expect.any(String),
+                exceptions: [],
+              },
+              returnTo: null,
+            },
+            {
+              type: "core/approve",
+              performer: { kind: "assigned", teamId: expect.any(String) },
+              returnTo: 2,
+            },
+          ],
+        });
+
+        await reach(page, "[data-workflow-switch]", "Shift+Tab");
+        await page.keyboard.press("Space");
+        await page.locator("[data-workflow-switch][data-checked]").waitFor();
+      });
+    }, 90_000);
+
+    it(`shows every refusal at its step, as a sentence in ${lng}`, async () => {
+      await opened("workflow-problems", lng, 1280, async (page) => {
+        await page.locator("[data-problem]").first().waitFor();
+        await page.getByRole("alert").waitFor();
+        const shown = await page
+          .locator("[data-step]")
+          .evaluateAll((steps) =>
+            steps.map((one) =>
+              [...one.querySelectorAll("[data-problem]")].map(
+                (part) => part.textContent ?? "",
+              ),
+            ),
+          );
+        const issues: Record<string, string> = {
+          label: lng === "en" ? "at least 3 characters" : "3 أحرف على الأقل",
+          days: lng === "en" ? "Enter 1 or more." : "أدخل 1 أو أكثر.",
+          place: text["app.issue.missing"] as string,
+        };
+        const sentences = ({ code, issues: found }: WorkflowProblem) =>
+          found
+            ? found.map(({ field }) => issues[field] as string)
+            : [text[`app.workflow.problem.${code}`] as string];
+        for (const problem of problems) {
+          for (const sentence of sentences(problem)) {
+            expect(plain((shown[problem.step - 1] ?? []).join("\n"))).toContain(
+              sentence,
+            );
+          }
+        }
+        // Nothing is said anywhere it is not true.
+        expect(shown.flatMap((parts) => parts).length).toBe(18);
+        // An exception's is in the exception's own row.
+        const row = page.locator(`${step(2)} [data-exception]`);
+        expect(await row.locator("[data-problem]").allTextContents()).toEqual(
+          ["programme_not_found", "programme_repeated", "person_missing"].map(
+            (code) => text[`app.workflow.problem.${code}`] as string,
+          ),
+        );
+        // The keyboard goes on from the first step that has one.
+        expect(plain(await focusedText(page))).toBe(
+          `1. ${text["app.workflow.step.create"]}`,
+        );
+
+        // Another way to choose the person takes the exceptions with it, and
+        // what was wrong with them.
+        await page.locator(`${step(2)} [data-choice=performer]`).focus();
+        await take(page, 0);
+        await page
+          .locator(`${step(2)} [data-exception]`)
+          .first()
+          .waitFor({
+            state: "detached",
+          });
+        expect(
+          await page.locator(`${step(2)} [data-problem]`).allTextContents(),
+        ).toEqual([text["app.workflow.problem.create_not_first"] as string]);
+        await page.locator(`${step(1)} [data-step-title]`).focus();
+
+        // What is changed is no longer called wrong; the rest still is.
+        await reach(page, `${step(1)} [data-choice=team]`);
+        await take(page, 0);
+        await page
+          .locator(step(1))
+          .getByText(text["app.workflow.problem.team_archived"] as string)
+          .waitFor({ state: "detached" });
+        expect(await page.locator(`${step(6)} [data-problem]`).count()).toBe(2);
+      });
+    }, 60_000);
+  }
+
+  it("names someone else for a programme with the keyboard, and saves a new version", async () => {
+    await opened("workflow", "en", 1280, async (page) => {
+      const exceptions = page.locator("[data-exception]");
+      expect(await exceptions.count()).toBe(1);
+      await reach(page, "[data-add-exception]");
+      await take(page, 0);
+      expect(await exceptions.count()).toBe(2);
+      // On to the person of the programme that was added.
+      expect(
+        await page.evaluate(
+          () =>
+            document.activeElement
+              ?.closest("[data-exception]")
+              ?.matches(":last-child") ?? false,
+        ),
+      ).toBe(true);
+      await take(page, 1);
+      await reach(page, "[data-save]");
+      await page.keyboard.press("Enter");
+      await page.getByText("Saved as version 13.").waitFor();
+      const body = (await sent(page, "PUT /api/workflows/:workflowId")) as {
+        steps: { performer: { exceptions: unknown[] } }[];
+      };
+      expect(body.steps[1]?.performer.exceptions).toHaveLength(2);
+      // The focus stayed, and saving again has nothing to do.
+      await page.keyboard.press("Enter");
+      await page.getByText("There is nothing new to save.").waitFor();
+    });
+  }, 60_000);
+
+  it("shows the version that was switched when someone else saved it", async () => {
+    await opened("workflow-saved-by-other", "en", 1280, async (page) => {
+      expect(await page.locator("[data-step]").count()).toBe(4);
+      await page.locator("[data-workflow-switch]").click();
+      await page.getByText("Version 13").waitFor();
+      expect(await page.locator("[data-step]").count()).toBe(2);
+    });
+    // What was changed here is kept.
+    await opened("workflow-saved-by-other", "en", 1280, async (page) => {
+      const field = page.locator("input[name=label]");
+      await field.fill("Another name");
+      await page.locator("[data-workflow-switch]").click();
+      await page.getByText("Version 13").waitFor();
+      expect(await page.locator("[data-step]").count()).toBe(4);
+      expect(await field.inputValue()).toBe("Another name");
+    });
+  }, 60_000);
+
+  it("saves again what was refused, with nothing changed", async () => {
+    await opened("workflow-problems", "en", 1280, async (page) => {
+      await page.locator("[data-problem]").first().waitFor();
+      await page.locator("[data-save]").click();
+      await page.getByText("Saved as version 4.").waitFor();
+    });
+  }, 60_000);
+
+  it("asks before what was changed is lost", async () => {
+    await opened("workflow", "en", 1280, async (page) => {
+      const members = page.getByRole("link", { name: "Members" });
+      await page.locator("input[name=label]").fill("Another name");
+      await members.click();
+      const dialog = page.getByRole("dialog");
+      await dialog.waitFor();
+      await dialog.getByRole("button", { name: "Keep editing" }).click();
+      await dialog.waitFor({ state: "hidden" });
+      expect(await page.locator("input[name=label]").inputValue()).toBe(
+        "Another name",
+      );
+      await members.click();
+      await dialog.getByRole("button", { name: "Leave" }).click();
+      await page.getByRole("heading", { name: "Members" }).waitFor();
+    });
+    // With nothing changed, it does not.
+    await opened("workflow", "en", 1280, async (page) => {
+      await page.getByRole("link", { name: "Members" }).click();
+      await page.getByRole("heading", { name: "Members" }).waitFor();
+    });
+  }, 60_000);
+
+  it("goes on from the step that was added on a phone too", async () => {
+    await opened("workflow", "ar", 390, async (page) => {
+      await page.locator("[data-add-step]").click();
+      await page
+        .locator('[data-slot="dropdown-menu-content"]')
+        .getByText("نسخ إلى الأرشيف")
+        .click();
+      await page.waitForFunction(() =>
+        document.activeElement?.matches(
+          "[data-step]:last-child [data-step-title]",
+        ),
+      );
+      expect(plain(await focusedText(page))).toBe("5. نسخ إلى الأرشيف");
+    });
+  }, 60_000);
+});

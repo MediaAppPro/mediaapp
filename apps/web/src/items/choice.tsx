@@ -24,6 +24,8 @@ export interface ChoiceOption {
 export function Choice(props: {
   /** What is chosen, such as "Type". */
   label: string;
+  /** What the pill shows, where `label` says more than there is room for. */
+  shortLabel?: string;
   /** The current value; `NONE` for the first option. */
   value: string;
   /**
@@ -32,13 +34,18 @@ export function Choice(props: {
    */
   none?: string;
   options: readonly ChoiceOption[];
+  /** Shown while nothing is chosen and there is no `none`. */
+  placeholder?: string;
   disabled?: boolean;
+  /** Whether what is chosen was refused, and the id of the reason. */
+  invalid?: boolean;
+  describedBy?: string | undefined;
   /** Names the choice for the layout page, which opens it. */
   hook?: string;
   onChange: (value: string) => void;
 }) {
   const current = props.options.find((option) => option.value === props.value);
-  const shown = current?.label ?? props.none ?? "";
+  const shown = current?.label ?? props.none ?? props.placeholder ?? "";
   const options =
     props.none === undefined
       ? props.options
@@ -51,12 +58,18 @@ export function Choice(props: {
             variant="secondary"
             disabled={props.disabled ?? false}
             aria-label={`${props.label}: ${shown}`}
+            {...(props.invalid ? { "aria-invalid": true } : {})}
+            {...(props.describedBy
+              ? { "aria-describedby": props.describedBy }
+              : {})}
             {...(props.hook ? { "data-choice": props.hook } : {})}
             className="max-inline-full"
           />
         }
       >
-        <span className="text-muted-foreground">{props.label}</span>
+        <span className="text-muted-foreground">
+          {props.shortLabel ?? props.label}
+        </span>
         <bdi className="min-inline-0 truncate">{shown}</bdi>
         <ChevronDownIcon aria-hidden="true" />
       </DropdownMenuTrigger>

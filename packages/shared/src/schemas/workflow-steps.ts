@@ -62,6 +62,81 @@ export function stepSettingsProblems(schema: unknown): string[] {
   return problems;
 }
 
+/**
+ * One setting of a step type, as a form needs it. `other` is a shape a form
+ * has no control for, such as a list: it is named, and filled in through the
+ * API only.
+ */
+export const stepSettingField = z.object({
+  name: z.string(),
+  kind: z.enum(["text", "number", "switch", "choice", "other"]),
+  /** Whether a step cannot be saved without it. */
+  required: z.boolean(),
+  /** The longest text it takes. */
+  maxLength: z.number().optional(),
+  /** What a `choice` is made from. */
+  options: z.array(z.string()).optional(),
+  /** What it is when nothing is filled in. */
+  default: z.unknown().optional(),
+});
+export type StepSettingField = z.infer<typeof stepSettingField>;
+
+type SettingJsonSchema = {
+  type?: unknown;
+  enum?: unknown[];
+  const?: unknown;
+  maxLength?: number;
+  default?: unknown;
+};
+
+/** The kind of control for a setting, and what only that kind has. */
+function settingKind(
+  setting: SettingJsonSchema,
+): Pick<StepSettingField, "kind" | "maxLength" | "options"> {
+  const values =
+    setting.enum ?? (setting.const === undefined ? [] : [setting.const]);
+  if (values.length > 0) {
+    return values.every((value) => typeof value === "string")
+      ? { kind: "choice", options: values }
+      : { kind: "other" };
+  }
+  switch (setting.type) {
+    case "string":
+      return {
+        kind: "text",
+        ...(setting.maxLength === undefined
+          ? {}
+          : { maxLength: setting.maxLength }),
+      };
+    case "number":
+    case "integer":
+      return { kind: "number" };
+    case "boolean":
+      return { kind: "switch" };
+    default:
+      return { kind: "other" };
+  }
+}
+
+/** What a form shows for a step type's settings, in the schema's order. */
+export function stepSettingFields(
+  schema?: StepSettingsSchema,
+): StepSettingField[] {
+  if (!schema) return [];
+  const { properties = {}, required = [] } = z.toJSONSchema(schema, {
+    io: "input",
+  });
+  return Object.entries(properties).map(([name, property]) => {
+    const setting = property as SettingJsonSchema;
+    return {
+      name,
+      ...settingKind(setting),
+      required: required.includes(name),
+      ...(setting.default === undefined ? {} : { default: setting.default }),
+    };
+  });
+}
+
 /** The settings of a step type that declares none: nothing may be filled in. */
 const NO_SETTINGS = z.strictObject({});
 

@@ -1,15 +1,34 @@
 ---
 title: Workflows
-description: Workflow definitions, their versions, the check before one is saved, and the API routes.
+description: Workflow definitions, the page that edits them, their versions, the check before one is saved, and the API routes.
 ---
 
 A **workflow** is the ordered list of steps an item goes through, such as
 create, edit and approve. An item type has one definition, and one more for
 each programme that needs its own. So far definitions can be saved and turned
-on through the API: there is no page for them yet, and no item starts on one.
+on; no item starts on one yet.
 
 Reading and changing definitions needs the permission `workflows.manage`, which
 owners and admins hold.
+
+## Settings → Workflows
+
+The page is shown to whoever holds `workflows.manage`. It lists the definitions
+with their item type, programme, version and whether they are on. **New workflow**
+asks for an item type and, for a definition of its own, a programme.
+
+On a definition's page:
+
+- **Add a step** offers core's step types and those of the modules that are on.
+  The first step is always "Create".
+- Each step has its settings and how the person is chosen. Where it is always
+  the same person, the page can name someone else for some programmes, except in
+  a programme's own definition.
+- An approval says which earlier step it returns to. The choice follows that step
+  when the order changes.
+- **Save** writes a new version. What is missing or wrong is shown at its step.
+- The switch turns the saved version on or off. Changes are saved before it is
+  turned on.
 
 ## Versions
 
@@ -89,6 +108,7 @@ a person gone. If anything is missing, nothing changes and the answer is
 | Route                                   | Purpose                                                                         |
 | --------------------------------------- | ------------------------------------------------------------------------------- |
 | `GET /api/workflows`                    | Every definition, without its steps, oldest first                               |
+| `GET /api/workflows/step-types`         | The step types a definition can use now, with a description of their settings   |
 | `POST /api/workflows`                   | Create a definition: `typeId`, `steps`, and `programmeId` for a programme's own |
 | `GET /api/workflows/:workflowId`        | One definition with the steps of its current version                            |
 | `PUT /api/workflows/:workflowId`        | Save `{ "steps": [ … ] }` as a new version                                      |

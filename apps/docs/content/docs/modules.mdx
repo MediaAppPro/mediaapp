@@ -312,6 +312,12 @@ export default defineModule({ id: "projects", workflowSteps: [freeStep] });
 - **`settings`** is what is filled in for each step of this type in a workflow. It
   is a `z.strictObject` of plain JSON values: every string and array has an upper
   bound, and dates, transforms and secrets are refused. A field may be required.
+  The page that edits a workflow has a control for a text, a number, a boolean
+  and one of a list of texts (`z.enum`); any other shape can only be filled in
+  through the API, so do not make one required. A field's label is the message
+  `<name>.settings.<field>`, such as `projects.steps.free.settings.label`, and an
+  option's is `<name>.settings.<field>.<option>`; without one, the bare name is
+  shown.
 - **`outcomes`** are lower-case snake, at least one. Every step type can also
   report `failed`; do not list it.
 - **`page`** is optional: the module's page that lists the items waiting at the

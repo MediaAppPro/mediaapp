@@ -13,7 +13,7 @@ function Textarea({ className, ...props }: React.ComponentProps<"textarea">) {
     <textarea
       data-slot="textarea"
       className={cn(
-        "field-sizing-content min-block-11 inline-full min-inline-0 resize-none rounded-xl bg-well px-4 py-3 text-sm inset-shadow-rim max-lg:min-block-12 max-lg:text-base transition-colors duration-base ease-out placeholder:text-muted-foreground disabled:pointer-events-none disabled:opacity-50 aria-invalid:outline-2 aria-invalid:outline-offset-2 aria-invalid:not-focus-visible:outline-destructive",
+        "field-sizing-content min-block-11 inline-full min-inline-0 resize-none rounded-xl bg-well px-4 py-3 text-sm inset-shadow-rim in-[[data-slot=card]:not([data-highlight])]:bg-card in-data-[surface=shell]:in-[[data-slot=card]:not([data-highlight])]:bg-well max-lg:min-block-12 max-lg:text-base transition-colors duration-base ease-out placeholder:text-muted-foreground disabled:pointer-events-none disabled:opacity-50 aria-invalid:outline-2 aria-invalid:outline-offset-2 aria-invalid:not-focus-visible:outline-destructive",
         className,
       )}
       {...props}
