@@ -19,13 +19,18 @@ export const NONE = "";
 export interface ChoiceOption {
   value: string;
   label: string;
+  /** Shown, but it cannot be chosen now. */
+  disabled?: boolean;
 }
 
 export function Choice(props: {
   /** What is chosen, such as "Type". */
   label: string;
-  /** What the pill shows, where `label` says more than there is room for. */
-  shortLabel?: string;
+  /**
+   * What the pill shows, where `label` says more than there is room for;
+   * null where the row it stands in says it already.
+   */
+  shortLabel?: string | null;
   /** The current value; `NONE` for the first option. */
   value: string;
   /**
@@ -46,7 +51,7 @@ export function Choice(props: {
 }) {
   const current = props.options.find((option) => option.value === props.value);
   const shown = current?.label ?? props.none ?? props.placeholder ?? "";
-  const options =
+  const options: readonly ChoiceOption[] =
     props.none === undefined
       ? props.options
       : [{ value: NONE, label: props.none }, ...props.options];
@@ -67,9 +72,11 @@ export function Choice(props: {
           />
         }
       >
-        <span className="text-muted-foreground">
-          {props.shortLabel ?? props.label}
-        </span>
+        {props.shortLabel === null ? null : (
+          <span className="text-muted-foreground">
+            {props.shortLabel ?? props.label}
+          </span>
+        )}
         <bdi className="min-inline-0 truncate">{shown}</bdi>
         <ChevronDownIcon aria-hidden="true" />
       </DropdownMenuTrigger>
@@ -86,6 +93,7 @@ export function Choice(props: {
               <DropdownMenuRadioItem
                 key={option.value}
                 value={option.value}
+                disabled={option.disabled ?? false}
                 closeOnClick
               >
                 <bdi className="truncate">{option.label}</bdi>

@@ -13,7 +13,9 @@ import {
   type WorkspaceMember,
   type WorkspaceTeam,
   accountRoutes,
+  itemTypeRoutes,
   teamRoutes,
+  workflowSettingRoutes,
   workspaceRoutes,
 } from "@mediaapp/shared";
 import { createMemoryHistory } from "@tanstack/react-router";
@@ -205,6 +207,10 @@ function fakeApi(server: Server) {
       return { entries: teamEntries, nextCursor: null };
     }
     if (route === accountRoutes.listMemberNames) return { members: people };
+    if (route === itemTypeRoutes.list) return { entries: [] };
+    if (route === workflowSettingRoutes.listWorkflowSettings) {
+      return { settings: [] };
+    }
     if (route === workspaceRoutes.listWorkspaceMembers) {
       return workspaceMembers(server.workspaceTeam);
     }

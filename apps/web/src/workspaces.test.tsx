@@ -5,14 +5,19 @@
 import {
   type AccessHistoryEntry,
   type Bootstrap,
+  type ItemListEntry,
   type Locale,
   type SessionUser,
   type TeamSummary,
   type VisibleWorkspace,
   type WorkspaceMember,
   type WorkspaceTeam,
+  WORKFLOW_PERMISSIONS,
+  type WorkflowTypeSetting,
   accountRoutes,
+  itemTypeRoutes,
   teamRoutes,
+  workflowSettingRoutes,
   workspaceRoutes,
 } from "@mediaapp/shared";
 import { Dialog } from "@mediaapp/ui";
@@ -23,8 +28,11 @@ import { type Api, ApiError } from "./api.ts";
 import { App } from "./app.tsx";
 import { EXPLAINED_ERRORS, errorMessage } from "./explain.ts";
 import { createI18n } from "./i18n.ts";
+import { types } from "./layout/items.ts";
+import { typeSettings } from "./layout/workflows.ts";
 import { ArchiveDescription } from "./pages/workspaces.tsx";
 import { createAppRouter } from "./router.tsx";
+import { modeOffers, withoutEffect } from "./workflow-admin.ts";
 import {
   afterTeamRemoved,
   archivable,
@@ -155,7 +163,10 @@ interface Server {
   workspaces?: VisibleWorkspace[];
   teams?: TeamSummary[];
   members?: typeof asReviewer;
-  /** The server refuses the members list with this status. */
+  /** How each item type uses its workflow; what `layout` shows. */
+  settings?: WorkflowTypeSetting[];
+  types?: ItemListEntry[];
+  /** The server refuses the members and the settings with this status. */
   refuse?: number;
 }
 
@@ -192,6 +203,15 @@ function fakeApi(server: Server) {
     }
     if (route === accountRoutes.listMemberNames) return { members: people };
     if (route === teamRoutes.listTeams) return { teams: server.teams ?? [] };
+    if (route === itemTypeRoutes.list) {
+      return { entries: server.types ?? types };
+    }
+    if (route === workflowSettingRoutes.listWorkflowSettings) {
+      if (server.refuse) {
+        throw new ApiError(server.refuse, "error.workspace.not_member");
+      }
+      return { settings: server.settings ?? typeSettings };
+    }
     throw new ApiError(404, "error.request.invalid");
   }) as Api;
   return { api, calls };
@@ -205,7 +225,7 @@ const bootstrap = (
   role,
   primaryOwner: role === "owner",
   modules: [],
-  permissions: [],
+  permissions: role === "member" ? [] : [WORKFLOW_PERMISSIONS.manage],
   emailSettings: false,
   workspaces,
   workspace: workspaces[0] ? { id: workspaces[0].id, number: 1 } : null,
@@ -541,6 +561,129 @@ describe("what a workspace's members page offers", () => {
     const odd = await renderAt("/settings/workspaces/x1", "owner");
     expect(odd.html).toContain("This page does not exist");
     expect(odd.calls).toEqual([]);
+  });
+});
+
+describe("the item types' workflows on a workspace's page", () => {
+  const ARABIC_DIGITS = /[٠-٩۰-۹]/;
+  /** The rows by type: their text, and the ids their choice names. */
+  const rowsOf = (html: string) =>
+    html
+      .split("data-type-setting=")
+      .slice(1)
+      .map((row) => (row.split("</button>")[0] ?? "") + "</button>");
+  const wordsOf = (row: string) =>
+    `<${row}`
+      .replace(/<[^>]+>/g, "|")
+      .split(/\|+/)
+      .filter(Boolean);
+  const text = (html: string, id: string) =>
+    html.match(new RegExp(`id="${id}"[^>]*>([^<]*)<`))?.[1] ?? "missing";
+  const describedBy = (html: string, row: string) =>
+    (row.match(/aria-describedby="([^"]+)"/)?.[1] ?? "")
+      .split(" ")
+      .filter(Boolean)
+      .map((id) => text(html, id));
+
+  const off = "It has no workflow that is on.";
+  const noEffect = "No effect now: its workflow was turned off.";
+  const note =
+    "A type whose workflow is turned off, or that has none, can only be free. An owner or admin can turn one on.";
+
+  it("lists every type with its mode, and says which can only be free and which have no effect", async () => {
+    const { html, calls } = await renderAt("/settings/workspaces/1", "member");
+    expect(
+      calls.find(
+        ({ route }) => route === workflowSettingRoutes.listWorkflowSettings,
+      )?.input,
+    ).toEqual({ params: { number: "1" } });
+    const rows = rowsOf(html);
+    expect(rows.map(wordsOf)).toEqual([
+      ["Episode", "Required"],
+      ["Video", "Optional"],
+      ["Reel", "Free"],
+      ["Podcast", noEffect, "Required"],
+      ["Promo", off, "Free"],
+      ["Clip", "Free"],
+      ["Behind the scenes", noEffect, "Optional"],
+    ]);
+    // The choice is read with the reason, and with who can change it.
+    expect(rows.map((row) => describedBy(html, row))).toEqual([
+      [],
+      [],
+      [],
+      [noEffect, note],
+      [off, note],
+      [],
+      [noEffect, note],
+    ]);
+    expect(html).toContain('aria-label="Episode: Required"');
+    // Only those who can turn one on get the way there.
+    expect(html).not.toContain("Open Workflows");
+    const owner = await renderAt("/settings/workspaces/1", "owner");
+    expect(owner.html).toContain("Open Workflows");
+  });
+
+  it("says nothing of who turns one on while every type has one that is on", async () => {
+    const { html } = await renderAt("/settings/workspaces/1", "owner", {
+      settings: typeSettings.map((one) => ({ ...one, available: true })),
+    });
+    expect(rowsOf(html)).toHaveLength(typeSettings.length);
+    expect(html).not.toContain(note);
+    expect(html).not.toContain(noEffect);
+  });
+
+  it("marks an archived type, and leaves out one the list of types lacks", async () => {
+    const { html } = await renderAt("/settings/workspaces/1", "owner", {
+      types: types.map((one, index) =>
+        index === 0 ? { ...one, archivedAt: "2026-12-10T10:00:00.000Z" } : one,
+      ),
+      settings: [
+        ...typeSettings.slice(0, 2),
+        { typeId: ANA, mode: "free", available: false },
+      ],
+    });
+    expect(rowsOf(html).map(wordsOf)).toEqual([
+      ["Episode", "Archived", "Required"],
+      ["Video", "Optional"],
+    ]);
+  });
+
+  it("is in Arabic too, with Latin digits", async () => {
+    const { html } = await renderAt(
+      "/settings/workspaces/1",
+      "member",
+      {},
+      "ar",
+    );
+    expect(rowsOf(html).map(wordsOf).slice(2, 5)).toEqual([
+      ["ريل", "بلا سير عمل"],
+      ["بودكاست", "بلا أثر الآن: أُوقف سير عمله.", "إلزامي"],
+      ["إعلان ترويجي", "لا سير عمل مشغّل له.", "بلا سير عمل"],
+    ]);
+    expect(html).toContain("يمكن لأحد المالكين أو المشرفين تشغيل واحد.");
+    expect(html).not.toMatch(ARABIC_DIGITS);
+  });
+
+  it("is not there for a person who does not manage the workspace", async () => {
+    const { html } = await renderAt("/settings/workspaces/1", "member", {
+      refuse: 403,
+    });
+    expect(html).toContain("This page does not exist");
+    expect(rowsOf(html)).toEqual([]);
+    expect(html).not.toContain("Workflows");
+  });
+
+  it("offers optional and required only while the type's workflow is on", () => {
+    const allowed = (available: boolean) =>
+      modeOffers({ available })
+        .filter((offer) => offer.allowed)
+        .map(({ mode }) => mode);
+    expect(allowed(true)).toEqual(["free", "optional", "required"]);
+    expect(allowed(false)).toEqual(["free"]);
+    expect(withoutEffect({ mode: "required", available: false })).toBe(true);
+    expect(withoutEffect({ mode: "required", available: true })).toBe(false);
+    expect(withoutEffect({ mode: "free", available: false })).toBe(false);
   });
 });
 

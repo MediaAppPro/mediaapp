@@ -8,6 +8,7 @@ import type {
   WorkflowStep,
   WorkflowStepTypeInfo,
   WorkflowSummary,
+  WorkflowTypeSetting,
 } from "@mediaapp/shared";
 import { programmes, types } from "./items.ts";
 import { layoutTeams } from "./teams.ts";
@@ -193,3 +194,23 @@ export function layoutWorkflow(refused: boolean): Workflow {
     steps: refused ? broken : complete,
   };
 }
+
+/**
+ * Each type's setting in a workspace: every mode, two without effect (the
+ * longest name is one of them), and two that can only be free.
+ */
+export const typeSettings: WorkflowTypeSetting[] = (
+  [
+    ["required", true],
+    ["optional", true],
+    ["free", true],
+    ["required", false],
+    ["free", false],
+    ["free", true],
+    ["optional", false],
+  ] as const
+).map(([mode, available], index) => ({
+  typeId: types[index]?.id ?? "",
+  mode,
+  available,
+}));
