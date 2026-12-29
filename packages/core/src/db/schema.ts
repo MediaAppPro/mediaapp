@@ -1717,6 +1717,60 @@ export const workflowStepPeople = coreSchema
   )
   .enableRLS();
 
+/**
+ * How an item type uses its workflow in a workspace (#173): `optional` or
+ * `required`; no row means free. In force only while the type's own
+ * definition is on, which is not checked here: the row stays when the
+ * definition is turned off. Read and written only where
+ * `core.managed_workspaces()` lists the workspace; what applies to an item
+ * is read through `core.workflow_type_mode()`.
+ */
+export const workflowTypeSettings = coreSchema
+  .table(
+    "workflow_type_settings",
+    {
+      orgId: uuid("org_id")
+        .notNull()
+        .references(() => organization.orgId, { onDelete: "cascade" }),
+      workspaceId: uuid("workspace_id").notNull(),
+      typeId: uuid("type_id").notNull(),
+      mode: text("mode", { enum: ["optional", "required"] }).notNull(),
+      /** Who set it last; null once that account is deleted. */
+      updatedBy: uuid("updated_by").references(() => user.id, {
+        onDelete: "set null",
+      }),
+      updatedAt: timestamp("updated_at", { withTimezone: true })
+        .notNull()
+        .defaultNow(),
+    },
+    (table) => {
+      const managed = sql`${table.orgId} = ${currentOrg} and ${table.workspaceId} = any ((select core.visible_workspaces())::uuid[]) and ${table.workspaceId} = any ((select core.managed_workspaces())::uuid[])`;
+      return [
+        primaryKey({ columns: [table.orgId, table.workspaceId, table.typeId] }),
+        foreignKey({
+          name: "workflow_type_settings_workspace_fk",
+          columns: [table.orgId, table.workspaceId],
+          foreignColumns: [workspaces.orgId, workspaces.id],
+        }),
+        foreignKey({
+          name: "workflow_type_settings_type_fk",
+          columns: [table.orgId, table.typeId],
+          foreignColumns: [itemTypes.orgId, itemTypes.id],
+        }),
+        check(
+          "workflow_type_settings_mode",
+          sql`${table.mode} in ('optional', 'required')`,
+        ),
+        pgPolicy("workflow_type_settings_managed", {
+          for: "all",
+          using: managed,
+          withCheck: managed,
+        }),
+      ];
+    },
+  )
+  .enableRLS();
+
 // What an access change was made to, declared once in shared.
 export { ACCESS_SUBJECTS, type AccessSubject } from "@mediaapp/shared";
 

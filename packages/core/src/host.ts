@@ -227,6 +227,15 @@ export type { AvailableWorkflowStep } from "./workflows/catalog.ts";
 export { workflowDefinitionsOf } from "./workflows/definitions.ts";
 export { CORE_WORKFLOW_STEPS } from "./workflows/steps.ts";
 export {
+  listWorkflowSettings,
+  setWorkflowSetting,
+  workflowFor,
+} from "./workflows/type-settings.ts";
+export type {
+  ApplicableWorkflow,
+  WorkflowSubject,
+} from "./workflows/type-settings.ts";
+export {
   isSetupOpen,
   isSetupToken,
   openSetup,

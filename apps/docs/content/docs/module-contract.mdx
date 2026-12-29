@@ -706,6 +706,11 @@ organizations and no rows visible outside a transaction.
 - Owners and admins read, save and turn on or off the definitions; core checks
   its permission `workflows.manage` for it. An incomplete definition is
   neither saved nor turned on.
+- In each workspace, an item type is free of its workflow (the default),
+  optional or required. The managers of the workspace set it, who hold
+  `workspace.members.manage` there. It counts only while the type's own
+  definition is on. A definition for the type in one programme, while on, wins
+  and is always required.
 
 ### Step types
 

@@ -3,16 +3,19 @@ import {
   type ModuleRegistry,
   availableWorkflowSteps,
   createModuleContext,
+  listWorkflowSettings,
+  setWorkflowSetting,
   workflowDefinitionsOf,
 } from "@mediaapp/core/host";
-import { workflowRoutes } from "@mediaapp/shared";
+import { workflowRoutes, workflowSettingRoutes } from "@mediaapp/shared";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { Access, AuthServices } from "./auth.ts";
 
 /**
  * Routes for workflow definitions, at `/api/workflows` (module contract,
  * section 14; #173). Each request runs as the signed-in member in their
- * current organization; core checks `workflows.manage`.
+ * current organization; core checks `workflows.manage`. Also the setting of
+ * each item type in a workspace, for those who manage that workspace.
  */
 export function registerWorkflows(
   app: FastifyInstance,
@@ -92,5 +95,39 @@ export function registerWorkflows(
         request.params.workflowId,
         request.body.active,
       ),
+  });
+
+  const actor = async (request: FastifyRequest) => {
+    const { session, orgId } = await access.requireOrganization(request);
+    return { orgId, actorId: session.user.id };
+  };
+
+  routes.route({
+    ...workflowSettingRoutes.listWorkflowSettings,
+    async handler(request) {
+      const { orgId, actorId } = await actor(request);
+      const { number } = request.params;
+      return {
+        settings: await listWorkflowSettings(
+          services.db,
+          orgId,
+          actorId,
+          number,
+        ),
+      };
+    },
+  });
+
+  routes.route({
+    ...workflowSettingRoutes.setWorkflowSetting,
+    ...trustedOrigin,
+    async handler(request) {
+      const { orgId, actorId } = await actor(request);
+      const { number, typeId } = request.params;
+      return setWorkflowSetting(services.db, orgId, actorId, number, {
+        typeId,
+        mode: request.body.mode,
+      });
+    },
   });
 }

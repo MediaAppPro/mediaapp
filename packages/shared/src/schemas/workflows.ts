@@ -7,6 +7,7 @@ import type { ValidationIssue } from "../errors.ts";
 import { id, timestamp } from "./common.ts";
 import { defineRoutes } from "./routes.ts";
 import { stepSettingField } from "./workflow-steps.ts";
+import { workspaceParams } from "./workspace-routes.ts";
 
 /** Organization-scoped; owners and admins hold it. */
 export const WORKFLOW_PERMISSIONS = {
@@ -27,6 +28,8 @@ export const WORKFLOW_ERRORS = {
   exists: "error.workflow.exists",
   /** Something is missing or wrong; `{ problems }`, a `WorkflowProblem` each. */
   incomplete: "error.workflow.incomplete",
+  /** Optional or required needs the type's own definition, turned on. */
+  typeOff: "error.workflow.type_off",
 } as const;
 
 /** What can be missing or wrong in a definition. */
@@ -247,6 +250,58 @@ export const workflowRoutes = defineRoutes({
       params,
       body: z.strictObject({ active: z.boolean() }),
       response: { 200: workflow },
+    },
+  },
+});
+
+/** How an item type uses its workflow in a workspace. */
+export const WORKFLOW_MODES = [
+  /** No workflow; the default. */
+  "free",
+  /** The person who creates the item chooses. */
+  "optional",
+  "required",
+] as const;
+export const workflowMode = z.enum(WORKFLOW_MODES);
+export type WorkflowMode = z.infer<typeof workflowMode>;
+
+/** The setting of one item type in one workspace. */
+export const workflowTypeSetting = z.object({
+  typeId: id,
+  mode: workflowMode,
+  /**
+   * Whether the type's own definition is on. While it is not, the type is
+   * free whatever `mode` says, and `mode` can only be set to free.
+   */
+  available: z.boolean(),
+});
+export type WorkflowTypeSetting = z.infer<typeof workflowTypeSetting>;
+
+const SETTINGS_URL =
+  "/api/organizations/current/workspaces/:number/workflow-settings";
+
+/**
+ * For owners, admins and those who hold `workspace.members.manage` in the
+ * workspace.
+ */
+export const workflowSettingRoutes = defineRoutes({
+  /** Every item type, archived ones too, in their order. */
+  listWorkflowSettings: {
+    method: "GET",
+    url: SETTINGS_URL,
+    schema: {
+      params: workspaceParams,
+      response: { 200: z.object({ settings: z.array(workflowTypeSetting) }) },
+    },
+  },
+
+  setWorkflowSetting: {
+    method: "PUT",
+    url: `${SETTINGS_URL}/:typeId`,
+    schema: {
+      params: workspaceParams.extend({ typeId: id }),
+      body: z.strictObject({ mode: workflowMode }),
+      response: { 200: workflowTypeSetting },
     },
   },
 });

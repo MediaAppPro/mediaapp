@@ -308,7 +308,7 @@ async function fillOnlyWorkspace(
 // lists the missing permissions. Owners and admins are not limited.
 
 /** The workspace a caller may manage, and what the caller holds there. */
-interface Managed {
+export interface Managed {
   workspace: WorkspaceRow;
   /** The caller: an owner or admin holds every workspace permission. */
   actorId: string;
@@ -334,7 +334,7 @@ const ownRole = () => new CoreError("error.workspace.own_role", 403);
  * members: an owner or admin, or a holder of `workspace.members.manage`
  * there. Otherwise the one refusal.
  */
-async function manageableWorkspace(
+export async function manageableWorkspace(
   tx: Transaction,
   orgId: string,
   actorId: string,
