@@ -9,7 +9,9 @@ import {
   type TeamSummary,
   type ValidationIssue,
   WORKFLOW_ERRORS,
+  WORKFLOW_MODES,
   type Workflow,
+  type WorkflowMode,
   type WorkflowPerformerInput,
   type WorkflowProblem,
   type WorkflowProblemCode,
@@ -17,8 +19,11 @@ import {
   type WorkflowStepInput,
   type WorkflowStepTypeInfo,
   type WorkflowSummary,
+  type WorkflowTypeSetting,
   accountRoutes,
+  itemTypeRoutes,
   workflowRoutes,
+  workflowSettingRoutes,
 } from "@mediaapp/shared";
 import type { TFunction } from "i18next";
 import { type Api, ApiError } from "./api.ts";
@@ -419,4 +424,61 @@ export function setWorkflowActive(
     params: { workflowId },
     body: { active },
   });
+}
+
+/** How an item type uses its workflow in one workspace. */
+export interface TypeSetting extends Pick<
+  WorkflowTypeSetting,
+  "mode" | "available"
+> {
+  type: ItemListEntry;
+}
+
+/** Every item type with its setting in a workspace the caller manages. */
+export async function loadTypeSettings(
+  api: Api,
+  number: number,
+): Promise<TypeSetting[]> {
+  const [{ settings }, { entries }] = await Promise.all([
+    api(workflowSettingRoutes.listWorkflowSettings, {
+      params: { number: String(number) },
+    }),
+    api(itemTypeRoutes.list),
+  ]);
+  const types = new Map(entries.map((entry) => [entry.id, entry]));
+  return settings.flatMap(({ typeId, mode, available }) => {
+    // One added between the two answers is there the next time.
+    const type = types.get(typeId);
+    return type ? [{ type, mode, available }] : [];
+  });
+}
+
+export function setTypeSetting(
+  api: Api,
+  number: number,
+  typeId: string,
+  mode: WorkflowMode,
+): Promise<WorkflowTypeSetting> {
+  return api(workflowSettingRoutes.setWorkflowSetting, {
+    params: { number: String(number), typeId },
+    body: { mode },
+  });
+}
+
+/** The modes of a type; without a workflow that is on, only free is allowed. */
+export function modeOffers({
+  available,
+}: Pick<TypeSetting, "available">): { mode: WorkflowMode; allowed: boolean }[] {
+  return WORKFLOW_MODES.map((mode) => ({
+    mode,
+    allowed: available || mode === "free",
+  }));
+}
+
+/** Whether a setting is kept while the type's workflow is off. */
+export function withoutEffect({
+  mode,
+  available,
+}: Pick<TypeSetting, "mode" | "available">): boolean {
+  return mode !== "free" && !available;
 }

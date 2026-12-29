@@ -25,6 +25,8 @@ import {
   programmeRoutes,
   teamRoutes,
   workflowRoutes,
+  workflowSettingRoutes,
+  type WorkflowTypeSetting,
   workspaceRoutes,
 } from "@mediaapp/shared";
 import { createMemoryHistory } from "@tanstack/react-router";
@@ -76,6 +78,7 @@ import {
   layoutWorkflow,
   problems,
   stepTypes,
+  typeSettings,
   workflows,
 } from "./workflows.ts";
 
@@ -142,6 +145,9 @@ const invitations: PendingInvitation[] = (
 
 /** The definition "workflow" pages show, as it was last saved. */
 let workflow = layoutWorkflow(page === "workflow-problems");
+
+/** How each type uses its workflow in the workspace, as it was last saved. */
+let settings: readonly WorkflowTypeSetting[] = typeSettings;
 
 const moduleStates: ModuleState[] = [
   { id: "studio", enabled: true, parked: { expire: 0, resume: 0, hold: 3 } },
@@ -279,6 +285,24 @@ function fakeApi(mode: "answer" | "wait" | "fail"): Api {
       }
       workflow = { ...workflow, ...(input?.body as { active: boolean }) };
       return workflow;
+    }
+    if (route === workflowSettingRoutes.listWorkflowSettings) {
+      return { settings };
+    }
+    if (route === workflowSettingRoutes.setWorkflowSetting) {
+      const { typeId } = (input as { params: { typeId: string } }).params;
+      // Its workflow was turned off after the page was loaded.
+      const refused = page === "workspace-type-refused";
+      const change = refused
+        ? { available: false }
+        : (input?.body as Pick<WorkflowTypeSetting, "mode">);
+      settings = settings.map((one) =>
+        one.typeId === typeId ? { ...one, ...change } : one,
+      );
+      if (refused) {
+        throw new ApiError(409, WORKFLOW_ERRORS.typeOff, { id: typeId });
+      }
+      return settings.find((one) => one.typeId === typeId);
     }
     if (route === moduleAdminRoutes.listModules) {
       return { modules: page === "modules-empty" ? [] : moduleStates };
@@ -551,6 +575,12 @@ const inside: Partial<Record<LayoutPage, Inside>> = {
     bootstrap: manager,
     api: "answer",
   },
+  // A change that is refused: the type's workflow was turned off meanwhile.
+  "workspace-type-refused": {
+    path: "/settings/workspaces/2",
+    bootstrap: managerOfSeveral,
+    api: "answer",
+  },
   roles: {
     path: "/settings/roles",
     bootstrap: owner(ALL),
@@ -816,6 +846,17 @@ if (root && app) {
   if (page === "item-move") press("[data-move-item]");
   if (page === "team-add") press("[data-add-members]");
   if (page === "workflow-problems") press("[data-workflow-switch]");
+  if (page === "workspace-type-refused") {
+    // The first type, from required to optional.
+    press("[data-type-setting] [data-choice=mode]", () =>
+      press(
+        () =>
+          document.querySelectorAll<HTMLElement>(
+            '[data-slot="dropdown-menu-radio-item"]',
+          )[1] ?? null,
+      ),
+    );
+  }
   if (page === "organization-time-zone") {
     press("[data-time-zone]", () =>
       typeInto("[data-time-zone-search]", "america"),

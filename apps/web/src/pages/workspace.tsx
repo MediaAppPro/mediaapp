@@ -1,9 +1,13 @@
-// A workspace's members and history (#105), for owners, admins and those
-// who hold `workspace.members.manage` there: add a member of the
-// organization with a role, change a member's role, remove one. What the
-// caller may not do is shown turned off with its reason, from the flags the
-// server sends with the list (decision 3), never hidden.
-import type { AccessHistoryPage } from "@mediaapp/shared";
+// A workspace's members, teams, workflow settings and history (#105), for
+// owners, admins and those who hold `workspace.members.manage` there: add a
+// member of the organization with a role, change a member's role, remove one.
+// What the caller may not do is shown turned off with its reason, from the
+// flags the server sends with the list (decision 3), never hidden.
+import {
+  type AccessHistoryPage,
+  WORKFLOW_PERMISSIONS,
+  type WorkflowMode,
+} from "@mediaapp/shared";
 import {
   Badge,
   Button,
@@ -58,6 +62,7 @@ import { Choice, NONE } from "../items/choice.tsx";
 import { isAdmin } from "../module-admin.ts";
 import { SessionRefresh } from "../refresh.ts";
 import type { TeamSummary } from "../team-admin.ts";
+import { type TypeSetting, setTypeSetting } from "../workflow-admin.ts";
 import {
   type MemberOffer,
   type RoleOffer,
@@ -85,6 +90,7 @@ import { Failure } from "./entry.tsx";
 import { RoleItems } from "./role-items.tsx";
 import { SettingsHeader } from "./settings-nav.tsx";
 import { WorkspaceTeams } from "./workspace-teams.tsx";
+import { WorkspaceWorkflows } from "./workspace-workflows.tsx";
 import { Failed, Loading } from "./states.tsx";
 
 const route = getRouteApi("/settings/workspaces/$number");
@@ -116,6 +122,8 @@ export interface WorkspacePageData {
   /** Every team of the organization, archived ones too. */
   teams: readonly TeamSummary[];
   history: AccessHistoryPage;
+  /** How each item type uses its workflow there. */
+  workflows: readonly TypeSetting[];
   /**
    * Whether it is the organization's only open workspace, which everyone
    * belongs to and no one is removed from.
@@ -540,6 +548,9 @@ export function WorkspaceMemberList(props: {
   onAddTeam: (teamId: string, roleId: string) => Promise<void>;
   onChangeTeamRole: (teamId: string, roleId: string) => Promise<void>;
   onRemoveTeam: (teamId: string) => Promise<void>;
+  /** Whether the viewer can turn a workflow on. */
+  canTurnOn: boolean;
+  onSetWorkflow: (typeId: string, mode: WorkflowMode) => Promise<void>;
   onMoreHistory: (cursor: string) => Promise<AccessHistoryPage>;
 }) {
   const { t } = useTranslation();
@@ -703,6 +714,11 @@ export function WorkspaceMemberList(props: {
         onChangeRole={props.onChangeTeamRole}
         onRemove={props.onRemoveTeam}
       />
+      <WorkspaceWorkflows
+        settings={props.data.workflows}
+        canTurnOn={props.canTurnOn}
+        onSet={props.onSetWorkflow}
+      />
       <section aria-labelledby={historyHeading} className="flex flex-col gap-3">
         <h2 id={historyHeading} className="text-base font-semibold">
           {t("app.workspace.history")}
@@ -790,7 +806,7 @@ export function WorkspaceMemberList(props: {
 /** The page: the list, with its changes sent to the server. */
 export function WorkspacePage() {
   const data = route.useLoaderData();
-  const { api, user, role } = route.useRouteContext();
+  const { api, user, role, permissions } = route.useRouteContext();
   const router = useRouter();
   const refresh = useContext(SessionRefresh);
   if (!api || !user) return null;
@@ -806,6 +822,8 @@ export function WorkspacePage() {
   };
   return (
     <WorkspaceMemberList
+      // Another workspace's page starts anew: a refusal is about this one.
+      key={number}
       data={data}
       viewerId={user.id}
       onAdd={async (userId, roleId) => {
@@ -846,6 +864,11 @@ export function WorkspacePage() {
           return;
         }
         if (next === "refresh") await refresh?.();
+        await router.invalidate();
+      }}
+      canTurnOn={permissions.includes(WORKFLOW_PERMISSIONS.manage)}
+      onSetWorkflow={async (typeId, mode) => {
+        await setTypeSetting(api, number, typeId, mode).catch(refused);
         await router.invalidate();
       }}
       onMoreHistory={(cursor) => workspaceHistory(api, number, cursor)}

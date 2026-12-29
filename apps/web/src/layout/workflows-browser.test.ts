@@ -1,13 +1,14 @@
 // The workflow pages (#173) in a real browser, at the layout page with its
 // made-up server: a whole definition built with the keyboard alone, every
-// refusal shown at the step it is about, and nothing lost by leaving.
+// refusal shown at the step it is about, and nothing lost by leaving. Also
+// how each item type uses its workflow, on a workspace's page.
 import { fileURLToPath } from "node:url";
-import type { WorkflowProblem } from "@mediaapp/shared";
+import type { WorkflowMode, WorkflowProblem } from "@mediaapp/shared";
 import { type Browser, type Page, chromium } from "playwright-core";
 import { type ViteDevServer, createServer } from "vite";
 import arabic from "../messages/ar.json" with { type: "json" };
 import english from "../messages/en.json" with { type: "json" };
-import { problems } from "./workflows.ts";
+import { problems, typeSettings } from "./workflows.ts";
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
 const messages: Record<string, Record<string, string>> = {
@@ -44,6 +45,7 @@ async function opened(
   lng: string,
   width: number,
   step: (page: Page) => Promise<void>,
+  ready = "[data-step]",
 ): Promise<void> {
   const page = await browser.newPage({
     viewport: { width, height: 844 },
@@ -52,7 +54,7 @@ async function opened(
   try {
     await page.goto(`${address}layout.html?page=${name}&lng=${lng}`);
     await page.waitForSelector("h1", { timeout: 30_000 });
-    await page.waitForSelector("[data-step]", { timeout: 30_000 });
+    await page.waitForSelector(ready, { timeout: 30_000 });
     await step(page);
   } finally {
     await page.close();
@@ -412,4 +414,143 @@ describe("a workflow definition", () => {
       expect(plain(await focusedText(page))).toBe("5. نسخ إلى الأرشيف");
     });
   }, 60_000);
+});
+
+describe("the item types' workflows on a workspace's page", () => {
+  const ROW = "[data-type-setting]";
+  const row = (index: number) =>
+    `[data-type-setting="${typeSettings[index]?.typeId}"]`;
+  const choice = (index: number) => `${row(index)} [data-choice=mode]`;
+  const SET =
+    "PUT /api/organizations/current/workspaces/:number/workflow-settings/:typeId";
+
+  for (const lng of ["en", "ar"]) {
+    const text = messages[lng] as Record<string, string>;
+    const mode = (name: WorkflowMode) =>
+      text[`app.workspace.workflows.mode.${name}`] as string;
+    const shows = (page: Page, index: number, name: WorkflowMode) =>
+      page
+        .locator(choice(index))
+        .getByText(mode(name), { exact: true })
+        .waitFor();
+
+    it(`sets each mode with the keyboard alone, in ${lng}`, async () => {
+      await opened(
+        "workspace-manager",
+        lng,
+        1280,
+        async (page) => {
+          // The third type starts free; its three modes, one after another.
+          await reach(page, choice(2));
+          for (const [nth, name] of [
+            [1, "optional"],
+            [2, "required"],
+            [0, "free"],
+          ] as const) {
+            await take(page, nth);
+            await shows(page, 2, name);
+            // The focus is back on the choice, to go on from there.
+            await focused(page, choice(2), 0);
+            await page.waitForFunction(
+              ([mark, wanted]) =>
+                (
+                  performance.getEntriesByName(mark).at(-1) as
+                    PerformanceMark | undefined
+                )?.detail?.mode === wanted,
+              [SET, name] as const,
+            );
+          }
+          // The next type is one press away.
+          await page.keyboard.press("Tab");
+          await focused(page, choice(3), 0);
+        },
+        ROW,
+      );
+    }, 60_000);
+
+    it(`lets a type without a workflow that is on only be free, in ${lng}`, async () => {
+      await opened(
+        "workspace-manager",
+        lng,
+        1280,
+        async (page) => {
+          const off = text["app.workspace.workflows.off"] as string;
+          const noEffect = text["app.workspace.workflows.no_effect"] as string;
+          const options = '[data-slot="dropdown-menu-radio-item"]';
+          const refused = () =>
+            page
+              .locator(options)
+              .evaluateAll((all) =>
+                all.map((one) => one.getAttribute("aria-disabled") === "true"),
+              );
+
+          // Free, and nothing else can be taken.
+          await page.locator(row(4)).getByText(off).waitFor();
+          await reach(page, choice(4));
+          await page.keyboard.press("Enter");
+          await page.locator(options).first().waitFor();
+          expect(await refused()).toEqual([false, true, true]);
+          await page.keyboard.press("Escape");
+          await page.locator(options).first().waitFor({ state: "detached" });
+
+          // Required without effect: it can be set back to free, and then
+          // only be free; the focus stays where it is.
+          await page.locator(row(3)).getByText(noEffect).waitFor();
+          await shows(page, 3, "required");
+          await reach(page, choice(3), "Shift+Tab");
+          await take(page, 0);
+          await shows(page, 3, "free");
+          await page.locator(row(3)).getByText(off).waitFor();
+          await focused(page, choice(3), 0);
+          expect(await sent(page, SET)).toEqual({ mode: "free" });
+        },
+        ROW,
+      );
+    }, 60_000);
+
+    it(`shows a refusal at the type it is about, in ${lng}`, async () => {
+      await opened(
+        "workspace-type-refused",
+        lng,
+        390,
+        async (page) => {
+          const alert = page.getByRole("alert");
+          await alert.waitFor();
+          expect(await alert.count()).toBe(1);
+          expect(await page.locator(row(0)).getByRole("alert").count()).toBe(1);
+          expect(await alert.textContent()).toBe(
+            text["app.error.workflow.type_off"],
+          );
+          // What is saved is shown again, now without effect.
+          await shows(page, 0, "required");
+          await page
+            .locator(row(0))
+            .getByText(text["app.workspace.workflows.no_effect"] as string)
+            .waitFor();
+          // The choice is marked, and read with the reason.
+          const control = page.locator(choice(0));
+          expect(await control.getAttribute("aria-invalid")).toBe("true");
+          const described = await control.evaluate((own) =>
+            (own.getAttribute("aria-describedby") ?? "")
+              .split(" ")
+              .map((id) => document.getElementById(id)?.textContent),
+          );
+          expect(described).toContain(text["app.error.workflow.type_off"]);
+
+          // Another workspace's page says nothing of it.
+          await page.locator('a[href="/settings/workspaces/0"]').click();
+          await page
+            .locator("h1")
+            .getByText(text["app.workspaces.workspace.default"] as string, {
+              exact: true,
+            })
+            .waitFor();
+          await page.locator(ROW).first().waitFor();
+          expect(await alert.count()).toBe(0);
+          expect(await control.getAttribute("aria-invalid")).toBeNull();
+        },
+        ROW,
+      );
+    }, 60_000);
+  }
 });

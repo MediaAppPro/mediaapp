@@ -145,7 +145,11 @@ import { listRoles } from "./role-admin.ts";
 import { ProfileSaver, createSaveProfile } from "./profile-saver.ts";
 import { Shell } from "./shell/shell.tsx";
 import type { Updates } from "./updates.ts";
-import { loadWorkflowList, loadWorkflowPage } from "./workflow-admin.ts";
+import {
+  loadTypeSettings,
+  loadWorkflowList,
+  loadWorkflowPage,
+} from "./workflow-admin.ts";
 import {
   type AccessFilter,
   accessHistory,
@@ -482,9 +486,9 @@ function createRouteTree(moduleRoutes: {
     pendingComponent: WorkspacesLoading,
     errorComponent: WorkspacesFailed,
   });
-  // A workspace's members and history: for owners and admins, and for
-  // those who hold `workspace.members.manage` there, which only the server
-  // knows. For anyone else the address is not found.
+  // A workspace's members, workflow settings and history: for owners and
+  // admins, and for those who hold `workspace.members.manage` there, which
+  // only the server knows. For anyone else the address is not found.
   const workspace = createRoute({
     getParentRoute: () => root,
     path: "settings/workspaces/$number",
@@ -493,16 +497,18 @@ function createRouteTree(moduleRoutes: {
       if (!api) throw notFound();
       const number = workspaceNumber(params.number);
       const admin = isAdmin(context.role);
-      const [members, names, history, listed, teams] = await Promise.all([
-        listWorkspaceMembers(api, number),
-        // Every member, a blank name too: each can be added.
-        api(accountRoutes.listMemberNames),
-        workspaceHistory(api, number),
-        admin ? listWorkspaces(api) : context.workspaces,
-        // Every team, archived ones too: to add one, and to name them in
-        // the history.
-        listTeams(api, "all"),
-      ]).catch(absentWhenRefused);
+      const [members, names, history, listed, teams, workflows] =
+        await Promise.all([
+          listWorkspaceMembers(api, number),
+          // Every member, a blank name too: each can be added.
+          api(accountRoutes.listMemberNames),
+          workspaceHistory(api, number),
+          admin ? listWorkspaces(api) : context.workspaces,
+          // Every team, archived ones too: to add one, and to name them in
+          // the history.
+          listTeams(api, "all"),
+          loadTypeSettings(api, number),
+        ]).catch(absentWhenRefused);
       const workspace = listed.find((one) => one.number === number) ?? {
         id: "",
         number,
@@ -518,6 +524,7 @@ function createRouteTree(moduleRoutes: {
         ),
         teams,
         history,
+        workflows,
         // The members' flags say so to everyone; owners and admins also
         // see every workspace. An archived workspace is never the only one.
         only:
