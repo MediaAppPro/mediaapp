@@ -89,20 +89,23 @@ export async function newRun(
 }
 
 /**
- * Whether an item may be given the type and programme of `subject`. It may
- * not when a workflow would then be required and it has none, running or
- * ended: a workflow starts only with a new item, whose "create" step says who
- * may make it. An item that has one keeps it, whatever it becomes. Asked only
- * when the type or the programme changes, with the item locked.
+ * Refuses a change of an item's type or programme, from `before` to `after`,
+ * that takes it from no required workflow to a required one while it has
+ * none, running or ended: a workflow starts only with a new item, whose
+ * "create" step says who may make it. An item that has one keeps it, whatever
+ * it becomes. One for which a workflow was required already, being older than
+ * the requirement or moved into it, changes freely. Asked only when either
+ * changes, with the item locked.
  */
 export async function checkChangedSubject(
   tx: Transaction,
   orgId: string,
   itemId: string,
-  subject: WorkflowSubject,
+  before: WorkflowSubject,
+  after: WorkflowSubject,
 ): Promise<void> {
-  const applies = await workflowFor(tx, orgId, subject);
-  if (!applies?.required) return;
+  if (!(await workflowFor(tx, orgId, after))?.required) return;
+  if ((await workflowFor(tx, orgId, before))?.required) return;
   const [run] = await tx
     .select({ id: workflowRuns.id })
     .from(workflowRuns)
@@ -110,7 +113,7 @@ export async function checkChangedSubject(
     .limit(1);
   if (run) return;
   throw new CoreError(WORKFLOW_ERRORS.newItemRequired, 409, {
-    typeId: subject.typeId,
+    typeId: after.typeId,
   });
 }
 

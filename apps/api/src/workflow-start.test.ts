@@ -728,11 +728,10 @@ describe("starting a workflow when an item is created", () => {
         }
       });
 
-      it(`is all that is refused of an item older than the requirement: ${how}`, async () => {
+      it(`refuses nothing else of an item older than the requirement: ${how}`, async () => {
         const { typeId } = await typeWith("free");
         const source = await added("Maker", {});
         const id = await make({ typeId });
-        const kept = await make({ typeId });
         expect(await change(id, { programmeId: sport })).toBe("changed");
         await set(typeId, "required");
         const { entries } = await done("Maker", "GET", "/api/items/kinds");
@@ -749,12 +748,29 @@ describe("starting a workflow when an item is created", () => {
         }
         expect(await itemOf(id)).toMatchObject({ typeId, programmeId: sport });
         expect(await runsOf(id)).toEqual([]);
-        // Its programme is what the rule is about, and so is its type.
-        expect(await change(kept, { programmeId: sport })).toEqual(
-          newItemRequired(typeId),
-        );
-        expect(await change(kept, { typeId: null })).toBe("changed");
-        expect(await change(kept, { typeId })).toEqual(newItemRequired(typeId));
+      });
+
+      it(`is allowed where a workflow was required already, and starts none: ${how}`, async () => {
+        const { typeId } = await typeWith("free");
+        const other = (await typeWith("required")).typeId;
+        const id = await make({ typeId });
+        await set(typeId, "required");
+        await define(typeId, { programmeId: news });
+        for (const patch of [
+          { programmeId: sport },
+          { programmeId: null },
+          // This programme has a definition of its own for the type.
+          { programmeId: news },
+          { programmeId: sport },
+          { typeId: other },
+        ]) {
+          expect(await change(id, patch)).toBe("changed");
+          expect(await itemOf(id)).toMatchObject(patch);
+        }
+        expect(await runsOf(id)).toEqual([]);
+        // Once it has left the requirement, it does not come back to it.
+        expect(await change(id, { typeId: null })).toBe("changed");
+        expect(await change(id, { typeId })).toEqual(newItemRequired(typeId));
       });
     }
 
@@ -771,6 +787,17 @@ describe("starting a workflow when an item is created", () => {
         expect(response.json()).toEqual(newItemRequired(typeId));
         expect(response.statusCode).toBe(409);
       }
+    });
+
+    it("does not count a move to a workspace where the type is required", async () => {
+      const { typeId } = await typeWith("free");
+      await set(typeId, "required", 1);
+      const id = await added("Maker", { typeId }, main);
+      await done("Admin", "POST", `/api/items/${id}/move`, {
+        workspaceId: studio,
+      });
+      expect(await itemOf(id)).toMatchObject({ typeId });
+      expect(await runsOf(id)).toEqual([]);
     });
   });
 

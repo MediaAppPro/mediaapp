@@ -164,14 +164,16 @@ create items.
 ## Changing an item's type or programme
 
 Only creating an item starts a workflow. So an item without one, running or ended,
-cannot be given a type or a programme with which a workflow is required. The change
-is refused with `error.workflow.new_item_required`, whose `typeId` names the type;
+cannot be taken from a type and programme that require no workflow to ones that do.
+The change is refused with `error.workflow.new_item_required`, whose `typeId` names the type;
 create a new item of that type instead.
 
 - A change to a type that is free or optional is allowed, and starts nothing.
 - An item that has a workflow can be changed. Its workflow continues unchanged.
-- Items that existed before a type became required keep it, without a workflow.
-  Everything except their type and programme can be changed as before.
+- Items that existed before a type became required keep it, without a workflow, and
+  can be changed as before. They can also be given another programme, or none.
+- Moving an item to another workspace is not checked, also when its type is required
+  there. Only owners and admins move items, and they decide.
 
 ## API routes
 

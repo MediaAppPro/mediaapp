@@ -309,7 +309,7 @@ export interface Items {
   /**
    * Changes an item. A change of its type or programme is refused with
    * `error.workflow.new_item_required`, which names the type, when the item
-   * has no workflow and one would then be required (section 14).
+   * has no workflow and the change would make one required (section 14).
    */
   update(id: string, patch: ItemPatch): Promise<Item>;
   /** What the item was made from, and everything made from it, at every depth. */

@@ -36,8 +36,8 @@ export const WORKFLOW_ERRORS = {
    */
   createNotAllowed: "error.workflow.create_not_allowed",
   /**
-   * With this type or programme a workflow would be required, and the item
-   * has none: only a new item starts one; `{ typeId }`.
+   * With this type or programme a workflow would become required, and the
+   * item has none: only a new item starts one; `{ typeId }`.
    */
   newItemRequired: "error.workflow.new_item_required",
 } as const;

@@ -975,9 +975,11 @@ async function updateItem(
 
       if (changed("typeId") || changed("programmeId")) {
         const { typeId, programmeId } = next;
-        const { workspaceId } = row;
-        const subject = { typeId, programmeId, workspaceId };
-        await checkChangedSubject(tx, orgId, itemId, subject);
+        await checkChangedSubject(tx, orgId, itemId, row, {
+          typeId,
+          programmeId,
+          workspaceId: row.workspaceId,
+        });
       }
 
       let scope: number | null = null;
