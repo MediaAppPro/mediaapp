@@ -1,5 +1,6 @@
 // The install's email for owners (#104): the status, and a test email to
 // the owner's own address. The transport is a fake passed in.
+import { hostname } from "node:os";
 import {
   type Auth,
   type Cache,
@@ -45,6 +46,35 @@ const SECRET_VALUES = [
   "Secret Sender",
   "sender@",
 ];
+
+/**
+ * The fields of a log line that say when and where it was written. Their
+ * digits are random, so a short value such as the port is in them by chance.
+ */
+const LINE_FIELDS: Record<string, (value: unknown) => boolean> = {
+  time: Number.isFinite,
+  pid: (value) => value === process.pid,
+  hostname: (value) => value === hostname(),
+  reqId: (value) => /^req-[0-9a-z]+$/.test(String(value)),
+  responseTime: Number.isFinite,
+  orgId: (value) =>
+    /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(String(value)),
+};
+
+/**
+ * A log line without those fields, to search for what must not be logged. A
+ * field that holds anything else than it should stays in.
+ */
+function searchable(line: string): string {
+  const entry = JSON.parse(line) as Record<string, unknown>;
+  return JSON.stringify(
+    Object.fromEntries(
+      Object.entries(entry).filter(
+        ([name, value]) => !LINE_FIELDS[name]?.(value),
+      ),
+    ),
+  );
+}
 
 /** Lets every test email through. */
 const noCooldown: Cooldown = { take: async () => 0 };
@@ -438,8 +468,9 @@ describe("email for owners", () => {
           reason: "EAUTH",
         }),
       ]);
+      const searched = lines.map(searchable);
       for (const value of [OWNER, ...SECRET_VALUES, "MediaApp test email"]) {
-        expect(lines.filter((line) => line.includes(value))).toEqual([]);
+        expect(searched.filter((line) => line.includes(value))).toEqual([]);
       }
     });
   });
