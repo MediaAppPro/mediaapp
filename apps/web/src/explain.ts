@@ -78,6 +78,7 @@ export const EXPLAINED_ERRORS: readonly string[] = [
   "error.workflow.create_not_allowed",
   "error.workflow.exists",
   "error.workflow.incomplete",
+  "error.workflow.new_item_required",
   "error.workflow.not_found",
   "error.workflow.type_off",
   "error.workspace.archived",

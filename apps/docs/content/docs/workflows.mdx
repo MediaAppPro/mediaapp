@@ -161,8 +161,17 @@ Owners and admins are no exception. Anyone else is refused with
 saved. An optional type can still be added without its workflow by anyone who may
 create items.
 
-Only creating an item starts a workflow. Items that exist when a type becomes
-required, and items given a type later, stay without one.
+## Changing an item's type or programme
+
+Only creating an item starts a workflow. So an item without one, running or ended,
+cannot be given a type or a programme with which a workflow is required. The change
+is refused with `error.workflow.new_item_required`, whose `typeId` names the type;
+create a new item of that type instead.
+
+- A change to a type that is free or optional is allowed, and starts nothing.
+- An item that has a workflow can be changed. Its workflow continues unchanged.
+- Items that existed before a type became required keep it, without a workflow.
+  Everything except their type and programme can be changed as before.
 
 ## API routes
 

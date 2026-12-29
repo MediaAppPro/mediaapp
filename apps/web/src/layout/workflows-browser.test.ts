@@ -695,6 +695,34 @@ describe("the type of a new item", () => {
       );
     }, 60_000);
 
+    it(`says why an item cannot be given a type later, in ${lng}`, async () => {
+      await opened(
+        "item",
+        lng,
+        1280,
+        async (page) => {
+          const type = page.getByRole("button", {
+            name: `${text["app.items.type"] as string}: `,
+          });
+          const before = await type.getAttribute("aria-label");
+          await type.focus();
+          await take(page, 3);
+          const alert = page.getByRole("alert");
+          await alert.waitFor();
+          expect(await alert.innerText()).toBe(
+            text["app.error.workflow.new_item_required"],
+          );
+          // The item keeps the type it has.
+          expect(await type.getAttribute("aria-label")).toBe(before);
+          // Another type can still be chosen.
+          await type.focus();
+          await take(page, 2);
+          await alert.waitFor({ state: "detached" });
+        },
+        "h1",
+      );
+    }, 60_000);
+
     it(`asks again after a switch of workspace, in ${lng}`, async () => {
       await opened(
         "items-workspaces",

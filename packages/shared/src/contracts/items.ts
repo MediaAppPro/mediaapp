@@ -306,6 +306,11 @@ export interface Items {
   create(input: ItemInput, tx?: object): Promise<Item>;
   /** Up to 500 items in one transaction: all are created, or none. */
   createMany(inputs: readonly ItemInput[]): Promise<Item[]>;
+  /**
+   * Changes an item. A change of its type or programme is refused with
+   * `error.workflow.new_item_required`, which names the type, when the item
+   * has no workflow and one would then be required (section 14).
+   */
   update(id: string, patch: ItemPatch): Promise<Item>;
   /** What the item was made from, and everything made from it, at every depth. */
   lineage(id: string): Promise<ItemLineage>;

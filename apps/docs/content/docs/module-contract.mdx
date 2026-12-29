@@ -719,6 +719,13 @@ organizations and no rows visible outside a transaction.
 - A workflow starts in the transaction that creates its item, also when that
   is a module's own. "Create" is finished by the creator, and the next step
   waits. A rollback leaves no trace of it.
+- Only a new item starts a workflow. A change of an item's type or programme is
+  refused with `error.workflow.new_item_required`, whose `typeId` names the type,
+  when the item has no workflow, running or ended, and one would then be
+  required. This holds for a module's call too. A change to a type that is free
+  or optional is allowed, and an item that has a workflow goes on with it
+  unchanged. Items that existed before a type became required keep their type,
+  and everything else about them can still be changed.
 
 ### Step types
 

@@ -332,6 +332,15 @@ function fakeApi(mode: "answer" | "wait" | "fail"): Api {
       }
       return items[0];
     }
+    if (route === itemRoutes.updateItem) {
+      // The item has no workflow, and its programme requires one for the
+      // third type.
+      const { typeId } = input?.body as { typeId?: string | null };
+      if (typeId && typeId === types[2]?.id) {
+        throw new ApiError(409, WORKFLOW_ERRORS.newItemRequired, { typeId });
+      }
+      return item;
+    }
     if (route === itemRoutes.getItems) {
       return { items: [...items, ...trashed], missing: [] };
     }

@@ -51,7 +51,12 @@ import {
 } from "../db/schema.ts";
 import { CoreError } from "../errors.ts";
 import type { ModuleContext, ModuleUser } from "../modules/manifest.ts";
-import { type NewRun, newRun, startRuns } from "../workflows/runs.ts";
+import {
+  type NewRun,
+  checkChangedSubject,
+  newRun,
+  startRuns,
+} from "../workflows/runs.ts";
 import { workflowFor } from "../workflows/type-settings.ts";
 import {
   type Changes,
@@ -966,6 +971,13 @@ async function updateItem(
         if (await makesCycle(tx, orgId, itemId, next.madeFromId)) {
           throw refuse("error.item.cycle", 409, { sourceId: next.madeFromId });
         }
+      }
+
+      if (changed("typeId") || changed("programmeId")) {
+        const { typeId, programmeId } = next;
+        const { workspaceId } = row;
+        const subject = { typeId, programmeId, workspaceId };
+        await checkChangedSubject(tx, orgId, itemId, subject);
       }
 
       let scope: number | null = null;

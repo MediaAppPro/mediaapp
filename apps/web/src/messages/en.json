@@ -862,6 +862,7 @@
   "app.error.workflow.not_found": "This workflow no longer exists. Load the page again.",
   "app.error.workflow.type_off": "This item type has no workflow that is on. An owner or admin can turn one on.",
   "app.error.workflow.create_not_allowed": "The workflow of this item type does not let you create one.",
+  "app.error.workflow.new_item_required": "Items of this type need a workflow here, and it starts only when an item is created. Create a new item of this type instead.",
   "app.error.workflow.exists": "This item type already has a workflow for this choice of programme.",
   "app.error.workflow.incomplete": "Something is missing or not right. Each step says what.",
   "app.error.workspace_role.in_use": "People or teams hold this role, so it cannot be archived.",

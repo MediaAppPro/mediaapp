@@ -3,7 +3,7 @@
 // is finished and the next one waits; nothing moves an item on yet.
 import { randomUUID } from "node:crypto";
 import { WORKFLOW_ERRORS } from "@mediaapp/shared";
-import { sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type { Transaction } from "../db/client.ts";
 import {
   type WORKFLOW_PERFORMERS,
@@ -86,6 +86,32 @@ export async function newRun(
     });
   }
   return { definitionId, version, continues: step.continues };
+}
+
+/**
+ * Whether an item may be given the type and programme of `subject`. It may
+ * not when a workflow would then be required and it has none, running or
+ * ended: a workflow starts only with a new item, whose "create" step says who
+ * may make it. An item that has one keeps it, whatever it becomes. Asked only
+ * when the type or the programme changes, with the item locked.
+ */
+export async function checkChangedSubject(
+  tx: Transaction,
+  orgId: string,
+  itemId: string,
+  subject: WorkflowSubject,
+): Promise<void> {
+  const applies = await workflowFor(tx, orgId, subject);
+  if (!applies?.required) return;
+  const [run] = await tx
+    .select({ id: workflowRuns.id })
+    .from(workflowRuns)
+    .where(and(eq(workflowRuns.orgId, orgId), eq(workflowRuns.itemId, itemId)))
+    .limit(1);
+  if (run) return;
+  throw new CoreError(WORKFLOW_ERRORS.newItemRequired, 409, {
+    typeId: subject.typeId,
+  });
 }
 
 /**

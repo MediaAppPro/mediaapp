@@ -219,11 +219,7 @@ describe("starting a workflow when an item is created", () => {
     return { typeId, definitionId };
   };
 
-  const add = (
-    who: string,
-    input: Partial<ItemInput> & { typeId?: string | null },
-    workspace?: string,
-  ) =>
+  const add = (who: string, input: Partial<ItemInput>, workspace?: string) =>
     call(who, "POST", "/api/items", { title: "An item", ...input }, workspace);
 
   /** The id of an item that must be created. */
@@ -485,10 +481,6 @@ describe("starting a workflow when an item is created", () => {
       await set(typeId, "required");
       await done("Maker", "PATCH", `/api/items/${id}`, { title: "Renamed" });
       expect(await runsOf(id)).toEqual([]);
-      // Nor when an item is given such a type later.
-      const other = await added("Maker", {});
-      await done("Maker", "PATCH", `/api/items/${other}`, { typeId });
-      expect(await runsOf(other)).toEqual([]);
     });
   });
 
@@ -624,6 +616,161 @@ describe("starting a workflow when an item is created", () => {
         params: { typeId },
       });
       expect(await counts()).toEqual(before);
+    });
+  });
+
+  // There is no batch change: a batch only creates. So each case is asked of
+  // an item created alone and of one created in a batch, and changed by a
+  // request and by a module's call, the two ways in.
+  describe("a change of an item's type or programme", () => {
+    const patched = async (id: string, patch: Record<string, unknown>) => {
+      const response = await call("Maker", "PATCH", `/api/items/${id}`, patch);
+      return response.statusCode === 200 ? "changed" : response.json();
+    };
+    const byModule = async (id: string, patch: Record<string, unknown>) => {
+      const { items } = await moduleOf("Maker", "member");
+      return items.update(id, patch).then(
+        () => "changed",
+        ({ code, params }: { code: string; params: unknown }) => ({
+          code,
+          params,
+        }),
+      );
+    };
+    const batch = async (input: Partial<ItemInput>): Promise<string> => {
+      const { items } = await done("Maker", "POST", "/api/items/batch", {
+        items: [
+          { title: "First", ...input },
+          { title: "Second", ...input },
+        ],
+      });
+      return items[1].id;
+    };
+    const itemOf = (id: string) => done("Maker", "GET", `/api/items/${id}`);
+    const newItemRequired = (typeId: string) => ({
+      code: "error.workflow.new_item_required",
+      params: { typeId },
+    });
+
+    for (const [how, change, make] of [
+      ["alone", patched, (input: Partial<ItemInput>) => added("Maker", input)],
+      ["alone, by a module", byModule, (input) => added("Maker", input)],
+      ["from a batch", patched, batch],
+      ["from a batch, by a module", byModule, batch],
+    ] as [string, typeof patched, typeof batch][]) {
+      it(`is refused when a workflow is then required and it has none: ${how}`, async () => {
+        const { typeId } = await typeWith("required");
+        const free = (await typeWith("free")).typeId;
+        const own = (await typeWith("optional")).typeId;
+        await define(own, { programmeId: news });
+        for (const [input, patch, named] of [
+          // The type, from none and from a free one.
+          [{}, { typeId }, typeId],
+          [{ typeId: free }, { typeId }, typeId],
+          [{ typeId: free }, { typeId, title: "Renamed" }, typeId],
+          // The programme, which has a workflow of its own for the type.
+          [{ typeId: own }, { programmeId: news }, own],
+          [
+            { typeId: own, programmeId: sport },
+            { programmeId: news, season: 1, episode: 900 },
+            own,
+          ],
+          // Each alone would be allowed.
+          [{ typeId: free }, { typeId: own, programmeId: news }, own],
+        ] as const) {
+          const id = await make(input);
+          const before = [await itemOf(id), await counts()];
+          expect(await change(id, patch)).toEqual(newItemRequired(named));
+          expect([await itemOf(id), await counts()]).toEqual(before);
+        }
+      });
+
+      it(`is allowed to a free or an optional type, and starts nothing: ${how}`, async () => {
+        const free = (await typeWith("free")).typeId;
+        const optional = (await typeWith("optional")).typeId;
+        const off = await typeWith("required");
+        await turn(off.definitionId, false);
+        const id = await make({ typeId: free });
+        for (const patch of [
+          { typeId: optional },
+          { programmeId: news },
+          { typeId: off.typeId },
+          { programmeId: null },
+          { typeId: null },
+          { typeId: free },
+        ]) {
+          expect(await change(id, patch)).toBe("changed");
+          expect(await itemOf(id)).toMatchObject(patch);
+        }
+        expect(await runsOf(id)).toEqual([]);
+      });
+
+      it(`leaves the workflow an item has as it is, running or ended: ${how}`, async () => {
+        const other = (await typeWith("required")).typeId;
+        await define(other, { programmeId: news });
+        for (const [steps, state] of [
+          [[approve], "running"],
+          [[], "done"],
+        ] as const) {
+          const { typeId } = await typeWith("required", { steps: [...steps] });
+          const id = await make({ typeId });
+          const before = [await runsOf(id), await stepsOf(id)];
+          expect(before[0]).toMatchObject([{ state }]);
+          for (const patch of [
+            { typeId: other },
+            { programmeId: news },
+            { typeId: null },
+            { typeId },
+          ]) {
+            expect(await change(id, patch)).toBe("changed");
+          }
+          expect([await runsOf(id), await stepsOf(id)]).toEqual(before);
+        }
+      });
+
+      it(`is all that is refused of an item older than the requirement: ${how}`, async () => {
+        const { typeId } = await typeWith("free");
+        const source = await added("Maker", {});
+        const id = await make({ typeId });
+        const kept = await make({ typeId });
+        expect(await change(id, { programmeId: sport })).toBe("changed");
+        await set(typeId, "required");
+        const { entries } = await done("Maker", "GET", "/api/items/kinds");
+        for (const patch of [
+          { title: "Renamed" },
+          { description: "Described" },
+          { season: 7 },
+          // The type and the programme it has already are no change.
+          { typeId, programmeId: sport, title: "Renamed again" },
+          { madeFromId: source, madeFromKindId: entries[0].id },
+        ]) {
+          expect(await change(id, patch)).toBe("changed");
+          expect(await itemOf(id)).toMatchObject(patch);
+        }
+        expect(await itemOf(id)).toMatchObject({ typeId, programmeId: sport });
+        expect(await runsOf(id)).toEqual([]);
+        // Its programme is what the rule is about, and so is its type.
+        expect(await change(kept, { programmeId: sport })).toEqual(
+          newItemRequired(typeId),
+        );
+        expect(await change(kept, { typeId: null })).toBe("changed");
+        expect(await change(kept, { typeId })).toEqual(newItemRequired(typeId));
+      });
+    }
+
+    it("goes by the setting of the item's home workspace, for whoever changes it", async () => {
+      const { typeId } = await typeWith("free");
+      await set(typeId, "required", 1);
+      const here = await added("Maker", {}, main);
+      const there = await added("Maker", {}, studio);
+      await done("Owner", "PATCH", `/api/items/${here}`, { typeId });
+      for (const who of ["Owner", "Other"]) {
+        const response = await call(who, "PATCH", `/api/items/${there}`, {
+          typeId,
+        });
+        expect(response.json()).toEqual(newItemRequired(typeId));
+        expect(response.statusCode).toBe(409);
+      }
     });
   });
 
