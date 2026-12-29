@@ -7,6 +7,7 @@ import {
   WORKFLOW_PERMISSIONS,
   accountRoutes,
   itemRoutes,
+  itemTypeRoutes,
   notificationRoutes,
   profileRoutes,
   workspaceRoutes,
@@ -578,12 +579,13 @@ function createRouteTree(moduleRoutes: {
     loader: async ({ context, deps }) => {
       const { api } = context;
       if (!api) throw notFound();
-      const [page, people, listed, roles, teams] = await Promise.all([
+      const [page, people, listed, roles, teams, types] = await Promise.all([
         accessHistory(api, deps.filter),
         loadPeople(api),
         listWorkspaces(api),
         api(workspaceRoutes.listWorkspaceRoles),
         teamNames(api),
+        api(itemTypeRoutes.list),
       ]);
       return {
         page,
@@ -593,6 +595,7 @@ function createRouteTree(moduleRoutes: {
           workspaces: listed,
           roles: roles.roles.map(({ id, key, name }) => ({ id, key, name })),
           teams,
+          types: types.entries,
           ...(context.user ? { viewerId: context.user.id } : {}),
         },
       };

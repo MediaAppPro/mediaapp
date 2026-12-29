@@ -344,6 +344,19 @@ describe("the items pages", () => {
     );
   });
 
+  it("asks for a new item's type wherever one is made, in both languages", async () => {
+    for (const path of ["/items", `/items/programmes/${PROGRAMME}`]) {
+      expect(await renderAt(path)).toMatch(
+        /<button[^>]*aria-label="Type: None"[^>]*data-choice="new-type"/,
+      );
+      expect(await renderAt(path, {}, "ar")).toMatch(
+        /<button[^>]*aria-label="النوع: لا شيء"[^>]*data-choice="new-type"/,
+      );
+    }
+    const reader = { permissions: [ITEM_PERMISSIONS.read] };
+    expect(await renderAt("/items", reader)).not.toContain("new-type");
+  });
+
   it("offers the season filter only once a programme is chosen", async () => {
     const season = 'aria-label="Season"';
     expect(await renderAt("/items")).not.toContain(season);

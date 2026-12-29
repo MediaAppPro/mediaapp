@@ -120,6 +120,13 @@ export function registerItems(
   });
 
   routes.route({
+    ...s.getNewItemWorkflow,
+    handler: async (request) => ({
+      mode: await (await adminOf(request)).workflowOfNew(request.query),
+    }),
+  });
+
+  routes.route({
     ...s.getItem,
     async handler(request) {
       const { itemId } = request.params;

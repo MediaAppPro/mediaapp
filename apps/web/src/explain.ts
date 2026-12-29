@@ -75,6 +75,7 @@ export const EXPLAINED_ERRORS: readonly string[] = [
   "error.team.too_many_members",
   "error.team.workspace_exists",
   "error.team.workspace_not_found",
+  "error.workflow.create_not_allowed",
   "error.workflow.exists",
   "error.workflow.incomplete",
   "error.workflow.not_found",

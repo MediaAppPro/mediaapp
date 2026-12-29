@@ -85,7 +85,8 @@ async function checked<T>(work: () => Promise<T>): Promise<T> {
   }
 }
 
-function recordAccess(
+/** Records an access change in the transaction that makes it. */
+export function recordAccess(
   tx: Transaction,
   orgId: string,
   actorId: string | null,

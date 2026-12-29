@@ -941,7 +941,12 @@ describe("workflow definitions", () => {
              order by relname`,
       );
       expect(rows.map(({ relname }) => relname)).toEqual(
-        [...TABLES, "workflow_type_settings"].sort(),
+        [
+          ...TABLES,
+          "workflow_run_steps",
+          "workflow_runs",
+          "workflow_type_settings",
+        ].sort(),
       );
     });
 

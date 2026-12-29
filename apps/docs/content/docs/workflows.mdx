@@ -5,8 +5,8 @@ description: Workflow definitions, the page that edits them, their versions, the
 
 A **workflow** is the ordered list of steps an item goes through, such as
 create, edit and approve. An item type has one definition, and one more for
-each programme that needs its own. So far definitions can be saved and turned
-on, and each workspace can set which types use them; no item starts on one yet.
+each programme that needs its own. So far a workflow starts with a new item, and
+the step after "Create" waits; nothing moves an item on yet.
 
 Reading and changing definitions needs the permission `workflows.manage`, which
 owners and admins hold.
@@ -133,7 +133,36 @@ The setting is on the workspace's page, under **Workflows**, for those who
 manage the workspace. It lists every item type with its mode, and a change is
 saved when it is made. A type whose definition is off, or that has none, can
 only be free there. A setting that is kept while the definition is off is marked
-as having no effect.
+as having no effect. Each change is in the workspace's history, with who made it,
+from what and to what.
+
+## Starting with a new item
+
+A workflow starts when the item is created, together with it: both are saved, or
+neither. "Create" is finished by whoever created the item, and the next step
+waits. The item keeps the version it started with; later saves change nothing for
+it. A workflow with no step after "Create" is done at once.
+
+- **Free:** nothing starts.
+- **Optional:** the form has the switch **Start its workflow**, which is off. In
+  a request it is `"startWorkflow": true`.
+- **Required:** the form says so. It starts whatever the request says.
+
+The first step decides who may create an item with the workflow:
+
+| `performer` | Who may create the item                                                               |
+| ----------- | ------------------------------------------------------------------------------------- |
+| `anyone`    | Anyone who may create items                                                           |
+| `team`      | A member of the team, while it is not archived                                        |
+| `person`    | That person, or the one `exceptions` names for the item's programme, in place of them |
+
+Owners and admins are no exception. Anyone else is refused with
+`error.workflow.create_not_allowed`, whose `typeId` names the type, and nothing is
+saved. An optional type can still be added without its workflow by anyone who may
+create items.
+
+Only creating an item starts a workflow. Items that exist when a type becomes
+required, and items given a type later, stay without one.
 
 ## API routes
 
@@ -148,6 +177,10 @@ as having no effect.
 
 A second definition for the same type and programme is refused with
 `error.workflow.exists`.
+
+`GET /api/items/new/workflow?typeId=…` answers `{ "mode": "optional" }`: what a new
+item of that type does in the workspace the request names, for whoever may create
+items. `programmeId` asks for an item in that programme.
 
 The setting is under the workspace, named by its number. Whoever may not manage
 that workspace gets `error.workspace.not_member`, whether it exists or not.

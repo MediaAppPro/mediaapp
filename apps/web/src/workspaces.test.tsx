@@ -810,6 +810,36 @@ describe("Settings → Access history", () => {
     expect(words(describeChange(en.t, added, names, true))).toBe(
       "Channel 1: Added Ana as Reviewer",
     );
+    const setting: AccessHistoryEntry = {
+      ...added,
+      change: {
+        action: "workflow.mode_changed",
+        typeId: "0198f2c4-7b8e-7a51-9b3c-2f4d6e8a0d02",
+        from: "free",
+        to: "required",
+      },
+    };
+    const known = {
+      ...names,
+      types: [
+        {
+          id: "0198f2c4-7b8e-7a51-9b3c-2f4d6e8a0d02",
+          key: "episode",
+          name: null,
+          position: 0,
+          archivedAt: null,
+        },
+      ],
+    };
+    expect(words(describeChange(en.t, setting, known, false))).toBe(
+      "Changed the workflow setting of Episode from Free to Required",
+    );
+    expect(words(describeChange(ar.t, setting, known, false))).toBe(
+      "غيّر إعداد سير عمل النوع حلقة من بلا سير عمل إلى إلزامي",
+    );
+    expect(words(describeChange(en.t, setting, names, false))).toBe(
+      "Changed the workflow setting of an item type from Free to Required",
+    );
     const passed: AccessHistoryEntry = {
       ...changed,
       subjectType: "organization",

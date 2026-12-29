@@ -24,6 +24,7 @@ import { noNul } from "../contracts/search.ts";
 import { id, timestamp } from "./common.ts";
 import { workspaceLabel } from "./workspaces.ts";
 import { defineRoutes } from "./routes.ts";
+import { workflowMode } from "./workflows.ts";
 
 const itemParams = z.strictObject({ itemId: id });
 
@@ -115,6 +116,21 @@ export const itemRoutes = defineRoutes({
     schema: {
       body: z.strictObject({ items: itemInputs }),
       response: { 201: z.object({ items: z.array(item) }) },
+    },
+  },
+
+  /**
+   * Whether an item the caller creates now, of this type and in this
+   * programme, starts a workflow: never, if they ask for it, or always. The
+   * answer is for the workspace the request names, which would be the item's
+   * home. For whoever may create items.
+   */
+  getNewItemWorkflow: {
+    method: "GET",
+    url: "/api/items/new/workflow",
+    schema: {
+      querystring: z.strictObject({ typeId: id, programmeId: id.optional() }),
+      response: { 200: z.object({ mode: workflowMode }) },
     },
   },
 

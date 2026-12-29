@@ -1,0 +1,134 @@
+// Running workflows (module contract, section 14; #173): the one a new item
+// starts, in the transaction that creates the item. So far the "create" step
+// is finished and the next one waits; nothing moves an item on yet.
+import { randomUUID } from "node:crypto";
+import { WORKFLOW_ERRORS } from "@mediaapp/shared";
+import { sql } from "drizzle-orm";
+import type { Transaction } from "../db/client.ts";
+import {
+  type WORKFLOW_PERFORMERS,
+  workflowRunSteps,
+  workflowRuns,
+} from "../db/schema.ts";
+import { CoreError } from "../errors.ts";
+import { type WorkflowSubject, workflowFor } from "./type-settings.ts";
+
+/** The outcome `core/create` reports. */
+const CREATED = "created";
+
+/** The run a new item starts. */
+export interface NewRun {
+  definitionId: string;
+  version: number;
+  /** Whether a step comes after "create". */
+  continues: boolean;
+}
+
+/**
+ * The run that an item `userId` is about to create starts, or undefined when
+ * it starts none: its type is free, or optional and `wanted` is false. The
+ * "create" step of the workflow must allow the person; owners and admins are
+ * no exception. Otherwise it refuses with
+ * `error.workflow.create_not_allowed`. It writes nothing, so it is asked
+ * before the item is written.
+ */
+export async function newRun(
+  tx: Transaction,
+  orgId: string,
+  userId: string,
+  subject: WorkflowSubject,
+  wanted: boolean,
+): Promise<NewRun | undefined> {
+  const applies = await workflowFor(tx, orgId, subject);
+  if (!applies || !(applies.required || wanted)) return undefined;
+  const { definitionId, version } = applies;
+  const { rows } = await tx.execute<{
+    performer: (typeof WORKFLOW_PERFORMERS)[number] | null;
+    in_team: boolean;
+    person: string | null;
+    continues: boolean;
+  }>(
+    sql`select s.performer,
+               exists (
+                 select 1 from core.team_member m
+                   join core.team t
+                     on t.org_id = m.org_id and t.id = m.team_id
+                    and t.archived_at is null
+                  where m.org_id = s.org_id and m.team_id = s.team_id
+                    and m.user_id = ${userId}
+               ) as in_team,
+               coalesce((
+                 select p.user_id from core.workflow_step_people p
+                  where p.org_id = s.org_id
+                    and p.definition_id = s.definition_id
+                    and p.version = s.version and p.position = s.position
+                    and p.programme_id = ${subject.programmeId}::uuid
+               ), s.user_id) as person,
+               exists (
+                 select 1 from core.workflow_steps n
+                  where n.org_id = s.org_id
+                    and n.definition_id = s.definition_id
+                    and n.version = s.version and n.position = 2
+               ) as continues
+          from core.workflow_steps s
+         where s.org_id = ${orgId} and s.definition_id = ${definitionId}
+           and s.version = ${version} and s.position = 1`,
+  );
+  const [step] = rows;
+  const allowed =
+    step !== undefined &&
+    (step.performer === "anyone" ||
+      (step.performer === "team" && step.in_team) ||
+      (step.performer === "person" && step.person === userId));
+  if (!allowed) {
+    throw new CoreError(WORKFLOW_ERRORS.createNotAllowed, 403, {
+      typeId: subject.typeId,
+    });
+  }
+  return { definitionId, version, continues: step.continues };
+}
+
+/**
+ * Starts the runs of items that `userId` has just created in `tx`: "create"
+ * is finished by them, and the next step waits. A workflow of "create" alone
+ * is done at once.
+ */
+export async function startRuns(
+  tx: Transaction,
+  orgId: string,
+  userId: string,
+  started: readonly { itemId: string; run: NewRun }[],
+): Promise<void> {
+  if (started.length === 0) return;
+  const runs = started.map((one) => ({ ...one, runId: randomUUID() }));
+  const now = sql`now()`;
+  await tx.insert(workflowRuns).values(
+    runs.map(({ itemId, runId, run }) => ({
+      id: runId,
+      orgId,
+      itemId,
+      definitionId: run.definitionId,
+      version: run.version,
+      state: run.continues ? ("running" as const) : ("done" as const),
+      position: run.continues ? 2 : 1,
+      endedAt: run.continues ? null : now,
+    })),
+  );
+  await tx.insert(workflowRunSteps).values(
+    runs.flatMap(({ itemId, runId, run }) => [
+      {
+        orgId,
+        runId,
+        itemId,
+        position: 1,
+        state: "done" as const,
+        assigneeId: userId,
+        outcome: CREATED,
+        finishedAt: now,
+      },
+      ...(run.continues
+        ? [{ orgId, runId, itemId, position: 2, state: "waiting" as const }]
+        : []),
+    ]),
+  );
+}

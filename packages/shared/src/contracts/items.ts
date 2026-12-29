@@ -133,6 +133,12 @@ export const itemInput = z.strictObject({
   episode: episode.nullable().optional(),
   madeFromId: id.nullable().optional(),
   madeFromKindId: id.nullable().optional(),
+  /**
+   * Starts the workflow of a type that is optional in the item's home
+   * workspace. A required one starts in any case, and a type that is free
+   * has none to start.
+   */
+  startWorkflow: z.boolean().optional(),
 });
 export type ItemInput = z.input<typeof itemInput>;
 
@@ -291,6 +297,11 @@ export interface Items {
    * they commit or roll back with the module's own rows. Get the capability
    * before opening the transaction, await this call before the transaction's
    * next query, and let an error it throws end the transaction.
+   *
+   * The workflow that applies to the item starts with it (section 14):
+   * always when it is required, and with `startWorkflow` when it is
+   * optional. Its "create" step says who may create the item; anyone else is
+   * refused with `error.workflow.create_not_allowed`, which names the type.
    */
   create(input: ItemInput, tx?: object): Promise<Item>;
   /** Up to 500 items in one transaction: all are created, or none. */

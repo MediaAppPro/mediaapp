@@ -1771,6 +1771,176 @@ export const workflowTypeSettings = coreSchema
   )
   .enableRLS();
 
+/** What a run can be. So far only `running` and `done` are written. */
+export const WORKFLOW_RUN_STATES = [
+  "running",
+  "done",
+  "rejected",
+  "cancelled",
+] as const;
+
+/**
+ * Who sees a row of a workflow run: whoever sees its item. The policies of
+ * `core.items` apply to the subquery, so a run is seen as its item is, also
+ * once a member sees only some items (#107).
+ */
+const seenWithItem = (table: { orgId: AnyPgColumn; itemId: AnyPgColumn }) =>
+  sql`${table.orgId} = ${currentOrg} and exists (select 1 from core.items i where i.org_id = ${table.orgId} and i.id = ${table.itemId})`;
+
+/**
+ * The workflow an item goes through (module contract, section 14; #173),
+ * written in the transaction that creates the item and removed with it. It
+ * names the version of the definition it started with. No policy allows an
+ * update, so a run never moves to another one.
+ */
+export const workflowRuns = coreSchema
+  .table(
+    "workflow_runs",
+    {
+      id: uuid("id").notNull(),
+      orgId: uuid("org_id")
+        .notNull()
+        .references(() => organization.orgId, { onDelete: "cascade" }),
+      itemId: uuid("item_id").notNull(),
+      definitionId: uuid("definition_id").notNull(),
+      version: integer("version").notNull(),
+      state: text("state", { enum: WORKFLOW_RUN_STATES }).notNull(),
+      /** The step the item is at; the last one once the run has ended. */
+      position: integer("position").notNull(),
+      startedAt: timestamp("started_at", { withTimezone: true })
+        .notNull()
+        .defaultNow(),
+      endedAt: timestamp("ended_at", { withTimezone: true }),
+    },
+    (table) => [
+      primaryKey({ columns: [table.orgId, table.id] }),
+      // For the key of `workflow_run_steps`: its rows name the run's item.
+      unique("workflow_runs_item_unique").on(
+        table.orgId,
+        table.id,
+        table.itemId,
+      ),
+      foreignKey({
+        name: "workflow_runs_item_fk",
+        columns: [table.orgId, table.itemId],
+        foreignColumns: [items.orgId, items.id],
+      }).onDelete("cascade"),
+      foreignKey({
+        name: "workflow_runs_version_fk",
+        columns: [table.orgId, table.definitionId, table.version],
+        foreignColumns: [
+          workflowVersions.orgId,
+          workflowVersions.definitionId,
+          workflowVersions.version,
+        ],
+      }),
+      index("workflow_runs_item_idx").on(table.orgId, table.itemId),
+      uniqueIndex("workflow_runs_running_unique")
+        .on(table.orgId, table.itemId)
+        .where(sql`${table.state} = 'running'`),
+      check(
+        "workflow_runs_state",
+        sql`${table.state} in ('running', 'done', 'rejected', 'cancelled')`,
+      ),
+      check("workflow_runs_position", sql`${table.position} >= 1`),
+      check(
+        "workflow_runs_ended",
+        sql`(${table.endedAt} is null) = (${table.state} = 'running')`,
+      ),
+      pgPolicy("workflow_runs_read", {
+        for: "select",
+        using: seenWithItem(table),
+      }),
+      pgPolicy("workflow_runs_insert", {
+        for: "insert",
+        withCheck: sql`${table.orgId} = ${currentOrg}`,
+      }),
+    ],
+  )
+  .enableRLS();
+
+/** What a step of a run can be. So far only `waiting` and `done` are written. */
+export const WORKFLOW_RUN_STEP_STATES = [
+  "waiting",
+  "claimed",
+  "done",
+  "skipped",
+  "returned",
+  "failed",
+] as const;
+
+/**
+ * The steps an item has been at: one row each time it reaches a step, at
+ * most one of them unfinished. Seen and removed with the item, as the run.
+ */
+export const workflowRunSteps = coreSchema
+  .table(
+    "workflow_run_steps",
+    {
+      id: uuid("id").notNull().defaultRandom(),
+      orgId: uuid("org_id")
+        .notNull()
+        .references(() => organization.orgId, { onDelete: "cascade" }),
+      runId: uuid("run_id").notNull(),
+      itemId: uuid("item_id").notNull(),
+      /** The step's place in the run's version, from 1. */
+      position: integer("position").notNull(),
+      state: text("state", { enum: WORKFLOW_RUN_STEP_STATES }).notNull(),
+      /** Who does it or did it; null while nobody has it. */
+      assigneeId: uuid("assignee_id").references(() => user.id, {
+        onDelete: "set null",
+      }),
+      /** What the step type reported, such as `created`. */
+      outcome: text("outcome"),
+      enteredAt: timestamp("entered_at", { withTimezone: true })
+        .notNull()
+        .defaultNow(),
+      finishedAt: timestamp("finished_at", { withTimezone: true }),
+    },
+    (table) => [
+      primaryKey({ columns: [table.orgId, table.id] }),
+      foreignKey({
+        name: "workflow_run_steps_run_fk",
+        columns: [table.orgId, table.runId, table.itemId],
+        foreignColumns: [
+          workflowRuns.orgId,
+          workflowRuns.id,
+          workflowRuns.itemId,
+        ],
+      }).onDelete("cascade"),
+      index("workflow_run_steps_run_idx").on(
+        table.orgId,
+        table.runId,
+        table.enteredAt,
+      ),
+      uniqueIndex("workflow_run_steps_open_unique")
+        .on(table.orgId, table.runId)
+        .where(sql`${table.finishedAt} is null`),
+      check("workflow_run_steps_position", sql`${table.position} >= 1`),
+      check(
+        "workflow_run_steps_state",
+        sql`${table.state} in ('waiting', 'claimed', 'done', 'skipped', 'returned', 'failed')`,
+      ),
+      check(
+        "workflow_run_steps_finished",
+        sql`(${table.finishedAt} is null) = (${table.state} in ('waiting', 'claimed'))`,
+      ),
+      check(
+        "workflow_run_steps_outcome",
+        sql`${table.outcome} is null or ${table.finishedAt} is not null`,
+      ),
+      pgPolicy("workflow_run_steps_read", {
+        for: "select",
+        using: seenWithItem(table),
+      }),
+      pgPolicy("workflow_run_steps_insert", {
+        for: "insert",
+        withCheck: sql`${table.orgId} = ${currentOrg}`,
+      }),
+    ],
+  )
+  .enableRLS();
+
 // What an access change was made to, declared once in shared.
 export { ACCESS_SUBJECTS, type AccessSubject } from "@mediaapp/shared";
 

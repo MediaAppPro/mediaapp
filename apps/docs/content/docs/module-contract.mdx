@@ -515,6 +515,11 @@ present; modules use it without listing it under `uses`. It offers:
 by passing that transaction, so an item and the module's rows about it are
 saved together or not at all (section 6).
 
+Creating an item starts its workflow when that is required, or optional and
+asked for with `startWorkflow` (section 14). A person whom the "create" step
+does not allow is refused with `error.workflow.create_not_allowed`. This holds
+for a module's call as for any other.
+
 Its HTTP side is the capability route `/api/items/...`, registered by core.
 
 **Reading items in a query.** Core publishes a read-only view of items,
@@ -711,6 +716,9 @@ organizations and no rows visible outside a transaction.
   `workspace.members.manage` there. It counts only while the type's own
   definition is on. A definition for the type in one programme, while on, wins
   and is always required.
+- A workflow starts in the transaction that creates its item, also when that
+  is a module's own. "Create" is finished by the creator, and the next step
+  waits. A rollback leaves no trace of it.
 
 ### Step types
 
@@ -976,8 +984,8 @@ Enough to build the first module on, and no more:
 7. Job registration with the three `whenDisabled` policies.
 8. `defineWebModule`, the bootstrap response and lazy routes.
 
-Workflow step types, definition versioning and the disable check follow when
-the workflow engine is built.
+Moving an item through its workflow and the disable check follow with the rest
+of the workflow engine.
 
 ## 20. Workspaces
 
