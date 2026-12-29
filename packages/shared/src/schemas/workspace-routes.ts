@@ -38,7 +38,7 @@ const workspaceNumber = z
   .transform(Number)
   .pipe(z.number().int().min(0).max(2_147_483_647));
 
-const workspaceParams = z.strictObject({ number: workspaceNumber });
+export const workspaceParams = z.strictObject({ number: workspaceNumber });
 const memberParams = z.strictObject({ number: workspaceNumber, userId: id });
 const teamParams = z.strictObject({ number: workspaceNumber, teamId: id });
 const roleParams = z.strictObject({ roleId: id });

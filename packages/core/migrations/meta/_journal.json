@@ -330,6 +330,20 @@
       "when": 1798474503129,
       "tag": "0046_workflow_definitions_rls",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1798552449715,
+      "tag": "0047_workflow_type_settings",
+      "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1798552450736,
+      "tag": "0048_workflow_type_settings_rls",
+      "breakpoints": true
     }
   ]
 }

@@ -932,7 +932,7 @@ describe("workflow definitions", () => {
       ]);
     });
 
-    it("forces Row-Level Security on the four tables", async () => {
+    it("forces Row-Level Security on every workflow table", async () => {
       const { rows } = await db().execute(
         sql`select relname from pg_class
              where relnamespace = 'core'::regnamespace
@@ -940,7 +940,9 @@ describe("workflow definitions", () => {
                and relrowsecurity and relforcerowsecurity
              order by relname`,
       );
-      expect(rows.map(({ relname }) => relname)).toEqual([...TABLES].sort());
+      expect(rows.map(({ relname }) => relname)).toEqual(
+        [...TABLES, "workflow_type_settings"].sort(),
+      );
     });
 
     it("never changes or removes a version or its steps, for anyone", async () => {

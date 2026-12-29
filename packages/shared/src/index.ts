@@ -124,12 +124,15 @@ export type {
 export {
   WORKFLOW_ERRORS,
   WORKFLOW_EXCEPTIONS_MAX,
+  WORKFLOW_MODES,
   WORKFLOW_PERMISSIONS,
   WORKFLOW_STEPS_MAX,
   workflowRoutes,
+  workflowSettingRoutes,
 } from "./schemas/workflows.ts";
 export type {
   Workflow,
+  WorkflowMode,
   WorkflowPerformerInput,
   WorkflowProblem,
   WorkflowProblemCode,
@@ -137,6 +140,7 @@ export type {
   WorkflowStepInput,
   WorkflowStepTypeInfo,
   WorkflowSummary,
+  WorkflowTypeSetting,
 } from "./schemas/workflows.ts";
 export { toValidationIssues, validationIssues } from "./schemas/issues.ts";
 export type { SchemaIssue } from "./schemas/issues.ts";

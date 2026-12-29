@@ -6,7 +6,7 @@ description: Workflow definitions, the page that edits them, their versions, the
 A **workflow** is the ordered list of steps an item goes through, such as
 create, edit and approve. An item type has one definition, and one more for
 each programme that needs its own. So far definitions can be saved and turned
-on; no item starts on one yet.
+on, and each workspace can set which types use them; no item starts on one yet.
 
 Reading and changing definitions needs the permission `workflows.manage`, which
 owners and admins hold.
@@ -103,6 +103,34 @@ a person gone. If anything is missing, nothing changes and the answer is
 | `return_not_earlier`                              | An approval returns to itself or to a later step                                                |
 | `return_not_allowed`                              | A step that is not an approval has a `returnTo`                                                 |
 
+## The setting in each workspace
+
+In each workspace, an item type uses its workflow in one of three ways:
+
+| Mode       | What it means                               |
+| ---------- | ------------------------------------------- |
+| `free`     | No workflow. This is the default            |
+| `optional` | The person who creates the item chooses     |
+| `required` | Every new item of the type has the workflow |
+
+A workspace's managers, who hold `workspace.members.manage` there, read and set
+it for their own workspace. Owners and admins do so in every workspace.
+
+A type can be optional or required only while its own definition is on;
+otherwise the answer is `error.workflow.type_off`. If that definition is turned
+off later, the setting is kept and the type behaves as free until it is on
+again.
+
+Which definition applies to an item:
+
+1. The one for its type in its programme, while it is on. It is always required,
+   whatever the workspace set.
+2. Otherwise the type's own, while it is on, with the setting of the item's home
+   workspace.
+3. Otherwise none.
+
+There is no page for the setting yet, only the API routes.
+
 ## API routes
 
 | Route                                   | Purpose                                                                         |
@@ -116,3 +144,11 @@ a person gone. If anything is missing, nothing changes and the answer is
 
 A second definition for the same type and programme is refused with
 `error.workflow.exists`.
+
+The setting is under the workspace, named by its number. Whoever may not manage
+that workspace gets `error.workspace.not_member`, whether it exists or not.
+
+| Route                                                                         | Purpose                                                                            |
+| ----------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `GET /api/organizations/current/workspaces/:number/workflow-settings`         | The `mode` of every item type, and in `available` whether its own definition is on |
+| `PUT /api/organizations/current/workspaces/:number/workflow-settings/:typeId` | Set the mode of one type: `{ "mode": "required" }`                                 |

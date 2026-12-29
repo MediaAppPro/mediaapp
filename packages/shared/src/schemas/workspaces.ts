@@ -19,7 +19,10 @@ export type PermissionScope = (typeof PERMISSION_SCOPES)[number];
 
 /** The workspace-scoped permissions core declares itself. */
 export const WORKSPACE_PERMISSIONS = {
-  /** Add, remove and change the role of a workspace's members. */
+  /**
+   * Add, remove and change the role of a workspace's members, and set how
+   * each item type uses its workflow there (#173).
+   */
   manageMembers: "workspace.members.manage",
 } as const;
 
