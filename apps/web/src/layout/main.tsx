@@ -157,6 +157,9 @@ const workflowStarts: Partial<Record<LayoutPage, WorkflowStart>> = {
   "item-workflow-assign": "approval",
   "item-workflow-approval": "mine",
   "item-workflow-rejected": "rejected",
+  "item-workflow-exceptions": "mine",
+  "item-workflow-give": "mine",
+  "item-workflow-lift": "rejected",
 };
 const workflowStart = workflowStarts[page];
 /** `?trouble=late` or `offline`: the viewer's first change fails. */
@@ -776,7 +779,8 @@ const inside: Partial<Record<LayoutPage, Inside>> = {
     api: "answer",
   },
   // Its workflow: a step to take; the dialogs that name who does a step, and
-  // that ask why an approval returns the item; and one that was rejected.
+  // that ask why an approval returns the item; one that was rejected; and a
+  // manager's exceptions, in their menu and two of their dialogs.
   "item-workflow": {
     path: `/items/${item.id}`,
     bootstrap: owner(ALL),
@@ -793,6 +797,21 @@ const inside: Partial<Record<LayoutPage, Inside>> = {
     api: "answer",
   },
   "item-workflow-rejected": {
+    path: `/items/${item.id}`,
+    bootstrap: owner(ALL),
+    api: "answer",
+  },
+  "item-workflow-exceptions": {
+    path: `/items/${item.id}`,
+    bootstrap: owner(ALL),
+    api: "answer",
+  },
+  "item-workflow-give": {
+    path: `/items/${item.id}`,
+    bootstrap: owner(ALL),
+    api: "answer",
+  },
+  "item-workflow-lift": {
     path: `/items/${item.id}`,
     bootstrap: owner(ALL),
     api: "answer",
@@ -936,6 +955,11 @@ if (root && app) {
   if (params.get("open") !== "no") {
     if (page === "item-workflow-assign") press("[data-assign]");
     if (page === "item-workflow-approval") press("[data-outcome=return]");
+    if (page === "item-workflow-exceptions") press("[data-exceptions]");
+    if (page === "item-workflow-give" || page === "item-workflow-lift") {
+      const kind = page.slice("item-workflow-".length);
+      press("[data-exceptions]", () => press(`[data-exception-kind=${kind}]`));
+    }
   }
   if (page === "team-add") press("[data-add-members]");
   if (page === "workflow-problems") press("[data-workflow-switch]");

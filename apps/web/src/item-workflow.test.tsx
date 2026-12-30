@@ -6,6 +6,7 @@ import {
   type ItemWorkflowOpenStep,
   type ItemWorkflowStep,
   type Locale,
+  WORKFLOW_EXCEPTION_KINDS,
   WORKFLOW_STEP_ERRORS,
   WORKFLOW_WAITS,
   type WorkflowMoveEntry,
@@ -48,6 +49,7 @@ const stepOf = (
   page: null,
   performer: { kind: "anyone", team: null, userId: null, active: true },
   returnTo: null,
+  skipped: false,
   ...fields,
 });
 const approval = (position: number): ItemWorkflowStep =>
@@ -86,6 +88,7 @@ function runOf(
     state: "running",
     position,
     steps,
+    exceptions: null,
     end: null,
     step: {
       id: id(11),
@@ -107,6 +110,8 @@ const move = (fields: Partial<WorkflowMoveEntry>): WorkflowMoveEntry => ({
   action: "claimed",
   actorId: HASSAN,
   userId: null,
+  fromUserId: null,
+  to: null,
   outcome: null,
   note: null,
   ...fields,
@@ -385,6 +390,54 @@ describe("the workflow on the item page", () => {
     }
   });
 
+  it("shows a skipped step as skipped, and not as done", async () => {
+    const passed = steps.map((step) => ({ ...step, skipped: true }));
+    for (const [locale, skipped, done] of [
+      ["en", "Skipped", "Done"],
+      ["ar", "متجاوَزة", "منجزة"],
+    ] as const) {
+      const html = await shown(runOf({}, { steps: passed }), [], locale);
+      expect(textOf(stepIn(html, 1))).toContain(`|${skipped}|`);
+      expect(textOf(stepIn(html, 1))).not.toContain(done);
+      // Those the item is at, or comes to again, are not.
+      for (const nth of [2, 3]) {
+        expect(textOf(stepIn(html, nth))).not.toContain(skipped);
+      }
+    }
+  });
+
+  it("has the exceptions in a menu, only for who may make them", async () => {
+    const kinds = [...WORKFLOW_EXCEPTION_KINDS];
+    const offered = { stepId: id(11), kinds };
+    expect(buttonsIn(await shown(runOf()))).toEqual([]);
+    expect(buttonsIn(await shown(runOf({}, { exceptions: offered })))).toEqual([
+      "Exceptions",
+    ]);
+    expect(
+      buttonsIn(await shown(runOf({}, { exceptions: offered }), [], "ar")),
+    ).toEqual(["الاستثناءات"]);
+  });
+
+  it("shows a workflow that was cancelled, by whom and why", async () => {
+    const html = await shown(
+      runOf(
+        {},
+        {
+          state: "cancelled",
+          step: null,
+          end: {
+            at: "2026-12-21T10:00:00.000Z",
+            userId: HASSAN,
+            note: "Dropped",
+          },
+        },
+      ),
+    );
+    expect(textOf(html)).toContain("The workflow was cancelled.|Hassan|");
+    expect(textOf(html)).toContain("|Dropped|");
+    expect(textOf(stepIn(html, 2))).not.toContain("Done");
+  });
+
   it("shows a workflow that ended while it was read", async () => {
     const html = await shown(runOf({}, { step: null }));
     expect(textOf(stepIn(html, 2))).toContain("Now");
@@ -440,12 +493,48 @@ describe("the workflow on the item page", () => {
         { action: "passed", position: 3, actorId: null },
         "Step 3, Approve, passed by itself: it was approved with changes before.|",
       ],
+      [
+        {
+          action: "reassigned",
+          userId: ME,
+          fromUserId: HASSAN,
+          note: "He is ill",
+        },
+        "|Exception|Gave step 2, Shoot, to someone else. Now: You. Before: Hassan.|He is ill|",
+      ],
+      [
+        { action: "reassigned", userId: HASSAN },
+        "|Exception|Gave out step 2, Shoot. Now: Hassan.|",
+      ],
+      [
+        { action: "skipped", to: 3, note: "Shot before" },
+        "|Exception|Skipped step 2, Shoot. The item went on to step 3, Approve.|Shot before|",
+      ],
+      [
+        { action: "skipped", position: 3 },
+        "|Exception|Skipped step 3, Approve. The workflow was then done.|",
+      ],
+      [
+        { action: "moved_back", position: 3, to: 2 },
+        "|Exception|Moved the item from step 3, Approve, back to step 2, Shoot|",
+      ],
+      [
+        { action: "lifted", position: 3, to: 1 },
+        "|Exception|Lifted the rejection at step 3, Approve. The item went to step 1, Create.|",
+      ],
+      [
+        { action: "cancelled", note: "Dropped" },
+        "|Exception|Cancelled the workflow at step 2, Shoot|Dropped|",
+      ],
       [{ actorId: null }, "A removed account|"],
     ];
     const entries = cases.map(([fields], n) =>
       move({ ...fields, id: id(40 + n) }),
     );
-    const text = textOf(await shown(runOf(), entries));
+    const english = await shown(runOf(), entries);
+    // Only a manager's exceptions are marked as such.
+    expect(english.match(/data-exception=/g)).toHaveLength(7);
+    const text = textOf(english).replaceAll("| |", "|");
     let from = 0;
     for (const [, words] of cases) {
       const found = text.indexOf(words, from);

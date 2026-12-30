@@ -143,6 +143,7 @@ export type {
   WorkflowTypeSetting,
 } from "./schemas/workflows.ts";
 export {
+  WORKFLOW_EXCEPTION_KINDS,
   WORKFLOW_NOTE_MAX,
   WORKFLOW_STEP_ERRORS,
   WORKFLOW_WAITS,
@@ -152,6 +153,8 @@ export type {
   ItemWorkflow,
   ItemWorkflowOpenStep,
   ItemWorkflowStep,
+  WorkflowExceptionInput,
+  WorkflowExceptionKind,
   WorkflowMoveEntry,
   WorkflowMovePage,
   WorkflowRun,

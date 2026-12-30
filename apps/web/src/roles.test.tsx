@@ -187,7 +187,7 @@ describe("the roles page", () => {
     // The archived role has no column.
     expect(grid).not.toContain("Old desk");
     const manages = grid.match(
-      /<span[^>]*aria-label="Add and remove the workspace&#x27;s members, change their roles, and set which item types use a workflow: Manager"[^>]*>/,
+      /<span[^>]*aria-label="Add and remove the workspace&#x27;s members, change their roles, set which item types use a workflow, and choose who does a step or make exceptions in a workflow: Manager"[^>]*>/,
     )?.[0];
     expect(manages).toContain('aria-checked="true"');
     const reviewerReads = grid.match(

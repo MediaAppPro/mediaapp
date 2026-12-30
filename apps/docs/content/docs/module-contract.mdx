@@ -787,7 +787,8 @@ Core checks this on the server.
 
 - One person at a time holds a step, and only they finish it, with one of the
   outcomes its step type declares. The next step then waits; after the last one
-  the workflow is done. Only core's "approve" moves an item back or rejects it.
+  the workflow is done. Apart from a manager's exceptions, only core's "approve"
+  moves an item back, and only it rejects one.
 - They may give the step back, and it waits again. A step that is always one
   person's is given to them when it starts to wait, and only they take it back.
 - The managers of the item's home workspace, who hold `workspace.members.manage`
@@ -796,8 +797,13 @@ Core checks this on the server.
 - Someone who has left the step's team or the organization can no longer do the
   step, nor give it back. It stays with them, marked as such, until a manager
   acts.
-- Each move is one transaction that locks the running instance, and is recorded
-  with who made it and when.
+- The same managers can make an exception: give a step to anyone who can open the
+  item, also outside the step's team; skip the step; move the item back to an
+  earlier step; lift a rejection and put the item at any step; and cancel the
+  running instance, which keeps the item. Each needs a reason. An item in the trash
+  takes none. A skipped step is shown as skipped, not as done.
+- Each move is one transaction that locks the instance, and is recorded with who
+  made it and when; an exception also with its reason, and from where to where.
 
 ### Disabling a module
 

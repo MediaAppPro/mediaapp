@@ -7,6 +7,8 @@ import {
   type ItemWorkflowOpenStep,
   type ItemWorkflowStep,
   WORKFLOW_NOTE_MAX,
+  type WorkflowExceptionInput,
+  type WorkflowExceptionKind,
   type WorkflowMoveEntry,
   type WorkflowMovePage,
   workflowRunRoutes,
@@ -22,13 +24,24 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
   Textarea,
   useLocale,
 } from "@mediaapp/ui";
 import { Link } from "@tanstack/react-router";
 import type { TFunction } from "i18next";
-import { CheckIcon } from "lucide-react";
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { CheckIcon, ChevronDownIcon, MinusIcon } from "lucide-react";
+import {
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { type Api, ApiError } from "../api.ts";
 import { errorMessage } from "../explain.ts";
@@ -132,6 +145,15 @@ function Note({ text }: { text: string }) {
   );
 }
 
+/** The moves that are a manager's exceptions. */
+const EXCEPTIONAL: ReadonlySet<WorkflowMoveEntry["action"]> = new Set([
+  "reassigned",
+  "skipped",
+  "moved_back",
+  "lifted",
+  "cancelled",
+]);
+
 /** One move in words, and who it is about. */
 function moveText(
   t: TFunction,
@@ -147,7 +169,33 @@ function moveText(
       : id === names.viewerId
         ? t("app.items.history.you")
         : (names.people.get(id) ?? t("app.items.history.member"));
+  const goal = placeOf(t, steps, move.to ?? move.position);
+  const places = { ...place, toNumber: goal.number, toName: goal.name };
   switch (move.action) {
+    case "reassigned":
+      return {
+        who: person(move.actorId),
+        what: t(
+          move.fromUserId === null
+            ? "app.items.workflow.moved.reassigned"
+            : "app.items.workflow.moved.reassigned.from",
+          {
+            ...place,
+            person: isolate(person(move.userId)),
+            from: isolate(person(move.fromUserId)),
+          },
+        ),
+      };
+    case "skipped":
+      return {
+        who: person(move.actorId),
+        what: t(
+          move.to === null
+            ? "app.items.workflow.moved.skipped.last"
+            : "app.items.workflow.moved.skipped",
+          places,
+        ),
+      };
     case "passed":
       return {
         who: t("app.items.workflow"),
@@ -190,7 +238,7 @@ function moveText(
     default:
       return {
         who: person(move.actorId),
-        what: t(`app.items.workflow.moved.${move.action}`, place),
+        what: t(`app.items.workflow.moved.${move.action}`, places),
       };
   }
 }
@@ -230,6 +278,14 @@ function Moves(props: {
                   {t("app.items.list.separator")}
                   {formatMoment(locale, move.at)}
                 </span>
+                {EXCEPTIONAL.has(move.action) ? (
+                  <>
+                    {" "}
+                    <Badge data-exception>
+                      {t("app.items.workflow.exception")}
+                    </Badge>
+                  </>
+                ) : null}
               </span>
               <span className="text-sm break-words text-muted-foreground">
                 {what}
@@ -263,6 +319,7 @@ function Moves(props: {
 type Asked = { stepId: string; position: number } & (
   | { what: "assign"; people: readonly string[] }
   | { what: "finish"; outcome: string; needsNote: boolean }
+  | { what: "exception"; kind: WorkflowExceptionKind }
 );
 
 /** What finishing a step with an outcome does to the item. */
@@ -285,18 +342,187 @@ function consequence(
   );
 }
 
-/** The dialog that names who does a step, or finishes it with a note. */
-function AskDialog(props: {
-  asked: Asked;
+/** What a dialog of the workflow is made of, whatever it asks. */
+function AskForm(props: {
+  title: string;
+  /** What happens to the item. */
+  description: string;
+  failure: unknown;
+  busy: boolean;
+  submit: string;
+  /** What closes it without a change. */
+  close: string;
+  destructive: boolean;
+  onSubmit: () => void;
+  children: ReactNode;
+}) {
+  const { t } = useTranslation();
+  return (
+    <form
+      noValidate
+      className="flex min-inline-0 flex-col gap-6"
+      onSubmit={(event) => {
+        event.preventDefault();
+        props.onSubmit();
+      }}
+    >
+      <DialogHeader>
+        <DialogTitle>{props.title}</DialogTitle>
+        <DialogDescription>{props.description}</DialogDescription>
+      </DialogHeader>
+      {props.failure ? (
+        <Failure>{errorMessage(t, props.failure)}</Failure>
+      ) : null}
+      {props.children}
+      <DialogFooter>
+        <DialogClose
+          disabled={props.busy}
+          render={<Button type="button" variant="secondary" />}
+        >
+          {props.close}
+        </DialogClose>
+        <Button
+          type="submit"
+          variant={props.destructive ? "destructive" : "default"}
+          disabled={props.busy}
+          aria-busy={props.busy}
+        >
+          {props.submit}
+        </Button>
+      </DialogFooter>
+    </form>
+  );
+}
+
+/** What is missing in a field, under it. */
+function Missing({ id, children }: { id: string; children: ReactNode }) {
+  return (
+    <p id={id} role="alert" className="ps-4 text-sm text-destructive">
+      {children}
+    </p>
+  );
+}
+
+/** Where a note or a reason is written. */
+function NoteField(props: {
+  label: string;
+  value: string;
+  required: boolean;
+  missing: boolean;
+  busy: boolean;
+  autoFocus: boolean;
+  field: RefObject<HTMLTextAreaElement | null>;
+  onChange: (value: string) => void;
+}) {
+  const { t } = useTranslation();
+  const id = useId();
+  return (
+    <div className="flex min-inline-0 flex-col gap-2">
+      <label htmlFor={id} className="ps-4 text-sm font-medium">
+        {props.label}
+      </label>
+      <Textarea
+        ref={props.field}
+        id={id}
+        autoFocus={props.autoFocus}
+        value={props.value}
+        {...autoDirection(props.value)}
+        maxLength={WORKFLOW_NOTE_MAX}
+        readOnly={props.busy}
+        aria-required={props.required}
+        {...(props.missing
+          ? { "aria-invalid": true, "aria-describedby": `${id}-missing` }
+          : {})}
+        onChange={(event) => props.onChange(event.currentTarget.value)}
+      />
+      {props.missing ? (
+        <Missing id={`${id}-missing`}>
+          {t("app.error.workflow.note_required")}
+        </Missing>
+      ) : null}
+    </div>
+  );
+}
+
+/** The choice of a person or a step. */
+function PickField(props: {
+  what: "person" | "step";
+  value: string;
+  options: { value: string; label: string }[];
+  missing: boolean;
+  busy: boolean;
+  onChange: (value: string) => void;
+}) {
+  const { t } = useTranslation();
+  const id = useId();
+  const person = props.what === "person";
+  return (
+    <div className="flex min-inline-0 flex-col gap-2">
+      <div>
+        <Choice
+          label={t(
+            person
+              ? "app.workflow.person"
+              : "app.items.workflow.exception.step",
+          )}
+          placeholder={t("app.workflow.choose")}
+          hook={person ? "assignee" : "step"}
+          value={props.value}
+          disabled={props.busy}
+          invalid={props.missing}
+          describedBy={props.missing ? `${id}-missing` : undefined}
+          options={props.options}
+          onChange={props.onChange}
+        />
+      </div>
+      {props.missing ? (
+        <Missing id={`${id}-missing`}>
+          {t(
+            person
+              ? "app.items.workflow.assign.missing"
+              : "app.items.workflow.exception.step.missing",
+          )}
+        </Missing>
+      ) : null}
+    </div>
+  );
+}
+
+/** People to choose from, by name. */
+const personOptions = (
+  t: TFunction,
+  { people }: Names,
+  userIds: readonly string[],
+) =>
+  userIds
+    .map((userId) => ({
+      value: userId,
+      label: people.get(userId) ?? t("app.items.history.member"),
+    }))
+    .sort((a, b) => a.label.localeCompare(b.label));
+
+/** Whom an exception can give the step to: anyone but the one who has it. */
+const givable = ({ people }: Names, open: ItemWorkflowOpenStep | null) =>
+  [...people.keys()].filter(
+    (userId) => !(open?.holder?.active && open.holder.userId === userId),
+  );
+
+interface DialogProps {
   run: Run;
   names: Names;
   busy: boolean;
   failure: unknown;
-  onAssign: (stepId: string, userId: string) => void;
-  onFinish: (stepId: string, outcome: string, note: string) => void;
-}) {
+}
+
+/** The dialog that names who does a step, or finishes it with a note. */
+function AskDialog(
+  props: DialogProps & {
+    asked: Exclude<Asked, { what: "exception" }>;
+    onAssign: (stepId: string, userId: string) => void;
+    onFinish: (stepId: string, outcome: string, note: string) => void;
+  },
+) {
   const { t } = useTranslation();
-  const id = useId();
   const { asked, run, names, busy, failure } = props;
   const [chosen, setChosen] = useState(NONE);
   const [note, setNote] = useState("");
@@ -304,134 +530,228 @@ function AskDialog(props: {
   const field = useRef<HTMLTextAreaElement>(null);
   const step = run.steps.find((one) => one.position === asked.position);
   if (!step) return null;
-  const finishing = asked.what === "finish";
-  const missingText = t(
-    finishing
-      ? "app.error.workflow.note_required"
-      : "app.items.workflow.assign.missing",
-  );
+  if (asked.what === "assign") {
+    return (
+      <AskForm
+        title={t("app.items.workflow.assign")}
+        description={t(
+          "app.items.workflow.assign.description",
+          placeOf(t, run.steps, asked.position),
+        )}
+        failure={failure}
+        busy={busy}
+        submit={t("app.items.workflow.assign.submit")}
+        close={t("app.items.cancel")}
+        destructive={false}
+        onSubmit={() => {
+          if (chosen === NONE) setMissing(true);
+          else props.onAssign(asked.stepId, chosen);
+        }}
+      >
+        <PickField
+          what="person"
+          value={chosen}
+          options={personOptions(t, names, asked.people)}
+          missing={missing}
+          busy={busy}
+          onChange={(value) => {
+            setChosen(value);
+            setMissing(false);
+          }}
+        />
+      </AskForm>
+    );
+  }
+  const name = outcomeName(t, step, asked.outcome);
   return (
-    <form
-      noValidate
-      className="flex min-inline-0 flex-col gap-6"
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (finishing) {
-          const written = note.trim();
-          if (asked.needsNote && written === "") {
-            setMissing(true);
-            field.current?.focus();
-            return;
-          }
-          props.onFinish(asked.stepId, asked.outcome, written);
-        } else if (chosen === NONE) {
+    <AskForm
+      title={name}
+      description={consequence(t, run.steps, step, asked.outcome)}
+      failure={failure}
+      busy={busy}
+      submit={name}
+      close={t("app.items.cancel")}
+      destructive={step.type === APPROVE && asked.outcome === "reject"}
+      onSubmit={() => {
+        const written = note.trim();
+        if (asked.needsNote && written === "") {
           setMissing(true);
-        } else {
-          props.onAssign(asked.stepId, chosen);
+          field.current?.focus();
+          return;
         }
+        props.onFinish(asked.stepId, asked.outcome, written);
       }}
     >
-      <DialogHeader>
-        <DialogTitle>
-          {finishing
-            ? outcomeName(t, step, asked.outcome)
-            : t("app.items.workflow.assign")}
-        </DialogTitle>
-        <DialogDescription>
-          {finishing
-            ? consequence(t, run.steps, step, asked.outcome)
-            : t(
-                "app.items.workflow.assign.description",
-                placeOf(t, run.steps, asked.position),
-              )}
-        </DialogDescription>
-      </DialogHeader>
-      {failure ? <Failure>{errorMessage(t, failure)}</Failure> : null}
-      <div className="flex min-inline-0 flex-col gap-2">
-        {finishing ? (
-          <>
-            <label htmlFor={id} className="ps-4 text-sm font-medium">
-              {t(
-                asked.needsNote
-                  ? "app.items.workflow.note"
-                  : "app.items.workflow.note.optional",
-              )}
-            </label>
-            <Textarea
-              ref={field}
-              id={id}
-              autoFocus
-              value={note}
-              {...autoDirection(note)}
-              maxLength={WORKFLOW_NOTE_MAX}
-              readOnly={busy}
-              aria-required={asked.needsNote}
-              {...(missing
-                ? { "aria-invalid": true, "aria-describedby": `${id}-missing` }
-                : {})}
-              onChange={(event) => {
-                setNote(event.currentTarget.value);
-                setMissing(false);
-              }}
-            />
-          </>
-        ) : (
-          <div>
-            <Choice
-              label={t("app.workflow.person")}
-              placeholder={t("app.workflow.choose")}
-              hook="assignee"
-              value={chosen}
-              disabled={busy}
-              invalid={missing}
-              describedBy={missing ? `${id}-missing` : undefined}
-              options={asked.people
-                .map((userId) => ({
-                  value: userId,
-                  label:
-                    names.people.get(userId) ?? t("app.items.history.member"),
-                }))
-                .sort((a, b) => a.label.localeCompare(b.label))}
-              onChange={(value) => {
-                setChosen(value);
-                setMissing(false);
-              }}
-            />
-          </div>
+      <NoteField
+        label={t(
+          asked.needsNote
+            ? "app.items.workflow.note"
+            : "app.items.workflow.note.optional",
         )}
-        {missing ? (
-          <p
-            id={`${id}-missing`}
-            role="alert"
-            className="ps-4 text-sm text-destructive"
-          >
-            {missingText}
-          </p>
-        ) : null}
-      </div>
-      <DialogFooter>
-        <DialogClose
-          disabled={busy}
-          render={<Button type="button" variant="secondary" />}
-        >
-          {t("app.items.cancel")}
-        </DialogClose>
-        <Button
-          type="submit"
-          variant={
-            finishing && step.type === APPROVE && asked.outcome === "reject"
-              ? "destructive"
-              : "default"
+        value={note}
+        required={asked.needsNote}
+        missing={missing}
+        busy={busy}
+        autoFocus
+        field={field}
+        onChange={(value) => {
+          setNote(value);
+          setMissing(false);
+        }}
+      />
+    </AskForm>
+  );
+}
+
+/** The dialog of a manager's exception: what it does to the item, and why. */
+function ExceptionDialog(
+  props: DialogProps & {
+    asked: Extract<Asked, { what: "exception" }>;
+    onExcept: (stepId: string, exception: WorkflowExceptionInput) => void;
+  },
+) {
+  const { t } = useTranslation();
+  const { asked, run, names, busy, failure } = props;
+  const { kind, position, stepId } = asked;
+  const [chosen, setChosen] = useState(NONE);
+  const [reason, setReason] = useState("");
+  const [tried, setTried] = useState(false);
+  const field = useRef<HTMLTextAreaElement>(null);
+  const picks =
+    kind === "give"
+      ? "person"
+      : kind === "back" || kind === "lift"
+        ? "step"
+        : null;
+  const written = reason.trim();
+  const last = kind === "skip" && position === run.steps.length;
+  return (
+    <AskForm
+      title={t(`app.items.workflow.exception.${kind}`)}
+      description={t(
+        `app.items.workflow.exception.${kind}.${last ? "last" : "what"}`,
+        placeOf(t, run.steps, position),
+      )}
+      failure={failure}
+      busy={busy}
+      submit={t(
+        kind === "give"
+          ? "app.items.workflow.assign.submit"
+          : `app.items.workflow.exception.${kind}`,
+      )}
+      close={t(
+        // "Cancel" alone would not say which of the two it does.
+        kind === "cancel"
+          ? "app.items.workflow.exception.keep"
+          : "app.items.cancel",
+      )}
+      destructive={kind === "cancel"}
+      onSubmit={() => {
+        setTried(true);
+        if (picks !== null && chosen === NONE) return;
+        if (written === "") {
+          field.current?.focus();
+          return;
+        }
+        props.onExcept(
+          stepId,
+          kind === "give"
+            ? { kind, userId: chosen, reason: written }
+            : kind === "back" || kind === "lift"
+              ? { kind, to: Number(chosen), reason: written }
+              : { kind, reason: written },
+        );
+      }}
+    >
+      {picks === null ? null : (
+        <PickField
+          what={picks}
+          value={chosen}
+          options={
+            picks === "person"
+              ? personOptions(t, names, givable(names, run.step))
+              : run.steps
+                  .filter((step) => kind === "lift" || step.position < position)
+                  .map((step) => ({
+                    value: String(step.position),
+                    label: t(
+                      "app.items.workflow.step.place",
+                      placeOf(t, run.steps, step.position),
+                    ),
+                  }))
           }
-          disabled={busy}
-          aria-busy={busy}
-        >
-          {finishing
-            ? outcomeName(t, step, asked.outcome)
-            : t("app.items.workflow.assign.submit")}
-        </Button>
-      </DialogFooter>
-    </form>
+          missing={tried && chosen === NONE}
+          busy={busy}
+          onChange={setChosen}
+        />
+      )}
+      <NoteField
+        label={t("app.items.workflow.note")}
+        value={reason}
+        required
+        missing={tried && written === ""}
+        busy={busy}
+        // The dialog itself goes to its first field, once the menu that opened
+        // it has given the focus back.
+        autoFocus={false}
+        field={field}
+        onChange={setReason}
+      />
+    </AskForm>
+  );
+}
+
+/** The menu of a manager's exceptions; each opens its dialog. */
+function Exceptions(props: {
+  kinds: readonly WorkflowExceptionKind[];
+  busy: boolean;
+  onAsk: (kind: WorkflowExceptionKind, from: HTMLElement | null) => void;
+}) {
+  const { t } = useTranslation();
+  const trigger = useRef<HTMLButtonElement>(null);
+  // The dialog opens once the menu is closed, so the two do not hold the
+  // focus at the same time.
+  const chosen = useRef<WorkflowExceptionKind>(null);
+  return (
+    <DropdownMenu
+      onOpenChangeComplete={(open) => {
+        const kind = chosen.current;
+        chosen.current = null;
+        if (!open && kind) props.onAsk(kind, trigger.current);
+      }}
+    >
+      <DropdownMenuTrigger
+        render={
+          <Button
+            ref={trigger}
+            variant="secondary"
+            disabled={props.busy}
+            data-exceptions
+          />
+        }
+      >
+        {t("app.items.workflow.exceptions")}
+        <ChevronDownIcon aria-hidden="true" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        align="end"
+        className="min-inline-56"
+        aria-label={t("app.items.workflow.exceptions")}
+      >
+        {props.kinds.map((kind) => (
+          <DropdownMenuItem
+            key={kind}
+            variant={kind === "cancel" ? "destructive" : "default"}
+            data-exception-kind={kind}
+            onClick={() => {
+              chosen.current = kind;
+            }}
+          >
+            {t(`app.items.workflow.exception.${kind}`)}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
@@ -579,7 +899,7 @@ export function ItemWorkflow(props: {
       setBusy(false);
     }
   };
-  const ask = (next: Asked, from: HTMLElement) => {
+  const ask = (next: Asked, from: HTMLElement | null) => {
     opener.current = from;
     setFailure(null);
     setAsked((last) => ({ of: next, turn: (last?.turn ?? 0) + 1 }));
@@ -587,9 +907,16 @@ export function ItemWorkflow(props: {
   };
   const params = (stepId: string) => ({ itemId, stepId });
 
-  const state = (position: number) =>
+  // Names that did not load leave nobody to give the step to.
+  const kinds = (run.exceptions?.kinds ?? []).filter(
+    (kind) => kind !== "give" || givable(names, run.step).length > 0,
+  );
+
+  const state = ({ position, skipped }: ItemWorkflowStep) =>
     position < run.position || run.state === "done"
-      ? "done"
+      ? skipped
+        ? "skipped"
+        : "done"
       : position === run.position
         ? "here"
         : "ahead";
@@ -607,7 +934,21 @@ export function ItemWorkflow(props: {
       aria-label={t("app.items.workflow")}
       className="flex flex-col gap-3"
     >
-      <h2 className="text-base font-semibold">{t("app.items.workflow")}</h2>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-base font-semibold">{t("app.items.workflow")}</h2>
+        {run.exceptions && kinds.length > 0 ? (
+          <Exceptions
+            kinds={kinds}
+            busy={busy}
+            onAsk={(kind, from) => {
+              if (!run.exceptions) return;
+              const { stepId } = run.exceptions;
+              const { position } = run;
+              ask({ what: "exception", kind, stepId, position }, from);
+            }}
+          />
+        ) : null}
+      </div>
       {run.end ? (
         <Card>
           <div className="flex flex-col gap-2">
@@ -636,7 +977,7 @@ export function ItemWorkflow(props: {
       <ol className="flex flex-col">
         {run.steps.map((step) => {
           const { position } = step;
-          const at = state(position);
+          const at = state(step);
           const current = run.state === "running" && at === "here";
           const open = current ? run.step : null;
           const name = <bdi>{nameOf(t, step)}</bdi>;
@@ -653,6 +994,8 @@ export function ItemWorkflow(props: {
               >
                 {at === "done" ? (
                   <CheckIcon className="block-3.5 inline-3.5" />
+                ) : at === "skipped" ? (
+                  <MinusIcon className="block-3.5 inline-3.5" />
                 ) : (
                   position
                 )}
@@ -672,6 +1015,8 @@ export function ItemWorkflow(props: {
                     </Badge>
                   ) : run.state === "rejected" && at === "here" ? (
                     <Badge>{t("app.items.workflow.rejected")}</Badge>
+                  ) : at === "skipped" ? (
+                    <Badge>{t("app.items.workflow.step.skipped")}</Badge>
                   ) : at === "done" ? (
                     <span className="sr-only">
                       {t("app.items.workflow.step.done")}
@@ -732,7 +1077,27 @@ export function ItemWorkflow(props: {
             opener.current?.isConnected ? opener.current : false
           }
         >
-          {asked ? (
+          {asked?.of.what === "exception" ? (
+            <ExceptionDialog
+              key={asked.turn}
+              asked={asked.of}
+              run={run}
+              names={names}
+              busy={busy}
+              failure={failure}
+              onExcept={(stepId, exception) =>
+                void change(async () => {
+                  await api(workflowRunRoutes.makeWorkflowException, {
+                    params: params(stepId),
+                    body: exception,
+                  });
+                  // The menu stays, but the item is elsewhere now: the
+                  // keyboard goes on from there.
+                  opener.current = null;
+                })
+              }
+            />
+          ) : asked ? (
             <AskDialog
               key={asked.turn}
               asked={asked.of}

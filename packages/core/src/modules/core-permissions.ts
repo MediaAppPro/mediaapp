@@ -17,7 +17,8 @@ import type { ModuleManifest, PermissionDeclaration } from "./manifest.ts";
  * `workspace.members.manage` lets the holder add, remove and change the role
  * of the members of a workspace (#105, decision 3). Owners and admins hold
  * it in every workspace. The same people set how each item type uses its
- * workflow there (#173).
+ * workflow there, name who does a step, and make the exceptions of a
+ * workflow, for the items at home there (#173).
  *
  * `teams.read` lets every member see all teams and their members;
  * `teams.manage` is for owners and admins (#103). A lead changes the

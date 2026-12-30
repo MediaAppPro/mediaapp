@@ -1,18 +1,20 @@
 // Doing the steps of a running workflow (module contract, section 14; #173):
-// taking a step, giving it back, naming who does it, and finishing it. Each
-// is one transaction that locks the run, checks who may do it, and writes a
-// row of history.
+// taking a step, giving it back, naming who does it, finishing it, and a
+// manager's exceptions. Each is one transaction that locks the run, checks who
+// may do it, and writes a row of history.
 import {
   ITEM_PERMISSIONS,
   type ItemWorkflow,
   type ItemWorkflowOpenStep,
   WORKFLOW_STEP_ERRORS,
   WORKSPACE_PERMISSIONS,
+  type WorkflowExceptionInput,
+  type WorkflowExceptionKind,
   type WorkflowMovePage,
   type WorkflowRun,
   type WorkflowWait,
 } from "@mediaapp/shared";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 import type { Transaction } from "../db/client.ts";
 import {
@@ -73,7 +75,7 @@ async function openStep(
   const { rows } = await tx.execute<OpenStep & Record<string, unknown>>(
     sql`select o.id, o.position, s.step_type as type, s.performer, s.team_id,
                s.return_to, o.state = 'claimed' as held, o.assignee_id as holder_id,
-               case when s.team_id is null
+               case when s.team_id is null or o.by_exception
                     then exists (
                       select 1 from core.membership m
                        where m.org_id = o.org_id and m.user_id = o.assignee_id)
@@ -148,6 +150,8 @@ interface RunStep {
   person_id: string | null;
   person_active: boolean;
   return_to: number | null;
+  /** Whether a manager let the item go past it, the last time it was there. */
+  skipped: boolean;
 }
 
 /** Every step of the version the run `runId` is on, in order. */
@@ -163,7 +167,14 @@ async function stepsOf(
                exists (
                  select 1 from core.membership m
                   where m.org_id = r.org_id and m.user_id = who.id
-               ) as person_active
+               ) as person_active,
+               coalesce((
+                 select o.state = 'skipped' and o.by_exception
+                   from core.workflow_run_steps o
+                  where o.org_id = r.org_id and o.run_id = r.id
+                    and o.position = s.position
+                  order by o.entered_at desc limit 1
+               ), false) as skipped
           from core.workflow_runs r
           join core.items i on i.org_id = r.org_id and i.id = r.item_id
           join core.workflow_steps s
@@ -314,6 +325,41 @@ export function workflowRunsOf(
     };
   };
 
+  /** The exceptions the user may make on a run, as `except` checks them. */
+  const exceptionsOn = async (
+    tx: Transaction,
+    run: { id: string; state: string; position: number; homeId: string },
+    open: OpenStep | undefined,
+  ): Promise<ItemWorkflow["exceptions"]> => {
+    const rejected = run.state === "rejected";
+    if (!(open || rejected) || !(await manages(tx, run.homeId))) return null;
+    if (open) {
+      const kinds: WorkflowExceptionKind[] = ["skip", "cancel"];
+      if (open.position > 1) kinds.unshift("back");
+      if (open.performer !== null) kinds.unshift("give");
+      return { stepId: open.id, kinds };
+    }
+    const stepId = await lastStep(tx, run.id, run.position);
+    return stepId === undefined ? null : { stepId, kinds: ["lift"] };
+  };
+
+  /** The step at `position` of a run, as the item was there last. */
+  const lastStep = async (tx: Transaction, runId: string, position: number) => {
+    const [last] = await tx
+      .select({ id: workflowRunSteps.id })
+      .from(workflowRunSteps)
+      .where(
+        and(
+          eq(workflowRunSteps.orgId, orgId),
+          eq(workflowRunSteps.runId, runId),
+          eq(workflowRunSteps.position, position),
+        ),
+      )
+      .orderBy(desc(workflowRunSteps.enteredAt))
+      .limit(1);
+    return last?.id;
+  };
+
   /** Who ended a run, and what they wrote. */
   const endOf = async (tx: Transaction, runId: string) => {
     const [last] = await tx
@@ -326,7 +372,7 @@ export function workflowRunsOf(
         and(
           eq(workflowHistory.orgId, orgId),
           eq(workflowHistory.runId, runId),
-          eq(workflowHistory.action, "finished"),
+          inArray(workflowHistory.action, ["finished", "skipped", "cancelled"]),
         ),
       )
       .orderBy(desc(workflowHistory.seq))
@@ -346,13 +392,21 @@ export function workflowRunsOf(
     return { userId: created?.userId ?? null, note: null };
   };
 
-  /** What a change is about: the item, its run and the step it is at. */
-  interface Place {
+  /** What a change is about: the item and its run, which is locked. */
+  interface Locked {
     tx: Transaction;
     userId: string;
     itemId: string;
     homeId: string;
-    runId: string;
+    run: {
+      id: string;
+      state: (typeof WORKFLOW_RUN_STATES)[number];
+      position: number;
+    };
+  }
+
+  /** The same with the step the item is at. */
+  interface Place extends Locked {
     step: OpenStep;
     /** Changes the step and records the move, by the user. */
     write: (
@@ -371,15 +425,30 @@ export function workflowRunsOf(
       .set(values)
       .where(and(eq(workflowRuns.orgId, orgId), eq(workflowRuns.id, runId)));
 
+  const record = (
+    { tx, userId, itemId, run }: Locked,
+    position: number,
+    move: WorkflowMove,
+  ) =>
+    tx.insert(workflowHistory).values({
+      orgId,
+      runId: run.id,
+      itemId,
+      position,
+      actorId: userId,
+      ...move,
+    });
+
   /**
-   * Runs `work` on the step `stepId` of an item, with the run locked, and
-   * answers with the workflow after it. The item is locked first, as a change
-   * of the item does, so its programme, home workspace and trash stay as read.
+   * Runs `work` on the run that has the step `stepId` of an item, with the run
+   * locked, and answers with the workflow after it. The item is locked first,
+   * as a change of the item does, so its programme, home workspace and trash
+   * stay as read.
    */
-  const change = async (
+  const locked = async (
     itemId: string,
     stepId: string,
-    work: (place: Place) => Promise<void>,
+    work: (place: Locked) => Promise<void>,
   ): Promise<WorkflowRun> => {
     const userId = await requireReader();
     return ctx.db.tx(async (tx) => {
@@ -404,78 +473,101 @@ export function workflowRunsOf(
         );
       if (!named) throw new CoreError(WORKFLOW_STEP_ERRORS.notFound, 404);
       const { runId } = named;
-      const ofRun = and(
-        eq(workflowRuns.orgId, orgId),
-        eq(workflowRuns.id, runId),
-      );
+      const readRun = () =>
+        tx
+          .select({
+            id: workflowRuns.id,
+            state: workflowRuns.state,
+            position: workflowRuns.position,
+          })
+          .from(workflowRuns)
+          .where(
+            and(eq(workflowRuns.orgId, orgId), eq(workflowRuns.id, runId)),
+          );
       // One change of a run at a time. What it is now is read after the lock.
-      const [run] = await tx
-        .select({ id: workflowRuns.id })
-        .from(workflowRuns)
-        .where(and(ofRun, eq(workflowRuns.state, "running")))
-        .for("update");
+      // The policy lets only a run that can change be locked.
+      const [run] = await readRun().for("update");
       if (!run) throw new CoreError(WORKFLOW_STEP_ERRORS.notRunning, 409);
-      const step = await openStep(tx, orgId, runId, userId);
-      if (step?.id !== stepId) {
-        throw new CoreError(WORKFLOW_STEP_ERRORS.finished, 409);
-      }
-
-      await work({
-        tx,
-        userId,
-        itemId,
-        homeId: item.homeId,
-        runId,
-        step,
-        async write(values, move) {
-          await tx
-            .update(workflowRunSteps)
-            .set(values)
-            .where(
-              and(
-                eq(workflowRunSteps.orgId, orgId),
-                eq(workflowRunSteps.id, stepId),
-              ),
-            );
-          await tx.insert(workflowHistory).values({
-            orgId,
-            runId,
-            itemId,
-            position: step.position,
-            actorId: userId,
-            ...move,
-          });
-        },
-      });
-
-      const [after] = await tx
-        .select({ id: workflowRuns.id, state: workflowRuns.state })
-        .from(workflowRuns)
-        .where(ofRun);
+      await work({ tx, userId, itemId, homeId: item.homeId, run });
+      const [after] = await readRun();
       if (!after) throw new Error("A run does not go while it is locked.");
       return viewOf(after, await openStep(tx, orgId, runId, userId));
     });
   };
 
-  /**
-   * Takes the run to the step at `position`, past each approval that passes by
-   * itself. With no step left there, the workflow is done.
-   */
-  const goTo = async (
-    { tx, runId, itemId, step }: Place,
-    position: number,
+  /** Runs `work` on the step `stepId`, which the item must be at. */
+  const atStep = async (
+    place: Locked,
+    stepId: string,
+    work: (place: Place) => Promise<void>,
   ): Promise<void> => {
-    const ahead = await stepsFrom(tx, orgId, runId, position);
+    const { tx, userId, run } = place;
+    if (run.state !== "running") {
+      throw new CoreError(WORKFLOW_STEP_ERRORS.notRunning, 409);
+    }
+    const step = await openStep(tx, orgId, run.id, userId);
+    if (step?.id !== stepId) {
+      throw new CoreError(WORKFLOW_STEP_ERRORS.finished, 409);
+    }
+    await work({
+      ...place,
+      step,
+      async write(values, move) {
+        await tx
+          .update(workflowRunSteps)
+          .set(values)
+          .where(
+            and(
+              eq(workflowRunSteps.orgId, orgId),
+              eq(workflowRunSteps.id, stepId),
+            ),
+          );
+        await record(place, step.position, move);
+      },
+    });
+  };
+
+  const change = (
+    itemId: string,
+    stepId: string,
+    work: (place: Place) => Promise<void>,
+  ): Promise<WorkflowRun> =>
+    locked(itemId, stepId, (place) => atStep(place, stepId, work));
+
+  /** Puts the item at the step at `position`, whatever that step is. */
+  const enter = async ({ tx, run }: Locked, position: number) => {
+    await moveRun(tx, run.id, { state: "running", position, endedAt: null });
+    await enterSteps(tx, orgId, [run.id]);
+  };
+
+  /**
+   * The way on from the step at `position`: the approvals there that pass by
+   * themselves, and the step after them, if one is left.
+   */
+  const wayFrom = async ({ tx, run }: Locked, position: number) => {
+    const ahead = await stepsFrom(tx, orgId, run.id, position);
     const next = ahead.find(({ passes }) => !passes)?.position;
-    const passed = ahead.filter(
-      (one) => next === undefined || one.position < next,
-    );
+    const passed = ahead
+      .map((one) => one.position)
+      .filter((one) => next === undefined || one < next);
+    return { next, passed };
+  };
+
+  /**
+   * Takes the run along a way, past each approval that passes by itself. With
+   * no step left there, the workflow is done.
+   */
+  const follow = async (
+    place: Place,
+    { next, passed }: Awaited<ReturnType<typeof wayFrom>>,
+  ): Promise<void> => {
+    const { tx, run, itemId, step } = place;
     if (passed.length > 0) {
-      const at = passed.map((one) => ({
+      const at = passed.map((position) => ({
         orgId,
-        runId,
+        runId: run.id,
         itemId,
-        position: one.position,
+        position,
       }));
       await tx.insert(workflowRunSteps).values(
         at.map((one) => ({
@@ -488,18 +580,140 @@ export function workflowRunsOf(
         .insert(workflowHistory)
         .values(at.map((one) => ({ ...one, action: "passed" as const })));
     }
-    await moveRun(
-      tx,
-      runId,
-      next === undefined
-        ? {
-            state: "done",
-            position: passed.at(-1)?.position ?? step.position,
-            endedAt: sql`now()`,
-          }
-        : { position: next },
+    if (next !== undefined) {
+      await enter(place, next);
+      return;
+    }
+    await moveRun(tx, run.id, {
+      state: "done",
+      position: passed.at(-1) ?? step.position,
+      endedAt: sql`now()`,
+    });
+  };
+
+  const goTo = async (place: Place, position: number): Promise<void> =>
+    follow(place, await wayFrom(place, position));
+
+  const requireManager = async ({ tx, homeId }: Locked) => {
+    if (!(await manages(tx, homeId))) {
+      throw new CoreError(WORKFLOW_STEP_ERRORS.notManager, 403);
+    }
+  };
+
+  const moveNotAllowed = () =>
+    new CoreError(WORKFLOW_STEP_ERRORS.moveNotAllowed, 409);
+
+  /** Makes an exception on the step a running workflow is at. */
+  const exceptAt = async (
+    place: Place,
+    exception: Exclude<WorkflowExceptionInput, { kind: "lift" }>,
+  ): Promise<void> => {
+    const { tx, run, step, write } = place;
+    const { reason: note } = exception;
+    const left = { finishedAt: sql`now()`, byException: true };
+    switch (exception.kind) {
+      case "give": {
+        const { userId } = exception;
+        if (step.performer === null) {
+          throw new CoreError(WORKFLOW_STEP_ERRORS.noPerson, 409);
+        }
+        // Every member can open every item, as `core.item_visible()` says.
+        const { rows } = await tx.execute(
+          sql`select 1 from core.membership
+               where org_id = ${orgId} and user_id = ${userId}`,
+        );
+        if (rows.length === 0) {
+          throw new CoreError(WORKFLOW_STEP_ERRORS.cannotOpen, 409);
+        }
+        if (step.held && step.holder_active && step.holder_id === userId) {
+          return;
+        }
+        await write(
+          { state: "claimed", assigneeId: userId, byException: true },
+          {
+            action: "reassigned",
+            details: {
+              userId,
+              ...(step.holder_id ? { from: step.holder_id } : {}),
+              note,
+            },
+          },
+        );
+        return;
+      }
+      case "skip": {
+        const way = await wayFrom(place, step.position + 1);
+        await write(
+          { state: "skipped", ...left },
+          {
+            action: "skipped",
+            details: {
+              ...(way.next === undefined ? {} : { to: way.next }),
+              note,
+            },
+          },
+        );
+        await follow(place, way);
+        return;
+      }
+      case "back": {
+        const { to } = exception;
+        if (to >= step.position) throw moveNotAllowed();
+        await write(
+          { state: "returned", ...left },
+          { action: "moved_back", details: { to, note } },
+        );
+        await enter(place, to);
+        return;
+      }
+      case "cancel":
+        await write(
+          { state: "cancelled", ...left },
+          { action: "cancelled", details: { note } },
+        );
+        await moveRun(tx, run.id, { state: "cancelled", endedAt: sql`now()` });
+    }
+  };
+
+  /**
+   * Lifts the rejection at the step `stepId` and puts the item at the step at
+   * `to`. The steps it then goes past, the rejected one first, are skipped.
+   */
+  const lift = async (
+    place: Locked,
+    stepId: string,
+    { to, reason: note }: { to: number; reason: string },
+  ): Promise<void> => {
+    const { tx, itemId, run } = place;
+    if (
+      run.state !== "rejected" ||
+      (await lastStep(tx, run.id, run.position)) !== stepId
+    ) {
+      throw new CoreError(WORKFLOW_STEP_ERRORS.notRejected, 409);
+    }
+    const steps = await stepsFrom(tx, orgId, run.id, 1);
+    if (!steps.some(({ position }) => position === to)) throw moveNotAllowed();
+    const past = steps.filter(
+      ({ position }) => position >= run.position && position < to,
     );
-    if (next !== undefined) await enterSteps(tx, orgId, [runId]);
+    if (past.length > 0) {
+      await tx.insert(workflowRunSteps).values(
+        past.map(({ position }) => ({
+          orgId,
+          runId: run.id,
+          itemId,
+          position,
+          state: "skipped" as const,
+          byException: true,
+          finishedAt: sql`now()`,
+        })),
+      );
+    }
+    await record(place, run.position, {
+      action: "lifted",
+      details: { to, note },
+    });
+    await enter(place, to);
   };
 
   /** Someone who can no longer do the step holds nothing. */
@@ -570,8 +784,16 @@ export function workflowRunsOf(
                       active: step.person_id === null || step.person_active,
                     },
               returnTo: step.return_to,
+              skipped: step.skipped,
             };
           }),
+          exceptions: trashed
+            ? null
+            : await exceptionsOn(
+                tx,
+                { id, state, position, homeId: found.homeId },
+                open,
+              ),
           end:
             endedAt === null
               ? null
@@ -610,6 +832,8 @@ export function workflowRunsOf(
       const page = rows.slice(0, HISTORY_PAGE);
       const text = (value: unknown) =>
         typeof value === "string" ? value : null;
+      const place = (value: unknown) =>
+        typeof value === "number" ? value : null;
       return {
         entries: page.map(({ id, at, position, action, actorId, details }) => ({
           id,
@@ -618,6 +842,8 @@ export function workflowRunsOf(
           action,
           actorId,
           userId: text(details["userId"]),
+          fromUserId: text(details["from"]),
+          to: place(details["to"]),
           outcome: text(details["outcome"]),
           note: text(details["note"]),
         })),
@@ -648,7 +874,7 @@ export function workflowRunsOf(
       change(itemId, stepId, async (place) => {
         requireHolder(place);
         await place.write(
-          { state: "waiting", assigneeId: null },
+          { state: "waiting", assigneeId: null, byException: false },
           { action: "released" },
         );
       }),
@@ -663,10 +889,9 @@ export function workflowRunsOf(
       stepId: string,
       assigneeId: string,
     ): Promise<WorkflowRun> =>
-      change(itemId, stepId, async ({ tx, homeId, step, write }) => {
-        if (!(await manages(tx, homeId))) {
-          throw new CoreError(WORKFLOW_STEP_ERRORS.notManager, 403);
-        }
+      change(itemId, stepId, async (place) => {
+        const { tx, step, write } = place;
+        await requireManager(place);
         if (step.performer !== "assigned") {
           throw new CoreError(WORKFLOW_STEP_ERRORS.assignNotAllowed, 409);
         }
@@ -678,7 +903,7 @@ export function workflowRunsOf(
         }
         if (step.held && step.holder_id === assigneeId) return;
         await write(
-          { state: "claimed", assigneeId },
+          { state: "claimed", assigneeId, byException: false },
           {
             action: "assigned",
             details: {
@@ -704,7 +929,7 @@ export function workflowRunsOf(
       const types = await available();
       return change(itemId, stepId, async (place) => {
         requireHolder(place);
-        const { tx, runId, step, write } = place;
+        const { tx, run, step, write } = place;
         const declared = types.find(({ type }) => type === step.type)?.step;
         if (!declared?.outcomes.includes(outcome)) {
           throw new CoreError(WORKFLOW_STEP_ERRORS.outcomeUnknown, 409, {
@@ -727,7 +952,7 @@ export function workflowRunsOf(
           },
         );
         if (move === "rejected") {
-          await moveRun(tx, runId, { state: "rejected", endedAt: sql`now()` });
+          await moveRun(tx, run.id, { state: "rejected", endedAt: sql`now()` });
         } else if (move === "back") {
           if (step.return_to === null) {
             throw new Error("A saved approval names the step it returns to.");
@@ -738,5 +963,22 @@ export function workflowRunsOf(
         }
       });
     },
+
+    /**
+     * Makes an exception on the step `stepId`, the one the item is at or was
+     * rejected at. For the managers of the item's home workspace, as `assign`.
+     */
+    except: (
+      itemId: string,
+      stepId: string,
+      exception: WorkflowExceptionInput,
+    ): Promise<WorkflowRun> =>
+      locked(itemId, stepId, async (place) => {
+        await requireManager(place);
+        if (exception.kind === "lift") await lift(place, stepId, exception);
+        else {
+          await atStep(place, stepId, (at) => exceptAt(at, exception));
+        }
+      }),
   };
 }
