@@ -19,6 +19,7 @@ import {
   SEARCH_LIMIT_MAX,
   type Search,
   type SearchResult,
+  type WorkflowMode,
   id as idSchema,
   itemCursor,
   itemFilter,
@@ -50,6 +51,13 @@ import {
 } from "../db/schema.ts";
 import { CoreError } from "../errors.ts";
 import type { ModuleContext, ModuleUser } from "../modules/manifest.ts";
+import {
+  type NewRun,
+  checkChangedSubject,
+  newRun,
+  startRuns,
+} from "../workflows/runs.ts";
+import { workflowFor } from "../workflows/type-settings.ts";
 import {
   type Changes,
   type Homes,
@@ -395,6 +403,47 @@ async function homeWorkspaceFor(
   if (!home) throw new Error("The item's home workspace is missing.");
   if (home.archived) throw new CoreError("error.workspace.archived", 409);
   return home.id;
+}
+
+/**
+ * The runs that new items start, by the item's id: `rows` as they are about
+ * to be written, and `inputs` as they were asked for, in the same order.
+ * Refuses the first item whose workflow does not let `userId` create it.
+ */
+async function newRunsOf(
+  tx: Transaction,
+  orgId: string,
+  userId: string,
+  rows: readonly (typeof items.$inferInsert & { id: string })[],
+  inputs: readonly ItemInput[],
+  batch: boolean,
+): Promise<{ itemId: string; run: NewRun }[]> {
+  // The items of a batch often share a type; each question is asked once.
+  const asked = new Map<string, NewRun | undefined>();
+  const started: { itemId: string; run: NewRun }[] = [];
+  for (const [index, row] of rows.entries()) {
+    const { id: itemId, typeId = null, programmeId = null, workspaceId } = row;
+    if (typeId === null) continue;
+    const wanted = inputs[index]?.startWorkflow === true;
+    const key = `${typeId}:${programmeId}:${wanted}`;
+    if (!asked.has(key)) {
+      const subject = { typeId, programmeId, workspaceId };
+      try {
+        asked.set(key, await newRun(tx, orgId, userId, subject, wanted));
+      } catch (error) {
+        if (batch && error instanceof CoreError) {
+          throw new CoreError(error.code, error.status, {
+            ...error.params,
+            index,
+          });
+        }
+        throw error;
+      }
+    }
+    const run = asked.get(key);
+    if (run) started.push({ itemId, run });
+  }
+  return started;
 }
 
 /**
@@ -807,6 +856,10 @@ async function createItems(
       }
     }
 
+    // Before anything is written, so a refused item leaves nothing behind
+    // even in a module's transaction that goes on.
+    const runs = await newRunsOf(tx, orgId, user.id, rows, inputs, batch);
+
     const inserted = await tx.insert(items).values(rows).returning();
     const byId = new Map(inserted.map((row) => [row.id, row]));
     const created = rows.map(({ id }) => byId.get(id) as ItemRow);
@@ -820,6 +873,7 @@ async function createItems(
         history: changesBetween(NO_FIELDS, fieldValues(row)),
       })),
     );
+    await startRuns(tx, orgId, user.id, runs);
     const homes = await homesOfRows(tx, orgId, created);
     return created.map((row) => toItem(row, homes));
   };
@@ -917,6 +971,15 @@ async function updateItem(
         if (await makesCycle(tx, orgId, itemId, next.madeFromId)) {
           throw refuse("error.item.cycle", 409, { sourceId: next.madeFromId });
         }
+      }
+
+      if (changed("typeId") || changed("programmeId")) {
+        const { typeId, programmeId } = next;
+        await checkChangedSubject(tx, orgId, itemId, row, {
+          typeId,
+          programmeId,
+          workspaceId: row.workspaceId,
+        });
       }
 
       let scope: number | null = null;
@@ -1069,6 +1132,28 @@ export function itemsAdmin(ctx: ModuleContext) {
   const orgId = ctx.org.id;
 
   return {
+    /**
+     * Whether an item the user creates now, of this type and in this
+     * programme, starts a workflow, for the form that creates it: the answer
+     * `create` would act on, and nothing else of the workspace's settings,
+     * which only its managers read.
+     */
+    async workflowOfNew(subject: {
+      typeId: string;
+      programmeId?: string | undefined;
+    }): Promise<WorkflowMode> {
+      await requireUser(ctx, ITEM_PERMISSIONS.create);
+      const applies = await ctx.db.tx(async (tx) =>
+        workflowFor(tx, orgId, {
+          typeId: subject.typeId,
+          programmeId: subject.programmeId ?? null,
+          workspaceId: await homeWorkspaceFor(ctx, tx),
+        }),
+      );
+      if (!applies) return "free";
+      return applies.required ? "required" : "optional";
+    },
+
     async trash(idInput: string): Promise<Item> {
       const user = await requireUser(ctx, ITEM_PERMISSIONS.trash);
       const itemId = parseInput(idSchema, idInput);

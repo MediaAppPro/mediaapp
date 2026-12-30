@@ -6,13 +6,16 @@ import {
   type Role,
   type AccessHistoryEntry,
   type AccessHistoryPage,
+  type ItemListEntry,
   type VisibleWorkspace,
+  WORKFLOW_MODES,
   type WorkspaceMember,
   type WorkspaceTeam,
   workspaceRoutes,
 } from "@mediaapp/shared";
 import type { TFunction } from "i18next";
 import type { Api } from "./api.ts";
+import { entryName } from "./items/data.ts";
 import { isAdmin } from "./module-admin.ts";
 
 export type Workspace = VisibleWorkspace;
@@ -391,6 +394,8 @@ export interface HistoryNames {
   workspaces: readonly Workspace[];
   /** Teams by id, archived ones too (#103). */
   teams?: ReadonlyMap<string, string>;
+  /** Item types, for a change of how one uses its workflow. */
+  types?: readonly ItemListEntry[];
   /**
    * Whether `roles` holds only some roles, as for a team's lead, who reads
    * no list of roles: one missing from it is then "a role", not an
@@ -537,6 +542,16 @@ export function describeChange(
         return t("app.access.changed");
     }
   };
+  const typeName = (id: unknown) => {
+    const found = names.types?.find((one) => one.id === text(id));
+    return isolate(
+      found ? entryName(t, "type", found) : t("app.access.type.unknown"),
+    );
+  };
+  const mode = (value: unknown) => {
+    const known = WORKFLOW_MODES.find((one) => one === value);
+    return isolate(known ? t(`app.workspace.workflows.mode.${known}`) : "");
+  };
   const sentence = (() => {
     if (entry.subjectType === "team") return teamSentence();
     switch (action) {
@@ -582,6 +597,12 @@ export function describeChange(
       case "team.removed":
         return t("app.access.workspace.team_removed", {
           team: teamName(change["teamId"]),
+        });
+      case "workflow.mode_changed":
+        return t("app.access.workspace.workflow_changed", {
+          type: typeName(change["typeId"]),
+          from: mode(change["from"]),
+          to: mode(change["to"]),
         });
       case "role.created":
         return t("app.access.role.created", {

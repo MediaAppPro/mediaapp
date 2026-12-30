@@ -30,6 +30,16 @@ export const WORKFLOW_ERRORS = {
   incomplete: "error.workflow.incomplete",
   /** Optional or required needs the type's own definition, turned on. */
   typeOff: "error.workflow.type_off",
+  /**
+   * The "create" step does not let this person create an item of the type;
+   * `{ typeId }`, and the item's `index` in a batch.
+   */
+  createNotAllowed: "error.workflow.create_not_allowed",
+  /**
+   * With this type or programme a workflow would become required, and the
+   * item has none: only a new item starts one; `{ typeId }`.
+   */
+  newItemRequired: "error.workflow.new_item_required",
 } as const;
 
 /** What can be missing or wrong in a definition. */

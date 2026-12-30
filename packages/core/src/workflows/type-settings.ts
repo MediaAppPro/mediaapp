@@ -17,7 +17,7 @@ import {
 } from "../db/schema.ts";
 import { CoreError } from "../errors.ts";
 import { asWorkspaceUser } from "../workspaces/access.ts";
-import { manageableWorkspace } from "../workspaces/manage.ts";
+import { manageableWorkspace, recordAccess } from "../workspaces/manage.ts";
 
 /** The settings in `workspaceId` of the item types that match `which`. */
 async function readSettings(
@@ -79,7 +79,8 @@ export function listWorkflowSettings(
  * Sets how `typeId` uses its workflow in the workspace numbered `number`.
  * Optional and required need the type's own definition to be on. One turned
  * off at the same moment needs no lock: the setting then stays without
- * effect, as when it is turned off later.
+ * effect, as when it is turned off later. A change is recorded in the
+ * workspace's access history; setting the same mode again is none.
  */
 export function setWorkflowSetting(
   db: Database,
@@ -90,6 +91,11 @@ export function setWorkflowSetting(
 ): Promise<WorkflowTypeSetting> {
   return asWorkspaceUser(db, orgId, actorId, async (tx) => {
     const { workspace } = await manageableWorkspace(tx, orgId, actorId, number);
+    // One change of a setting at a time, so the history names what each
+    // replaced. There is no row to lock while the type is free.
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtextextended(${`core.workflow_type_settings:${orgId}:${workspace.id}:${typeId}`}, 0))`,
+    );
     const [current] = await readSettings(
       tx,
       orgId,
@@ -130,6 +136,14 @@ export function setWorkflowSetting(
           ],
           set: { mode, updatedBy: actorId, updatedAt: sql`now()` },
         });
+    }
+    if (mode !== current.mode) {
+      await recordAccess(tx, orgId, actorId, "workspace", workspace.id, {
+        action: "workflow.mode_changed",
+        typeId,
+        from: current.mode,
+        to: mode,
+      });
     }
     return { ...current, mode };
   });

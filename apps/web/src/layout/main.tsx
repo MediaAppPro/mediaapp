@@ -315,6 +315,32 @@ function fakeApi(mode: "answer" | "wait" | "fail"): Api {
       if (page === "items-empty") return { items: [], nextCursor: null };
       return { items: listed, nextCursor: programmeId ? null : "more" };
     }
+    if (route === itemRoutes.getNewItemWorkflow) {
+      const { typeId, programmeId } = input?.query as {
+        typeId: string;
+        programmeId?: string;
+      };
+      const setting = settings.find((one) => one.typeId === typeId);
+      // The programme has a workflow of its own for the third type.
+      if (programmeId && typeId === types[2]?.id) return { mode: "required" };
+      return { mode: setting?.available ? setting.mode : "free" };
+    }
+    if (route === itemRoutes.createItem) {
+      if (page === "items-type-refused") {
+        const { typeId = "" } = input?.body as { typeId?: string };
+        throw new ApiError(403, WORKFLOW_ERRORS.createNotAllowed, { typeId });
+      }
+      return items[0];
+    }
+    if (route === itemRoutes.updateItem) {
+      // The item has no workflow, and its programme requires one for the
+      // third type.
+      const { typeId } = input?.body as { typeId?: string | null };
+      if (typeId && typeId === types[2]?.id) {
+        throw new ApiError(409, WORKFLOW_ERRORS.newItemRequired, { typeId });
+      }
+      return item;
+    }
     if (route === itemRoutes.getItems) {
       return { items: [...items, ...trashed], missing: [] };
     }
@@ -699,6 +725,14 @@ const inside: Partial<Record<LayoutPage, Inside>> = {
   "items-no-workspace": { path: "/items", bootstrap: nowhere, api: "answer" },
   items: { path: "/items", bootstrap: owner(ALL), api: "answer" },
   "items-empty": { path: "/items", bootstrap: owner(ALL), api: "answer" },
+  // A new item of a type whose workflow names other people to create one.
+  "items-type-refused": {
+    path: "/items",
+    bootstrap: owner(ALL),
+    api: "answer",
+  },
+  // With several workspaces to switch between.
+  "items-workspaces": { path: "/items", bootstrap: several, api: "answer" },
   item: { path: `/items/${item.id}`, bootstrap: owner(ALL), api: "answer" },
   // With several workspaces: its home for an owner, who may move it, and
   // the dialog that moves it; "Another workspace" for a member.
@@ -813,21 +847,36 @@ if (root && app) {
     reload: () => window.location.reload(),
   });
   updates.saw("server");
-  const router = createAppRouter({
-    modules: installed,
-    bootstrap: app.bootstrap,
-    user,
-    signOut: async () => {},
-    api: fakeApi(app.api),
-    loadModuleNames: async () => {},
-    history: createMemoryHistory({ initialEntries: [app.path] }),
-    updates,
-  });
-  createRoot(root).render(
-    <Mode>
-      <App i18n={i18n} router={router} />
-    </Mode>,
-  );
+  const history = createMemoryHistory({ initialEntries: [app.path] });
+  const shown = createRoot(root);
+  const show = async (bootstrap: Bootstrap, switched: boolean) => {
+    const router = createAppRouter({
+      modules: installed,
+      bootstrap,
+      user,
+      signOut: async () => {},
+      api: fakeApi(app.api),
+      loadModuleNames: async () => {},
+      // As the session does it: the app is built anew for the workspace.
+      switchWorkspace: (id) => {
+        const { workspaces } = bootstrap;
+        const chosen = workspaces.find((one) => one.id === id);
+        void show(
+          { ...bootstrap, ...inWorkspace([...workspaces], chosen) },
+          true,
+        );
+      },
+      history,
+      updates,
+    });
+    if (switched) await router.load();
+    shown.render(
+      <Mode>
+        <App i18n={i18n} router={router} />
+      </Mode>,
+    );
+  };
+  void show(app.bootstrap, false);
   if (page === "inbox-panel" || page === "inbox-panel-workspaces") {
     press("[data-inbox-trigger]");
   }
@@ -854,6 +903,22 @@ if (root && app) {
           document.querySelectorAll<HTMLElement>(
             '[data-slot="dropdown-menu-radio-item"]',
           )[1] ?? null,
+      ),
+    );
+  }
+  if (page === "items-type-refused") {
+    // The second type, whose workflow is optional, with its workflow.
+    typeInto("form input", "Studio tour");
+    press("[data-choice=new-type]", () =>
+      press(
+        () =>
+          document.querySelectorAll<HTMLElement>(
+            '[data-slot="dropdown-menu-radio-item"]',
+          )[2] ?? null,
+        () =>
+          press("[data-new-type] [role=switch]", () =>
+            press("form button[type=submit]:not([disabled])"),
+          ),
       ),
     );
   }

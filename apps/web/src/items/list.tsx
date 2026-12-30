@@ -61,6 +61,14 @@ import {
 } from "./labels.ts";
 import { useMorePages } from "./more.ts";
 import { ItemsHeader } from "./nav.tsx";
+import {
+  type AskWorkflow,
+  type NewTypeInput,
+  NewTypeField,
+  askWorkflow,
+  refusesType,
+  useNewType,
+} from "./new-type.tsx";
 
 const route = getRouteApi("/items");
 
@@ -82,14 +90,19 @@ function Header(props: { children?: ReactNode }) {
 }
 
 /** What the form above the list makes an item from. */
-type NewItem = Pick<ItemInput, "title" | "description">;
+type NewItem = Pick<ItemInput, "title" | "description"> & NewTypeInput;
 
 /**
- * A new item from a title, and a description if there is one to write; the
- * rest is set on the item page.
+ * A new item from a title, and a description and a type if there are any;
+ * the rest is set on the item page.
  */
-function CreateItem(props: { onCreate: (input: NewItem) => Promise<void> }) {
+function CreateItem(props: {
+  types: ItemListData["types"];
+  workflowOf: AskWorkflow;
+  onCreate: (input: NewItem) => Promise<void>;
+}) {
   const { t } = useTranslation();
+  const type = useNewType(props.workflowOf);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [busy, setBusy] = useState(false);
@@ -100,18 +113,21 @@ function CreateItem(props: { onCreate: (input: NewItem) => Promise<void> }) {
       className="flex flex-wrap items-start gap-2"
       onSubmit={(event) => {
         event.preventDefault();
-        if (title.trim() === "" || busy) return;
+        if (title.trim() === "" || busy || !type.ready) return;
         setBusy(true);
+        type.refuse(null);
         props
           .onCreate({
             title: title.trim(),
             ...(description.trim() ? { description: description.trim() } : {}),
+            ...type.input,
           })
           .then(() => {
             setTitle("");
             setDescription("");
+            type.reset();
           })
-          .catch(() => {})
+          .catch(type.refuse)
           .finally(() => setBusy(false));
       }}
     >
@@ -133,10 +149,11 @@ function CreateItem(props: { onCreate: (input: NewItem) => Promise<void> }) {
           rows={1}
           onChange={(event) => setDescription(event.currentTarget.value)}
         />
+        <NewTypeField types={props.types} type={type} disabled={busy} />
       </div>
       <Button
         type="submit"
-        disabled={busy || title.trim() === ""}
+        disabled={busy || title.trim() === "" || !type.ready}
         aria-busy={busy}
       >
         <PlusIcon aria-hidden="true" />
@@ -471,6 +488,8 @@ export function ItemList(props: {
   canCreate: boolean;
   onSearch: (search: ItemSearch) => void;
   onCreate: (input: NewItem) => Promise<void>;
+  /** Whether a new item of a type starts a workflow. */
+  workflowOf: AskWorkflow;
   onMore: (
     cursor: string,
   ) => Promise<Pick<ItemListData, "items" | "nextCursor" | "related">>;
@@ -511,12 +530,14 @@ export function ItemList(props: {
       <Header />
       {props.canCreate ? (
         <CreateItem
+          types={data.types}
+          workflowOf={props.workflowOf}
           onCreate={async (input) => {
             setFailure(null);
             try {
               await props.onCreate(input);
             } catch (error) {
-              await refuse(error);
+              if (!refusesType(error)) await refuse(error);
               throw error;
             }
           }}
@@ -590,6 +611,7 @@ export function ItemsPage() {
         await api(itemRoutes.createItem, { body: input });
         await router.invalidate();
       }}
+      workflowOf={askWorkflow(api, workspace?.id)}
       onMore={(cursor) => loadItemPage(api, data.search, cursor)}
     />
   );

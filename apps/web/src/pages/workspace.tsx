@@ -732,6 +732,7 @@ export function WorkspaceMemberList(props: {
             teams: new Map(
               props.data.teams.map(({ id, name: team }) => [id, team] as const),
             ),
+            types: props.data.workflows.map(({ type }) => type),
             viewerId: props.viewerId,
           }}
           withSubject={false}

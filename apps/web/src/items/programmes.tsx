@@ -56,6 +56,21 @@ import { ItemFailure, type Refusal, explainRefusal } from "./failure.tsx";
 import { typeName, autoDirection } from "./labels.ts";
 import { useMorePages } from "./more.ts";
 import { ItemsHeader, WrittenTitle } from "./nav.tsx";
+import {
+  type AskWorkflow,
+  type NewTypeInput,
+  NewTypeField,
+  askWorkflow,
+  refusesType,
+  useNewType,
+} from "./new-type.tsx";
+
+/** What the form on a programme's page makes an item from. */
+interface NewEpisode extends NewTypeInput {
+  title: string;
+  season: number | null;
+  episode: number | null;
+}
 
 const listRoute = getRouteApi("/items/programmes");
 const pageRoute = getRouteApi("/items/programmes/$programmeId");
@@ -353,14 +368,12 @@ function useProposal(
 function AddToProgramme(props: {
   data: ProgrammePageData;
   nextEpisode: (season: number | null) => Promise<number | null>;
-  onAdd: (input: {
-    title: string;
-    season: number | null;
-    episode: number | null;
-  }) => Promise<void>;
+  workflowOf: AskWorkflow;
+  onAdd: (input: NewEpisode) => Promise<void>;
 }) {
   const { t } = useTranslation();
   const { data } = props;
+  const type = useNewType(props.workflowOf);
   const latest = latestSeason(data.seasons);
   const [title, setTitle] = useState("");
   const [season, setSeason] = useState(
@@ -389,6 +402,7 @@ function AddToProgramme(props: {
     title.trim() !== "" &&
     !waiting &&
     !unread &&
+    type.ready &&
     validNumber(season, SEASON_MAX) &&
     validNumber(episode, EPISODE_MAX);
   const hint = useId();
@@ -403,17 +417,19 @@ function AddToProgramme(props: {
           event.preventDefault();
           if (!valid || busy) return;
           setBusy(true);
+          type.refuse(null);
           props
             .onAdd({
               title: title.trim(),
               season: season === "" ? null : Number(season),
               episode: episode === "" ? null : Number(episode),
+              ...type.input,
             })
             .then(() => {
               setTitle("");
               setTyped(null);
             })
-            .catch(() => {})
+            .catch(type.refuse)
             .finally(() => setBusy(false));
         }}
       >
@@ -460,6 +476,9 @@ function AddToProgramme(props: {
           <PlusIcon aria-hidden="true" />
           {t("app.items.create")}
         </Button>
+        <div className="flex basis-full">
+          <NewTypeField types={data.types} type={type} disabled={busy} />
+        </div>
       </form>
       {noneLeft || unread ? (
         <p id={hint} className="ps-4 text-sm text-muted-foreground">
@@ -619,11 +638,9 @@ export function ProgrammeView(props: {
     name?: string;
     episodeNumbering?: EpisodeNumbering;
   }) => Promise<void>;
-  onAdd: (input: {
-    title: string;
-    season: number | null;
-    episode: number | null;
-  }) => Promise<void>;
+  /** Whether a new item of a type starts a workflow in this programme. */
+  workflowOf: AskWorkflow;
+  onAdd: (input: NewEpisode) => Promise<void>;
 }) {
   const { t } = useTranslation();
   const { data, abilities } = props;
@@ -638,7 +655,9 @@ export function ProgrammeView(props: {
       try {
         await step(input);
       } catch (error) {
-        setFailure(await refusalOf(props.api, error));
+        if (!refusesType(error)) {
+          setFailure(await refusalOf(props.api, error));
+        }
         throw error;
       }
     };
@@ -673,6 +692,7 @@ export function ProgrammeView(props: {
           key={`${programme.id}:${added}`}
           data={data}
           nextEpisode={props.nextEpisode}
+          workflowOf={props.workflowOf}
           onAdd={async (input) => {
             await attempt(props.onAdd)(input);
             setAdded((count) => count + 1);
@@ -731,10 +751,9 @@ export function ProgrammePage() {
         });
         await router.invalidate();
       }}
-      onAdd={async ({ title, season, episode }) => {
-        await api(itemRoutes.createItem, {
-          body: { title, programmeId, season, episode },
-        });
+      workflowOf={askWorkflow(api, workspace?.id, programmeId)}
+      onAdd={async (input) => {
+        await api(itemRoutes.createItem, { body: { ...input, programmeId } });
         await router.invalidate();
       }}
     />

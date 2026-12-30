@@ -1,7 +1,8 @@
 // The workflow pages (#173) in a real browser, at the layout page with its
 // made-up server: a whole definition built with the keyboard alone, every
 // refusal shown at the step it is about, and nothing lost by leaving. Also
-// how each item type uses its workflow, on a workspace's page.
+// how each item type uses its workflow, on a workspace's page, and what that
+// means where an item is made.
 import { fileURLToPath } from "node:url";
 import type { WorkflowMode, WorkflowProblem } from "@mediaapp/shared";
 import { type Browser, type Page, chromium } from "playwright-core";
@@ -550,6 +551,266 @@ describe("the item types' workflows on a workspace's page", () => {
           expect(await control.getAttribute("aria-invalid")).toBeNull();
         },
         ROW,
+      );
+    }, 60_000);
+  }
+});
+
+describe("the type of a new item", () => {
+  const CREATE = "POST /api/items";
+  const TYPE = "[data-choice=new-type]";
+  const START = "[data-new-type] [role=switch]";
+  /** Whether the form can be sent. */
+  const ready = (page: Page) =>
+    page
+      .locator(`form:has(${TYPE}) button[type=submit]:not([disabled])`)
+      .waitFor();
+  /** The words the type is read with. */
+  const described = (page: Page) =>
+    page.locator(TYPE).evaluate((own) =>
+      (own.getAttribute("aria-describedby") ?? "")
+        .split(" ")
+        .map((id) => document.getElementById(id)?.textContent)
+        .join(" "),
+    );
+  /** Waits for a new request, and gives what it sent. */
+  const added = async (page: Page, count: number) => {
+    await page.waitForFunction(
+      ([mark, wanted]) => performance.getEntriesByName(mark).length === wanted,
+      [CREATE, count] as const,
+      { timeout: 10_000 },
+    );
+    return (await sent(page, CREATE)) as Record<string, unknown>;
+  };
+  const typeAt = (index: number) => typeSettings[index]?.typeId;
+
+  for (const lng of ["en", "ar"]) {
+    const text = messages[lng] as Record<string, string>;
+    const start = text["app.items.type.workflow.start"] as string;
+    const required = text["app.items.type.workflow.required"] as string;
+
+    it(`offers an optional workflow and announces a required one, in ${lng}`, async () => {
+      await opened(
+        "items",
+        lng,
+        1280,
+        async (page) => {
+          const title = page.getByLabel(
+            text["app.items.create.label"] as string,
+          );
+          const send = async (count: number) => {
+            await title.fill("Studio tour");
+            await ready(page);
+            await title.press("Enter");
+            return added(page, count);
+          };
+          // Without a type, as before.
+          expect(await send(1)).toEqual({ title: "Studio tour" });
+
+          // The third type is free: nothing is said of a workflow.
+          await page.locator(TYPE).focus();
+          await take(page, 3);
+          await page
+            .locator(TYPE)
+            .getByText(text["app.items.type.reel"] as string)
+            .waitFor();
+          expect(await page.locator(START).count()).toBe(0);
+          expect(await page.getByText(required).count()).toBe(0);
+          expect(await send(2)).toEqual({
+            title: "Studio tour",
+            typeId: typeAt(2),
+          });
+
+          // The second is optional: off until it is asked for.
+          await page.locator(TYPE).focus();
+          await take(page, 2);
+          await page.getByRole("switch", { name: start }).waitFor();
+          expect(await send(3)).toEqual({
+            title: "Studio tour",
+            typeId: typeAt(1),
+          });
+          await page.locator(START).waitFor({ state: "detached" });
+          await page.locator(TYPE).focus();
+          await take(page, 2);
+          await reach(page, START);
+          await page.keyboard.press("Space");
+          expect(await send(4)).toEqual({
+            title: "Studio tour",
+            typeId: typeAt(1),
+            startWorkflow: true,
+          });
+
+          // The first is required: it says so, and there is no choice.
+          await page.locator(START).waitFor({ state: "detached" });
+          await page.locator(TYPE).focus();
+          await take(page, 1);
+          await page.getByText(required).waitFor();
+          expect(await described(page)).toBe(required);
+          expect(await page.locator(START).count()).toBe(0);
+          expect(await send(5)).toEqual({
+            title: "Studio tour",
+            typeId: typeAt(0),
+          });
+        },
+        TYPE,
+      );
+    }, 60_000);
+
+    it(`shows a refusal at the type, in ${lng}`, async () => {
+      await opened(
+        "items-type-refused",
+        lng,
+        390,
+        async (page) => {
+          const alert = page.getByRole("alert");
+          await alert.waitFor();
+          expect(await alert.count()).toBe(1);
+          const words = [
+            text["app.error.workflow.create_not_allowed"],
+            text["app.items.type.workflow.without"],
+          ].join(" ");
+          expect(
+            await page
+              .locator("[data-new-type]")
+              .getByRole("alert")
+              .innerText(),
+          ).toBe(words);
+          expect(await page.locator(TYPE).getAttribute("aria-invalid")).toBe(
+            "true",
+          );
+          expect(await described(page)).toBe(words);
+          // What was written stays, and the refusal goes with its reason.
+          expect(
+            await page
+              .getByLabel(text["app.items.create.label"] as string)
+              .inputValue(),
+          ).toBe("Studio tour");
+          await page.locator(START).click();
+          await alert.waitFor({ state: "detached" });
+          expect(
+            await page.locator(TYPE).getAttribute("aria-invalid"),
+          ).toBeNull();
+        },
+        TYPE,
+      );
+    }, 60_000);
+
+    it(`says why an item cannot be given a type later, in ${lng}`, async () => {
+      await opened(
+        "item",
+        lng,
+        1280,
+        async (page) => {
+          const type = page.getByRole("button", {
+            name: `${text["app.items.type"] as string}: `,
+          });
+          const before = await type.getAttribute("aria-label");
+          await type.focus();
+          await take(page, 3);
+          const alert = page.getByRole("alert");
+          await alert.waitFor();
+          expect(await alert.innerText()).toBe(
+            text["app.error.workflow.new_item_required"],
+          );
+          // The item keeps the type it has.
+          expect(await type.getAttribute("aria-label")).toBe(before);
+          // Another type can still be chosen.
+          await type.focus();
+          await take(page, 2);
+          await alert.waitFor({ state: "detached" });
+        },
+        "h1",
+      );
+    }, 60_000);
+
+    it(`asks again after a switch of workspace, in ${lng}`, async () => {
+      await opened(
+        "items-workspaces",
+        lng,
+        1280,
+        async (page) => {
+          const title = page.getByLabel(
+            text["app.items.create.label"] as string,
+          );
+          await title.fill("Studio tour");
+          await page.locator(TYPE).focus();
+          await take(page, 2);
+          await page.locator(START).click();
+          const switcher = page.locator("[data-workspace-switcher]");
+          const before = await switcher.getAttribute("aria-label");
+          await switcher.click();
+          await page.getByRole("menuitemradio").first().click();
+          await page.keyboard.press("Escape");
+          await page.waitForFunction(
+            (name) =>
+              document
+                .querySelector("[data-workspace-switcher]")
+                ?.getAttribute("aria-label") !== name,
+            before,
+            { timeout: 10_000 },
+          );
+          // What was typed stays; the answer of the other workspace does not.
+          expect(await title.inputValue()).toBe("Studio tour");
+          expect(await page.locator(START).count()).toBe(0);
+          await title.press("Enter");
+          expect(await added(page, 1)).toEqual({ title: "Studio tour" });
+        },
+        TYPE,
+      );
+    }, 60_000);
+
+    it(`follows the programme on its page, and is there for an item made from another, in ${lng}`, async () => {
+      await opened(
+        "programme",
+        lng,
+        1280,
+        async (page) => {
+          // Free in the workspace; the programme has a workflow of its own.
+          await page.locator(TYPE).focus();
+          await take(page, 3);
+          await page.getByText(required).waitFor();
+          await page
+            .getByLabel(text["app.items.title.label"] as string)
+            .fill("Opening");
+          await ready(page);
+          await page.keyboard.press("Enter");
+          expect(await added(page, 1)).toMatchObject({
+            title: "Opening",
+            typeId: typeAt(2),
+            programmeId: expect.any(String),
+          });
+        },
+        TYPE,
+      );
+      await opened(
+        "item",
+        lng,
+        1280,
+        async (page) => {
+          await page
+            .getByRole("button", {
+              name: text["app.items.make_from"] as string,
+            })
+            .click();
+          // The dialog starts at the title.
+          await page
+            .getByLabel(text["app.items.title.label"] as string)
+            .fill("Opening");
+          await page.locator(TYPE).focus();
+          await take(page, 2);
+          await page.locator(START).click();
+          await ready(page);
+          await page
+            .getByLabel(text["app.items.title.label"] as string)
+            .press("Enter");
+          expect(await added(page, 1)).toMatchObject({
+            title: "Opening",
+            typeId: typeAt(1),
+            startWorkflow: true,
+            madeFromId: expect.any(String),
+          });
+        },
+        "h1",
       );
     }, 60_000);
   }

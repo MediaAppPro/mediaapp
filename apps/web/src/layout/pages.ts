@@ -47,6 +47,8 @@ export const LAYOUT_PAGES = [
   "items-no-workspace",
   "items",
   "items-empty",
+  "items-type-refused",
+  "items-workspaces",
   "item",
   "item-workspaces",
   "item-move",

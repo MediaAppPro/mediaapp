@@ -23,11 +23,14 @@ most recently changed come first; **Load more** brings the next page. Below
   **Has no source**, and "made from" an item, which lists everything made from
   it at every depth, with the depth shown. That filter is set from an item's
   page.
-- **New item:** type a title above the list, and a description if you want one,
-  and press **Add item**. Everything else is set on the item's page. The new item's home is your current
+- **New item:** type a title above the list, and a description and a type if you
+  want them, and press **Add item**. Everything else is set on the item's page. The new item's home is your current
   workspace. A member who belongs to no workspace does not see the form.
 
 Next to the list are **Programmes** and **Trash**.
+
+Wherever an item is created it can be given a type. A type may have a
+[workflow](/docs/workflows), which then starts with the item.
 
 ### The item page
 
@@ -45,6 +48,9 @@ Next to the list are **Programmes** and **Trash**.
 - A panel for each module that is on and adds one, such as a project's steps.
 - **History:** who changed what, and when, including moves between
   workspaces.
+
+A change of type or programme that would make a [workflow](/docs/workflows) required
+is refused for an item that has none: create a new item of that type instead.
 
 A taken episode number is refused, naming the number and linking to the item
 that holds it.
@@ -301,6 +307,7 @@ reader's own access, and it leaves out items in the trash. Its columns:
 | `GET /api/items`                                      | List items, filtered, a page at a time                          |
 | `POST /api/items`                                     | Create an item                                                  |
 | `POST /api/items/batch`                               | Create up to 500 items: all of them, or none                    |
+| `GET /api/items/new/workflow`                         | Whether a new item of a type starts a workflow                  |
 | `POST /api/items/get`                                 | Up to 500 items by id, with the ids not found                   |
 | `GET /api/items/:itemId`                              | One item                                                        |
 | `PATCH /api/items/:itemId`                            | Change an item; a field left out stays, `null` clears it        |
@@ -362,6 +369,9 @@ POST /api/items/programmes
 POST /api/items
 { "title": "The Evening Table, S1E1", "programmeId": "…", "season": 1, "episode": 1 }
 ```
+
+`startWorkflow` starts the workflow of a type for which it is optional; see
+[Workflows](/docs/workflows).
 
 When one item of a batch is refused, nothing is created, and the refusal
 gives that item's `index`. When two items of the batch claim the same number,

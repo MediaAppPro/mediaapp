@@ -340,6 +340,83 @@ describe("the workflow setting of an item type in a workspace", () => {
     });
   });
 
+  describe("the workspace's history", () => {
+    const historyOf = async (who: string, number: number) =>
+      (await done(who, "GET", `${BASE}/workspaces/${number}/history`))
+        .entries as Record<string, unknown>[];
+    const changed = (typeId: string, from: WorkflowMode, to: WorkflowMode) => ({
+      action: "workflow.mode_changed",
+      typeId,
+      from,
+      to,
+    });
+
+    it("has each change, with who made it, from what and to what", async () => {
+      const typeId = await newType();
+      await define(typeId);
+      const main = await historyOf("Owner", 0);
+      await set("Manager", 1, typeId, "optional");
+      await set("Owner", 1, typeId, "required");
+      await set("Manager", 1, typeId, "free");
+      const entries = (await historyOf("Manager", 1)).slice(0, 3);
+      expect(entries).toMatchObject([
+        {
+          actorId: ids["Manager"],
+          change: changed(typeId, "required", "free"),
+        },
+        {
+          actorId: ids["Owner"],
+          change: changed(typeId, "optional", "required"),
+        },
+        {
+          actorId: ids["Manager"],
+          change: changed(typeId, "free", "optional"),
+        },
+      ]);
+      for (const entry of entries) {
+        expect(entry).toMatchObject({
+          subjectType: "workspace",
+          subjectId: workspaces["Studio"],
+          workspaceNumber: 1,
+        });
+      }
+      // It is Studio's alone.
+      expect(await historyOf("Owner", 0)).toEqual(main);
+    });
+
+    it("has nothing of a mode that was set already, or of a refused change", async () => {
+      const typeId = await newType();
+      const before = await historyOf("Owner", 1);
+      await set("Manager", 1, typeId, "free");
+      expect((await set("Manager", 1, typeId, "required")).statusCode).toBe(
+        409,
+      );
+      await define(typeId);
+      expect((await set("Contributor", 1, typeId, "free")).statusCode).toBe(
+        403,
+      );
+      expect(await historyOf("Owner", 1)).toEqual(before);
+      await set("Manager", 1, typeId, "required");
+      await set("Manager", 1, typeId, "required");
+      expect(await historyOf("Owner", 1)).toHaveLength(before.length + 1);
+    });
+
+    it("names what each of two changes at the same moment replaced", async () => {
+      const typeId = await newType();
+      await define(typeId);
+      await Promise.all([
+        set("Manager", 1, typeId, "optional"),
+        set("Owner", 1, typeId, "required"),
+      ]);
+      const [last, first] = (await historyOf("Owner", 1)).map(
+        ({ change }) => change as { from: string; to: string },
+      );
+      expect(first?.from).toBe("free");
+      expect(last?.from).toBe(first?.to);
+      expect((await settingOf(1, typeId))?.mode).toBe(last?.to);
+    });
+  });
+
   describe("who may use it", () => {
     let typeId: string;
     beforeAll(async () => {

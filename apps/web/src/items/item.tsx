@@ -79,6 +79,14 @@ import {
 } from "./labels.ts";
 import { useMorePages } from "./more.ts";
 import { WrittenTitle } from "./nav.tsx";
+import {
+  type AskWorkflow,
+  type NewTypeInput,
+  NewTypeField,
+  askWorkflow,
+  refusesType,
+  useNewType,
+} from "./new-type.tsx";
 import { type ItemPanelSlot, ItemPanels } from "./panels.tsx";
 
 const route = getRouteApi("/items/$itemId");
@@ -636,13 +644,24 @@ function Derived(props: {
   );
 }
 
-/** "Make a new item from this": a title and how it is made from this one. */
+/** What an item made from this one starts with. */
+interface NewFromItem extends NewTypeInput {
+  title: string;
+  madeFromKindId: string;
+}
+
+/**
+ * "Make a new item from this": a title, how it is made from this one, and a
+ * type if it has one.
+ */
 function MakeFrom(props: {
   item: Item;
   data: ItemPageData;
-  onMake: (title: string, kindId: string) => Promise<void>;
+  workflowOf: AskWorkflow;
+  onMake: (input: NewFromItem) => Promise<void>;
 }) {
   const { t } = useTranslation();
+  const type = useNewType(props.workflowOf);
   const kinds = offered(props.data.kinds);
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState("");
@@ -657,6 +676,7 @@ function MakeFrom(props: {
         if (next) {
           setTitle("");
           setKind(kinds[0]?.id ?? NONE);
+          type.reset();
         }
       }}
     >
@@ -669,12 +689,17 @@ function MakeFrom(props: {
           className="flex flex-col gap-6"
           onSubmit={(event) => {
             event.preventDefault();
-            if (title.trim() === "" || kind === NONE) return;
+            if (title.trim() === "" || kind === NONE || !type.ready) return;
             setBusy(true);
+            type.refuse(null);
             props
-              .onMake(title.trim(), kind)
+              .onMake({
+                title: title.trim(),
+                madeFromKindId: kind,
+                ...type.input,
+              })
               .then(() => setOpen(false))
-              .catch(() => {})
+              .catch(type.refuse)
               .finally(() => setBusy(false));
           }}
         >
@@ -707,6 +732,7 @@ function MakeFrom(props: {
               onChange={setKind}
             />
           </div>
+          <NewTypeField types={props.data.types} type={type} disabled={busy} />
           <DialogFooter>
             <DialogClose
               disabled={busy}
@@ -716,7 +742,9 @@ function MakeFrom(props: {
             </DialogClose>
             <Button
               type="submit"
-              disabled={busy || title.trim() === "" || kind === NONE}
+              disabled={
+                busy || title.trim() === "" || kind === NONE || !type.ready
+              }
               aria-busy={busy}
             >
               {t("app.items.create")}
@@ -920,7 +948,9 @@ export function ItemView(props: {
   onUpdate: (patch: ItemPatch) => Promise<void>;
   /** Moves the item to another workspace, by its id. */
   onMove?: (workspaceId: string) => Promise<void>;
-  onMake: (title: string, kindId: string) => Promise<void>;
+  /** Whether a new item of a type starts a workflow. */
+  workflowOf: AskWorkflow;
+  onMake: (input: NewFromItem) => Promise<void>;
   onTrash: () => Promise<void>;
   onRestore: () => Promise<void>;
   onRemove: () => Promise<void>;
@@ -948,7 +978,7 @@ export function ItemView(props: {
     try {
       await step();
     } catch (error) {
-      await refuse(error);
+      if (!refusesType(error)) await refuse(error);
       throw error;
     }
   };
@@ -972,7 +1002,8 @@ export function ItemView(props: {
         <MakeFrom
           item={item}
           data={data}
-          onMake={(title, kind) => attempt(() => props.onMake(title, kind))()}
+          workflowOf={props.workflowOf}
+          onMake={(input) => attempt(() => props.onMake(input))()}
         />
       ) : null}
       {trashable ? (
@@ -1192,9 +1223,10 @@ export function ItemPage() {
         });
         await router.invalidate();
       }}
-      onMake={async (title, madeFromKindId) => {
+      workflowOf={askWorkflow(api, workspace?.id)}
+      onMake={async (input) => {
         const made = await api(itemRoutes.createItem, {
-          body: { title, madeFromId: itemId, madeFromKindId },
+          body: { ...input, madeFromId: itemId },
         });
         await router.navigate({
           to: "/items/$itemId",

@@ -7,6 +7,7 @@ import type {
   WorkspaceMember,
   WorkspaceRole,
 } from "@mediaapp/shared";
+import { types } from "./items.ts";
 
 const id = (suffix: string) => `0198f2c4-7b8e-7a51-9b3c-2f4d6e8a${suffix}`;
 
@@ -255,6 +256,18 @@ export function accessEntries(self: string): AccessHistoryEntry[] {
         action: "workspace.renamed",
         from: "Documentaries",
         to: "قسم البرامج الوثائقية والإنتاج المشترك",
+      },
+    },
+    {
+      id: id("0a07"),
+      at: at(14),
+      actorId: ZAINAB,
+      ...inWorkspace,
+      change: {
+        action: "workflow.mode_changed",
+        typeId: types[0]?.id ?? "",
+        from: "optional",
+        to: "required",
       },
     },
     {
