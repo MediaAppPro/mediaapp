@@ -17,6 +17,8 @@ import {
 import {
   WORKFLOW_NOTE_MAX,
   WORKSPACE_HEADER,
+  type ItemWorkflow,
+  type WorkflowMovePage,
   type WorkflowRun,
 } from "@mediaapp/shared";
 import { sql } from "drizzle-orm";
@@ -43,6 +45,7 @@ const studio = defineModule({
       performedBy: "person",
       // "return" is here only a word: core moves back for its own approval.
       outcomes: ["done", "cut_short", "return"],
+      page: "/studio/edits",
     }),
     defineWorkflowStep({
       id: "copy",
@@ -224,7 +227,7 @@ describe("doing the steps of a workflow", () => {
 
   const workflowOf = async (itemId: string, who = "Cat") =>
     (await done(who, "GET", `/api/items/${itemId}/workflow`))
-      .workflow as WorkflowRun;
+      .workflow as ItemWorkflow;
 
   interface At {
     itemId: string;
@@ -384,7 +387,7 @@ describe("doing the steps of a workflow", () => {
   describe("taking a step", () => {
     it("is for the members of its team, owners and admins being no exception", async () => {
       const at = await itemWith(byTeam());
-      expect(await workflowOf(at.itemId)).toEqual({
+      expect(await workflowOf(at.itemId)).toMatchObject({
         id: expect.any(String),
         state: "running",
         step: {
@@ -399,7 +402,7 @@ describe("doing the steps of a workflow", () => {
       }
       const run = await made(claim("Ann", at));
       expect(run.step).toMatchObject({ id: at.stepId, holder: holder("Ann") });
-      expect(await workflowOf(at.itemId)).toEqual(run);
+      expect(await workflowOf(at.itemId)).toMatchObject(run);
       expect(await historyOf(at.itemId)).toEqual([
         [2, "claimed", idOf("Ann"), {}],
       ]);
@@ -618,7 +621,7 @@ describe("doing the steps of a workflow", () => {
       await made(claim("Ann", last));
       const ended = await made(finish("Ann", last));
       expect(ended).toEqual({ id: next.id, state: "done", step: null });
-      expect(await workflowOf(at.itemId)).toEqual(ended);
+      expect(await workflowOf(at.itemId)).toMatchObject(ended);
       expect(
         await rowsOf(
           sql`select r.position as at, r.ended_at is not null as ended,
@@ -977,7 +980,7 @@ describe("doing the steps of a workflow", () => {
       const { step } = await workflowOf(item.itemId);
       const ended = await does("Ann", item, "reject", "Not for us");
       expect(ended).toMatchObject({ state: "rejected", step: null });
-      expect(await workflowOf(item.itemId)).toEqual(ended);
+      expect(await workflowOf(item.itemId)).toMatchObject(ended);
       const last = { itemId: item.itemId, stepId: step?.id as string };
       for (const move of [
         () => claim("Ann", last),
@@ -1123,6 +1126,359 @@ describe("doing the steps of a workflow", () => {
       expect(await done("Cat", "GET", `/api/items/${id}/workflow`)).toEqual({
         workflow: null,
       });
+    });
+  });
+
+  describe("what the item page reads", () => {
+    /** The reason the step waits and what `who` may do with it. */
+    const seenBy = async (who: string, { itemId }: At) => {
+      const { step } = await workflowOf(itemId, who);
+      const { claim, release, assign, finish } = step?.actions ?? {};
+      return [
+        step?.waits,
+        [
+          ...(claim ? ["claim"] : []),
+          ...(release ? ["release"] : []),
+          ...(assign ? ["assign"] : []),
+          ...(finish ?? []).map(({ outcome }) => outcome),
+        ].join(" "),
+      ];
+    };
+    const outcomes = "release done cut_short return";
+
+    const movesOf = async (itemId: string, cursor?: string, who = "Cat") =>
+      (await done(
+        who,
+        "GET",
+        `/api/items/${itemId}/workflow/history${cursor ? `?cursor=${cursor}` : ""}`,
+      )) as WorkflowMovePage;
+
+    const turnStudio = (enabled: boolean) =>
+      setModuleEnabled(
+        { db: db(), cache },
+        app.modules,
+        orgA,
+        "studio",
+        enabled,
+      );
+
+    it("is every step with who does it, for the item's programme", async () => {
+      const typeId = await typeWith(
+        byTeam(),
+        byPerson("Ann", [{ programmeId: news, userId: idOf("Ben") }]),
+        { type: "studio/copy" },
+        approval(2, { kind: "assigned", teamId: team }),
+      );
+      const plain = await itemOf(typeId);
+      const inNews = await itemOf(typeId, { programmeId: news });
+      const makers = { name: "Makers", archived: false };
+      const { steps, position, end } = await workflowOf(plain.itemId);
+      expect([position, end]).toEqual([2, null]);
+      expect(steps).toEqual([
+        {
+          position: 1,
+          type: "core/create",
+          moduleId: "core",
+          name: "app.workflow.step.create",
+          page: null,
+          performer: { kind: "anyone", team: null, userId: null, active: true },
+          returnTo: null,
+        },
+        {
+          position: 2,
+          type: "studio/edit",
+          moduleId: "studio",
+          name: "studio.steps.edit",
+          page: "/studio/edits",
+          performer: { kind: "team", team: makers, userId: null, active: true },
+          returnTo: null,
+        },
+        {
+          position: 3,
+          type: "studio/edit",
+          moduleId: "studio",
+          name: "studio.steps.edit",
+          page: "/studio/edits",
+          performer: {
+            kind: "person",
+            team: null,
+            userId: idOf("Ann"),
+            active: true,
+          },
+          returnTo: null,
+        },
+        {
+          position: 4,
+          type: "studio/copy",
+          moduleId: "studio",
+          name: "studio.steps.copy",
+          page: null,
+          performer: null,
+          returnTo: null,
+        },
+        {
+          position: 5,
+          type: "core/approve",
+          moduleId: "core",
+          name: "app.workflow.step.approve",
+          page: null,
+          performer: {
+            kind: "assigned",
+            team: makers,
+            userId: null,
+            active: true,
+          },
+          returnTo: 2,
+        },
+      ]);
+      expect(
+        (await workflowOf(inNews.itemId)).steps[2]?.performer?.userId,
+      ).toBe(idOf("Ben"));
+    });
+
+    it("says what each person may do, as the changes allow it", async () => {
+      const taken = await itemWith(byTeam());
+      expect(await seenBy("Ann", taken)).toEqual(["not_taken", "claim"]);
+      expect(await seenBy("Owner", taken)).toEqual(["not_taken", ""]);
+      await made(claim("Ann", taken));
+      expect(await seenBy("Ann", taken)).toEqual([null, outcomes]);
+      expect(await seenBy("Ben", taken)).toEqual([null, ""]);
+
+      const chosen = await itemOf(await typeWith(byManager()), {}, studioRoom);
+      for (const who of ["Owner", "Admin", "Chief"]) {
+        expect(await seenBy(who, chosen)).toEqual(["not_chosen", "assign"]);
+      }
+      expect(await seenBy("Ann", chosen)).toEqual(["not_chosen", ""]);
+      const { step } = await workflowOf(chosen.itemId, "Chief");
+      expect([...(step?.actions.assign ?? [])].sort()).toEqual(
+        [idOf("Ann"), idOf("Ben")].sort(),
+      );
+      await made(assign("Chief", chosen, "Ann"));
+      expect(await seenBy("Chief", chosen)).toEqual([null, "assign"]);
+      expect(await seenBy("Ann", chosen)).toEqual([null, outcomes]);
+
+      const system = await itemWith({ type: "studio/copy" });
+      expect(await seenBy("Owner", system)).toEqual([null, ""]);
+    });
+
+    it("says which outcomes of an approval need a note", async () => {
+      const at = await itemWith(approval(1));
+      await made(claim("Cat", at));
+      const { step } = await workflowOf(at.itemId);
+      expect(step?.actions.finish).toEqual([
+        { outcome: "approve", needsNote: false },
+        { outcome: "approve_with_changes", needsNote: true },
+        { outcome: "return", needsNote: true },
+        { outcome: "reject", needsNote: true },
+      ]);
+      const own = await itemWith(byAnyone);
+      await made(claim("Cat", own));
+      const { step: other } = await workflowOf(own.itemId);
+      expect(other?.actions.finish.map(({ needsNote }) => needsNote)).toEqual([
+        false,
+        false,
+        false,
+      ]);
+    });
+
+    it("gives the reason a step waits: the trash first, then its module", async () => {
+      const at = await itemWith(byPerson("Ann"));
+      const free = await itemWith(byAnyone);
+      expect(await seenBy("Ann", at)).toEqual([null, outcomes]);
+      await turnStudio(false);
+      try {
+        expect(await seenBy("Ann", at)).toEqual(["module_off", "release"]);
+        const { steps } = await workflowOf(free.itemId);
+        expect(steps[1]).toMatchObject({
+          type: "studio/edit",
+          name: null,
+          page: null,
+        });
+        await done("Owner", "POST", `/api/items/${at.itemId}/trash`);
+        expect(await seenBy("Ann", at)).toEqual(["trashed", ""]);
+      } finally {
+        await turnStudio(true);
+      }
+      expect(await seenBy("Ann", at)).toEqual(["trashed", ""]);
+      await done("Owner", "POST", `/api/items/${at.itemId}/restore`);
+      await made(release("Ann", at));
+      expect(await seenBy("Ann", at)).toEqual(["not_taken", "claim"]);
+      expect(await seenBy("Ben", at)).toEqual(["not_taken", ""]);
+    });
+
+    it("says when who does it no longer can, holding it or not", async () => {
+      await invite("Mover", "member");
+      const crew = await newTeam("Movers", "Mover", "Ben");
+      const held = await itemWith(byManager(crew));
+      await made(assign("Owner", held, "Mover"));
+      await done(
+        "Owner",
+        "DELETE",
+        `/api/teams/${crew}/members/${ids["Mover"]}`,
+      );
+      expect(await seenBy("Mover", held)).toEqual(["person_gone", ""]);
+      expect(await seenBy("Owner", held)).toEqual(["person_gone", "assign"]);
+
+      const theirs = await itemWith(byAnyone, byPerson("Mover"));
+      await done("Owner", "DELETE", `${BASE}/members/${ids["Mover"]}`);
+      await made(claim("Cat", theirs));
+      await made(finish("Cat", theirs));
+      expect(await seenBy("Cat", theirs)).toEqual(["person_gone", ""]);
+      expect((await workflowOf(theirs.itemId)).steps[2]?.performer).toEqual({
+        kind: "person",
+        team: null,
+        userId: ids["Mover"],
+        active: false,
+      });
+
+      // Nobody is left to choose.
+      await done("Owner", "PATCH", `/api/teams/${crew}`, { archived: true });
+      const { step, steps } = await workflowOf(held.itemId, "Owner");
+      expect(step?.actions.assign).toEqual([]);
+      expect(steps[1]?.performer?.team).toEqual({
+        name: "Movers",
+        archived: true,
+      });
+    });
+
+    it("says who ended the workflow, and what they wrote", async () => {
+      const typeId = await typeWith(byAnyone, approval(2));
+      const reject = await itemOf(typeId);
+      const twice = await itemOf(typeId);
+      for (const { itemId } of [reject, twice]) {
+        const now = async () => ({
+          itemId,
+          stepId: (await workflowOf(itemId)).step?.id as string,
+        });
+        await made(claim("Cat", await now()));
+        await made(finish("Cat", await now()));
+        await made(claim("Ben", await now()));
+        await made(
+          itemId === reject.itemId
+            ? finish("Ben", await now(), "reject", "Not ours")
+            : finish("Ben", await now(), "approve_with_changes", "A new title"),
+        );
+      }
+      const ended = await workflowOf(reject.itemId);
+      expect(ended).toMatchObject({
+        state: "rejected",
+        position: 3,
+        step: null,
+        end: { userId: idOf("Ben"), note: "Not ours", at: expect.any(String) },
+      });
+      expect(ended.steps).toHaveLength(3);
+
+      // The approval passes by itself after the edit, which ends it.
+      const { step } = await workflowOf(twice.itemId);
+      await made(
+        finish("Cat", { itemId: twice.itemId, stepId: step?.id as string }),
+      );
+      expect(await workflowOf(twice.itemId)).toMatchObject({
+        state: "done",
+        position: 3,
+        end: { userId: idOf("Cat"), note: null },
+      });
+      expect((await movesOf(twice.itemId)).entries[0]).toMatchObject({
+        position: 3,
+        action: "passed",
+        actorId: null,
+      });
+
+      // One of "create" alone ends as the item is created.
+      const alone = await itemWith();
+      expect(await workflowOf(alone.itemId)).toMatchObject({
+        state: "done",
+        position: 1,
+        end: { userId: idOf("Owner"), note: null },
+      });
+      expect(await movesOf(alone.itemId)).toEqual({
+        entries: [],
+        nextCursor: null,
+      });
+    });
+
+    it("is the history with its notes, newest first, a page at a time", async () => {
+      const at = await itemWith(byManager(), byTeam());
+      await made(assign("Owner", at, "Ann"));
+      await made(finish("Ann", at, "cut_short", "The tape ended"));
+      const { step } = await workflowOf(at.itemId);
+      const next = { itemId: at.itemId, stepId: step?.id as string };
+      const first = await movesOf(at.itemId);
+      const move = { id: expect.any(String), at: expect.any(String) };
+      expect(first).toEqual({
+        entries: [
+          {
+            ...move,
+            position: 2,
+            action: "finished",
+            actorId: idOf("Ann"),
+            userId: null,
+            outcome: "cut_short",
+            note: "The tape ended",
+          },
+          {
+            ...move,
+            position: 2,
+            action: "assigned",
+            actorId: idOf("Owner"),
+            userId: idOf("Ann"),
+            outcome: null,
+            note: null,
+          },
+        ],
+        nextCursor: null,
+      });
+
+      for (let round = 0; round < 25; round += 1) {
+        await made(claim("Ben", next));
+        await made(release("Ben", next));
+      }
+      const newest = await movesOf(at.itemId);
+      expect(newest.entries).toHaveLength(50);
+      expect(newest.entries[0]?.action).toBe("released");
+      expect(newest.nextCursor).toBe(newest.entries[49]?.id);
+      expect(await movesOf(at.itemId, newest.nextCursor ?? "")).toEqual(first);
+
+      // A move of another item is no place to go on from.
+      const other = await itemWith(byAnyone);
+      await made(claim("Cat", other));
+      const [foreign] = (await movesOf(other.itemId)).entries;
+      expect((await movesOf(at.itemId, foreign?.id)).entries).toEqual([]);
+    });
+
+    it("is refused to who cannot open the item, and to another organization", async () => {
+      const at = await itemWith(byAnyone);
+      const paths = ["", "/history"].map(
+        (path) => `/api/items/${at.itemId}/workflow${path}`,
+      );
+      for (const path of paths) {
+        expect((await call("Nobody", "GET", path)).statusCode).toBe(401);
+        await refused("noItem", () => call("Outsider", "GET", path));
+      }
+      const ctx = createModuleContext({
+        services: { db: db(), cache },
+        registry: app.modules,
+        moduleId: "core",
+        orgId: orgA,
+        user: { id: idOf("Cat"), role: "member" },
+        log: quietLog,
+      });
+      const runs = workflowRunsOf(
+        { ...ctx, can: async () => false },
+        async () => [],
+      );
+      for (const read of [runs.get, runs.history]) {
+        await expect(read(at.itemId)).rejects.toMatchObject({
+          code: "error.permission.denied",
+        });
+      }
+    });
+
+    it("has no history for an item without a workflow", async () => {
+      const { id } = await done("Owner", "POST", "/api/items", {
+        title: "Plain",
+      });
+      expect(await movesOf(id)).toEqual({ entries: [], nextCursor: null });
     });
   });
 

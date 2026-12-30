@@ -285,8 +285,8 @@ fields, never their values. No route ever returns a secret.
 ## Workflow steps
 
 A module offers step types to the workflow engine under `workflowSteps` (module
-contract, section 14). So far they can be used in
-[workflow definitions](/docs/workflows); no item starts on a workflow yet.
+contract, section 14). They can be used in
+[workflow definitions](/docs/workflows), and people do them on the item's page.
 
 ```ts
 import { defineModule, defineWorkflowStep } from "@mediaapp/core";
@@ -319,9 +319,11 @@ export default defineModule({ id: "projects", workflowSteps: [freeStep] });
   option's is `<name>.settings.<field>.<option>`; without one, the bare name is
   shown.
 - **`outcomes`** are lower-case snake, at least one. Every step type can also
-  report `failed`; do not list it.
+  report `failed`; do not list it. An outcome's button on the item page has the
+  message `<name>.outcomes.<outcome>`, such as `projects.steps.free.outcomes.done`;
+  without one, the bare outcome is shown.
 - **`page`** is optional: the module's page that lists the items waiting at the
-  step, under `/<id>`.
+  step, under `/<id>`. The item page links to it from the step.
 
 A malformed declaration stops the API at startup, with a message that names the
 step. An organization can use core's own steps, `core/create` and `core/approve`,

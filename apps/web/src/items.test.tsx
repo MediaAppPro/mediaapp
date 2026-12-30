@@ -15,6 +15,7 @@ import {
   itemTypeRoutes,
   linkKindRoutes,
   programmeRoutes,
+  workflowRunRoutes,
 } from "@mediaapp/shared";
 import {
   createMemoryHistory,
@@ -156,6 +157,7 @@ const api = (async (route: unknown, options?: { params?: unknown }) => {
   if (route === itemRoutes.listItems) {
     return { items: [episode45], nextCursor: null };
   }
+  if (route === workflowRunRoutes.getItemWorkflow) return { workflow: null };
   if (route === itemRoutes.getItems) return { items: [], missing: [] };
   if (route === itemRoutes.getItemLineage) {
     const { itemId } = (options?.params ?? {}) as { itemId?: string };

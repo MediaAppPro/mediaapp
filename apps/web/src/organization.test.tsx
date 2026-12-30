@@ -17,6 +17,7 @@ import {
   organizationSettingsRoutes,
   programmeRoutes,
   workspaceRoutes,
+  workflowRunRoutes,
 } from "@mediaapp/shared";
 import { Dialog } from "@mediaapp/ui";
 import { createMemoryHistory } from "@tanstack/react-router";
@@ -106,6 +107,7 @@ function apiWith(shown: Item): Api {
     if (route === itemRoutes.listItemHistory) {
       return { entries: [], nextCursor: null };
     }
+    if (route === workflowRunRoutes.getItemWorkflow) return { workflow: null };
     if (route === itemTypeRoutes.list) return { entries: [] };
     if (route === linkKindRoutes.list) return { entries: [] };
     if (route === programmeRoutes.listProgrammes) return { programmes: [] };

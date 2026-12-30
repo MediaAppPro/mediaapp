@@ -60,6 +60,8 @@ const en = {
   "studio.steps.shoot.settings.place.studio": "In the studio",
   "studio.steps.shoot.settings.place.outside": "Outside",
   "studio.steps.shoot.settings.cameras": "Cameras",
+  "studio.steps.shoot.outcomes.done": "Everything is shot",
+  "studio.steps.shoot.outcomes.cut_short": "Shot in part",
   "studio.steps.copy": "Copy to the archive",
   "studio.permission.task.read": "See the workspace's tasks and their steps",
   "studio.permission.task.assign":
@@ -110,6 +112,8 @@ const ar: typeof en = {
   "studio.steps.shoot.settings.place.studio": "في الاستوديو",
   "studio.steps.shoot.settings.place.outside": "في الخارج",
   "studio.steps.shoot.settings.cameras": "الكاميرات",
+  "studio.steps.shoot.outcomes.done": "صُوّر كل شيء",
+  "studio.steps.shoot.outcomes.cut_short": "صُوّر جزء منه",
   "studio.steps.copy": "نسخ إلى الأرشيف",
   "studio.permission.task.read": "عرض مهام مساحة العمل وخطواتها",
   "studio.permission.task.assign":

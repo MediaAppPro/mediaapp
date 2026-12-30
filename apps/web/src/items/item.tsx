@@ -88,6 +88,7 @@ import {
   useNewType,
 } from "./new-type.tsx";
 import { type ItemPanelSlot, ItemPanels } from "./panels.tsx";
+import { ItemWorkflow } from "./workflow.tsx";
 
 const route = getRouteApi("/items/$itemId");
 
@@ -954,6 +955,8 @@ export function ItemView(props: {
   onTrash: () => Promise<void>;
   onRestore: () => Promise<void>;
   onRemove: () => Promise<void>;
+  /** Reads the page again, once its workflow has moved. */
+  onWorkflowChanged: () => Promise<void>;
   /** The history entries from `cursor` on, older than those shown. */
   onMoreHistory: (cursor: string) => Promise<ItemHistoryPage>;
 }) {
@@ -1095,6 +1098,16 @@ export function ItemView(props: {
         }
         onChange={(patch) => attempt(() => props.onUpdate(patch))()}
       />
+      {props.api && data.workflow ? (
+        <ItemWorkflow
+          itemId={item.id}
+          data={data.workflow}
+          people={data.people}
+          viewerId={props.viewer.userId}
+          api={props.api}
+          onChanged={props.onWorkflowChanged}
+        />
+      ) : null}
       <Section title={t("app.items.made_from")}>
         {source ? (
           source.item ? (
@@ -1245,6 +1258,7 @@ export function ItemPage() {
         await api(itemRoutes.deleteItem, { params: { itemId } });
         await router.navigate({ to: "/items/trash", replace: true });
       }}
+      onWorkflowChanged={() => router.invalidate()}
       onMoreHistory={(cursor) =>
         api(itemRoutes.listItemHistory, {
           params: { itemId },

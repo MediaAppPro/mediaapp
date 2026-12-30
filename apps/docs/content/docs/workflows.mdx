@@ -6,7 +6,7 @@ description: Workflow definitions, the page that edits them, their versions, the
 A **workflow** is the ordered list of steps an item goes through, such as
 create, edit and approve. An item type has one definition, and one more for
 each programme that needs its own. A workflow starts with a new item, and people do
-its steps through the API; the app has no page for that yet.
+its steps on [the item's page](#on-the-item-page).
 
 Reading and changing definitions needs the permission `workflows.manage`, which
 owners and admins hold.
@@ -216,6 +216,29 @@ The person who holds an approval finishes it with one of four outcomes:
 
 A rejection cannot be lifted yet.
 
+## On the item page
+
+The page of an item that has a workflow shows it under **Workflow**. An item without one
+shows nothing there.
+
+- **The steps**, in order, with who does each. The one the item is at is marked **Now**.
+  A step whose module has a page for it links to that page.
+- **Who has the step**, or why it waits: the first of these that holds.
+  - The item is in the trash.
+  - The step's module is turned off.
+  - The person who has it, or whose step it always is, can no longer do it.
+  - A manager has to choose who does it.
+  - Nobody has taken it yet.
+- **Your buttons:** **Take this step**, **Give it back**, **Choose who does it**, and one
+  for each outcome. Only what you may do now is shown. An outcome first says what happens
+  to the item, and asks for the note.
+- **The end:** a workflow that is done or rejected says so, with who ended it, when, and
+  their note.
+- **Workflow history:** each move with who made it, when, and the note, newest first. An
+  approval that passed by itself says so.
+
+Whoever can open the item sees all of this, names and notes included, and nobody else.
+
 ## Changing an item's type or programme
 
 Only creating an item starts a workflow. So an item without one, running or ended,
@@ -252,13 +275,14 @@ The workflow of an item is for whoever can open the item:
 
 | Route                                                    | Purpose                                         |
 | -------------------------------------------------------- | ----------------------------------------------- |
-| `GET /api/items/:itemId/workflow`                        | Its workflow and the step it is at, or `null`   |
+| `GET /api/items/:itemId/workflow`                        | Its workflow as the item page shows it          |
+| `GET /api/items/:itemId/workflow/history`                | Its moves with their notes, newest first        |
 | `POST /api/items/:itemId/workflow/steps/:stepId/claim`   | Take the step                                   |
 | `POST /api/items/:itemId/workflow/steps/:stepId/release` | Give it back                                    |
 | `PUT /api/items/:itemId/workflow/steps/:stepId/assignee` | Name who does it: `{ "userId": "…" }`           |
 | `POST /api/items/:itemId/workflow/steps/:stepId/finish`  | Finish it: `{ "outcome": "done", "note": "…" }` |
 
-Every one answers with the workflow as it then is:
+Each change answers with the workflow as it then is:
 
 ```json
 {
@@ -276,6 +300,21 @@ Every one answers with the workflow as it then is:
 `holder` is `null` while the step waits, and `step` is `null` once the workflow has
 ended. The step's `id` is a new one each time the item reaches a step, so a request that
 is sent twice never finishes the step after it.
+
+`GET …/workflow` answers `{ "workflow": … }`, which is `null` for an item without one. It
+has the fields above and these:
+
+- `steps`: every step with its `type`, `performer`, `page` and, for an approval,
+  `returnTo`. A step's `name` is `null` while its module is off.
+- `position`: the step the item is at, or was at when the workflow ended.
+- `step.waits`: `trashed`, `module_off`, `person_gone`, `not_chosen`, `not_taken`, or
+  `null` when it does not wait for anyone.
+- `step.actions`: what the person who asks may do now. `assign` lists whom they may name,
+  and is `null` when they may not name anyone.
+- `end`: `at`, `userId` and `note`, or `null` while the workflow runs.
+
+`GET …/workflow/history` answers with 50 moves at a time. `nextCursor`, sent as `cursor`,
+asks for the older ones; it is `null` when there are none.
 
 | Code                                | Why it was refused                                                  |
 | ----------------------------------- | ------------------------------------------------------------------- |

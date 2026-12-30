@@ -2,7 +2,7 @@
 // section 14; #173).
 import * as z from "zod";
 import { noNul } from "../contracts/search.ts";
-import { id } from "./common.ts";
+import { id, timestamp } from "./common.ts";
 import { defineRoutes } from "./routes.ts";
 
 /** Why a step is not taken, given back, assigned or finished. */
@@ -65,6 +65,114 @@ export const workflowRun = z.object({
 });
 export type WorkflowRun = z.infer<typeof workflowRun>;
 
+/**
+ * Why the step an item is at is not being done now. The first that holds is
+ * given, in this order.
+ */
+export const WORKFLOW_WAITS = [
+  /** The item is in the trash. */
+  "trashed",
+  /** The module that has the step type is off, or no longer installed. */
+  "module_off",
+  /** Whoever holds it, or whose it always is, can no longer do it. */
+  "person_gone",
+  /** A manager has to choose someone. */
+  "not_chosen",
+  /** Nobody has taken it. */
+  "not_taken",
+] as const;
+export type WorkflowWait = (typeof WORKFLOW_WAITS)[number];
+
+/** One step of the version of the workflow an item is on. */
+export const itemWorkflowStep = z.object({
+  position: z.number().int().positive(),
+  type: z.string(),
+  /** The module that declares the type, or `core`. */
+  moduleId: z.string(),
+  /** The message with its name; null while its module is off. */
+  name: z.string().nullable(),
+  /** The module's page for steps of this type; null for one without. */
+  page: z.string().nullable(),
+  /** Who does it, by name; null for a step the system does. */
+  performer: z
+    .object({
+      kind: z.enum(["anyone", "team", "assigned", "person"]),
+      team: z.object({ name: z.string(), archived: z.boolean() }).nullable(),
+      /** The one whose step it always is, for the item's programme. */
+      userId: id.nullable(),
+      /** False once that person has left the organization. */
+      active: z.boolean(),
+    })
+    .nullable(),
+  /** For an approval: the position of the step it returns to. */
+  returnTo: z.number().int().positive().nullable(),
+});
+export type ItemWorkflowStep = z.infer<typeof itemWorkflowStep>;
+
+/** The step an item is at, as the person who asks finds it. */
+export const itemWorkflowOpenStep = workflowRunStep.extend({
+  /** Null while its holder does it, and for a step the system does. */
+  waits: z.enum(WORKFLOW_WAITS).nullable(),
+  /** What this person may do with it now. */
+  actions: z.object({
+    claim: z.boolean(),
+    release: z.boolean(),
+    /** Whom they may name for it; null when they may not name anyone. */
+    assign: z.array(id).nullable(),
+    /** The outcomes they may finish it with. */
+    finish: z.array(z.object({ outcome: z.string(), needsNote: z.boolean() })),
+  }),
+});
+export type ItemWorkflowOpenStep = z.infer<typeof itemWorkflowOpenStep>;
+
+/** The workflow of an item as its page shows it. */
+export const itemWorkflow = workflowRun.extend({
+  /** The step it is at; the last one it was at once it has ended. */
+  position: z.number().int().positive(),
+  step: itemWorkflowOpenStep.nullable(),
+  /** Every step, in order. */
+  steps: z.array(itemWorkflowStep),
+  /** How it ended; null while it runs. */
+  end: z
+    .object({
+      at: timestamp,
+      /** Who ended it; null once the account is deleted. */
+      userId: id.nullable(),
+      note: z.string().nullable(),
+    })
+    .nullable(),
+});
+export type ItemWorkflow = z.infer<typeof itemWorkflow>;
+
+/** One move of a workflow. */
+export const workflowMove = z.object({
+  id,
+  at: timestamp,
+  /** The step it is about. */
+  position: z.number().int().positive(),
+  /** `passed` is an approval that let the item through by itself. */
+  action: z.enum(["claimed", "released", "assigned", "finished", "passed"]),
+  /**
+   * Who made it; null when the workflow itself did, and once the account is
+   * deleted.
+   */
+  actorId: id.nullable(),
+  /** For `assigned`: who was given the step. */
+  userId: id.nullable(),
+  /** For `finished`: the outcome, and the note written with it. */
+  outcome: z.string().nullable(),
+  note: z.string().nullable(),
+});
+export type WorkflowMoveEntry = z.infer<typeof workflowMove>;
+
+export const workflowMovePage = z.object({
+  /** Newest first. */
+  entries: z.array(workflowMove),
+  /** Asks for the entries after these; null when there are no more. */
+  nextCursor: id.nullable(),
+});
+export type WorkflowMovePage = z.infer<typeof workflowMovePage>;
+
 const RUN_URL = "/api/items/:itemId/workflow";
 const STEP_URL = `${RUN_URL}/steps/:stepId`;
 const itemParams = z.strictObject({ itemId: id });
@@ -83,7 +191,18 @@ export const workflowRunRoutes = defineRoutes({
     schema: {
       params: itemParams,
       /** Null for an item without a workflow. */
-      response: { 200: z.object({ workflow: workflowRun.nullable() }) },
+      response: { 200: z.object({ workflow: itemWorkflow.nullable() }) },
+    },
+  },
+
+  /** The moves of the item's workflow; none for an item without one. */
+  listItemWorkflowHistory: {
+    method: "GET",
+    url: `${RUN_URL}/history`,
+    schema: {
+      params: itemParams,
+      querystring: z.strictObject({ cursor: id.optional() }),
+      response: { 200: workflowMovePage },
     },
   },
 

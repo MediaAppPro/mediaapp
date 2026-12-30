@@ -409,7 +409,7 @@ export interface HistoryNames {
  * A name inside a sentence, kept apart from the words around it, which may
  * run the other way.
  */
-const isolate = (name: string): string => `\u2068${name}\u2069`;
+export const isolate = (name: string): string => `\u2068${name}\u2069`;
 
 const text = (value: unknown): string | null =>
   typeof value === "string" ? value : null;
