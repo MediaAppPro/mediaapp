@@ -122,6 +122,15 @@ export function registerWorkflows(
   });
 
   routes.route({
+    ...r.listItemWorkflowHistory,
+    handler: async (request) =>
+      (await runsOf(request)).history(
+        request.params.itemId,
+        request.query.cursor,
+      ),
+  });
+
+  routes.route({
     ...r.claimWorkflowStep,
     ...trustedOrigin,
     async handler(request) {

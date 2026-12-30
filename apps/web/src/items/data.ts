@@ -7,16 +7,19 @@ import {
   type ItemLineage,
   type ItemListEntry,
   type ItemPage,
+  type ItemWorkflow,
   type ListedItem,
   type Programme,
   type ProgrammeSeason,
   type Role,
   type VisibleWorkspace,
+  type WorkflowMovePage,
   accountRoutes,
   itemRoutes,
   itemTypeRoutes,
   linkKindRoutes,
   programmeRoutes,
+  workflowRunRoutes,
 } from "@mediaapp/shared";
 import type { TFunction } from "i18next";
 import type { Api } from "../api.ts";
@@ -189,11 +192,33 @@ export interface ItemHistoryPage {
   nextCursor: string | null;
 }
 
+/** An item's workflow, and the newest page of its history. */
+export interface ItemWorkflowData {
+  run: ItemWorkflow;
+  moves: WorkflowMovePage;
+}
+
+/** The workflow of an item; null for an item without one. */
+export async function loadItemWorkflow(
+  api: Api,
+  itemId: string,
+): Promise<ItemWorkflowData | null> {
+  const params = { itemId };
+  const { workflow } = await api(workflowRunRoutes.getItemWorkflow, { params });
+  if (!workflow) return null;
+  const moves = await api(workflowRunRoutes.listItemWorkflowHistory, {
+    params,
+    query: {},
+  });
+  return { run: workflow, moves };
+}
+
 /** Everything the item page shows of core's. */
 export interface ItemPageData extends ItemLists {
   lineage: ItemLineage;
   history: ItemHistoryEntry[];
   historyCursor: string | null;
+  workflow: ItemWorkflowData | null;
   /** Names of the organization's members, by user id. */
   people: Map<string, string>;
 }
@@ -202,9 +227,10 @@ export async function loadItemDetails(
   api: Api,
   itemId: string,
 ): Promise<ItemPageData> {
-  const [lineage, history, lists, people] = await Promise.all([
+  const [lineage, history, workflow, lists, people] = await Promise.all([
     api(itemRoutes.getItemLineage, { params: { itemId } }),
     api(itemRoutes.listItemHistory, { params: { itemId }, query: {} }),
+    loadItemWorkflow(api, itemId),
     loadLists(api),
     loadPeople(api),
   ]);
@@ -213,6 +239,7 @@ export async function loadItemDetails(
     lineage,
     history: history.entries,
     historyCursor: history.nextCursor,
+    workflow,
     people,
   };
 }

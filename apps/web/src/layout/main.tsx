@@ -25,6 +25,7 @@ import {
   programmeRoutes,
   teamRoutes,
   workflowRoutes,
+  workflowRunRoutes,
   workflowSettingRoutes,
   type WorkflowTypeSetting,
   workspaceRoutes,
@@ -45,6 +46,7 @@ import { createAppRouter } from "../router.tsx";
 import type { SessionState } from "../session.ts";
 import { createUpdates } from "../updates.ts";
 import { tabStore } from "../workspace-choice.ts";
+import { type WorkflowStart, layoutItemWorkflow } from "./item-workflow.ts";
 import {
   history,
   item,
@@ -148,6 +150,18 @@ let workflow = layoutWorkflow(page === "workflow-problems");
 
 /** How each type uses its workflow in the workspace, as it was last saved. */
 let settings: readonly WorkflowTypeSetting[] = typeSettings;
+
+/** Where the item's workflow starts, on the pages that show one. */
+const workflowStarts: Partial<Record<LayoutPage, WorkflowStart>> = {
+  "item-workflow": "shoot",
+  "item-workflow-assign": "approval",
+  "item-workflow-approval": "mine",
+  "item-workflow-rejected": "rejected",
+};
+const workflowStart = workflowStarts[page];
+/** `?trouble=late` or `offline`: the viewer's first change fails. */
+const itemWorkflow =
+  workflowStart && layoutItemWorkflow(workflowStart, params.get("trouble"));
 
 const moduleStates: ModuleState[] = [
   { id: "studio", enabled: true, parked: { expire: 0, resume: 0, hold: 3 } },
@@ -365,6 +379,9 @@ function fakeApi(mode: "answer" | "wait" | "fail"): Api {
     if (route === itemRoutes.listItemHistory) {
       return { entries: history, nextCursor: null };
     }
+    const ofWorkflow = itemWorkflow?.(route, input);
+    if (ofWorkflow !== undefined) return ofWorkflow;
+    if (route === workflowRunRoutes.getItemWorkflow) return { workflow: null };
     if (route === itemRoutes.listTrash) {
       return { items: trashed, nextCursor: "more" };
     }
@@ -758,6 +775,28 @@ const inside: Partial<Record<LayoutPage, Inside>> = {
     bootstrap: memberOfMain,
     api: "answer",
   },
+  // Its workflow: a step to take; the dialogs that name who does a step, and
+  // that ask why an approval returns the item; and one that was rejected.
+  "item-workflow": {
+    path: `/items/${item.id}`,
+    bootstrap: owner(ALL),
+    api: "answer",
+  },
+  "item-workflow-assign": {
+    path: `/items/${item.id}`,
+    bootstrap: owner(ALL),
+    api: "answer",
+  },
+  "item-workflow-approval": {
+    path: `/items/${item.id}`,
+    bootstrap: owner(ALL),
+    api: "answer",
+  },
+  "item-workflow-rejected": {
+    path: `/items/${item.id}`,
+    bootstrap: owner(ALL),
+    api: "answer",
+  },
   programmes: {
     path: "/items/programmes",
     bootstrap: owner(ALL),
@@ -893,6 +932,11 @@ if (root && app) {
     press("[data-more-trigger]");
   }
   if (page === "item-move") press("[data-move-item]");
+  // `?open=no` leaves the dialogs of the workflow to a test.
+  if (params.get("open") !== "no") {
+    if (page === "item-workflow-assign") press("[data-assign]");
+    if (page === "item-workflow-approval") press("[data-outcome=return]");
+  }
   if (page === "team-add") press("[data-add-members]");
   if (page === "workflow-problems") press("[data-workflow-switch]");
   if (page === "workspace-type-refused") {

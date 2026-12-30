@@ -149,6 +149,21 @@ export function stepText(
   });
 }
 
+/**
+ * The message of an outcome of a module's step type: the type's own key and
+ * `.outcomes.<outcome>`. Without the message, the bare outcome.
+ */
+export function outcomeText(
+  t: TFunction,
+  stepType: Pick<WorkflowStepTypeInfo, "moduleId" | "name">,
+  outcome: string,
+): string {
+  return t(`${stepType.name}.outcomes.${outcome}`, {
+    ns: stepType.moduleId,
+    defaultValue: outcome,
+  });
+}
+
 export type PerformerKind = WorkflowPerformerInput["kind"];
 
 /**

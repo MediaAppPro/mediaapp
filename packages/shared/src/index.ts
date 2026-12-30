@@ -145,9 +145,18 @@ export type {
 export {
   WORKFLOW_NOTE_MAX,
   WORKFLOW_STEP_ERRORS,
+  WORKFLOW_WAITS,
   workflowRunRoutes,
 } from "./schemas/workflow-runs.ts";
-export type { WorkflowRun } from "./schemas/workflow-runs.ts";
+export type {
+  ItemWorkflow,
+  ItemWorkflowOpenStep,
+  ItemWorkflowStep,
+  WorkflowMoveEntry,
+  WorkflowMovePage,
+  WorkflowRun,
+  WorkflowWait,
+} from "./schemas/workflow-runs.ts";
 export { toValidationIssues, validationIssues } from "./schemas/issues.ts";
 export type { SchemaIssue } from "./schemas/issues.ts";
 export type {
