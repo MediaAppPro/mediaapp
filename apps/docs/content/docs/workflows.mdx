@@ -176,7 +176,8 @@ that person finishes it.
 - **Take:** when two people take a step at once, one gets it and the other is refused.
 - **Give back:** the step waits again, as it did before.
 - **Finish:** with one of the outcomes its step type has. The next step then waits, and
-  after the last one the workflow is done.
+  after the last one the workflow is done. An [approval](#approving) can also send the
+  item back or end the workflow.
 
 Each change is saved as a whole or not at all, and recorded with who made it and when.
 Owners and admins are no exception: they do not take or finish a step that is not
@@ -187,8 +188,33 @@ shows them as its holder, with `"active": false`, and nobody else can take it; a
 names someone else for an `assigned` step. A person who had left before their own step
 came is not given it, and it waits with nobody.
 
-An approval can be taken and given back, but not finished yet. A step of a module that
-is off cannot be finished either.
+A step of a module that is off cannot be finished.
+
+## Approving
+
+The person who holds an approval finishes it with one of four outcomes:
+
+| `outcome`              | What happens                                                                           | `note`   |
+| ---------------------- | -------------------------------------------------------------------------------------- | -------- |
+| `approve`              | The next step waits, or the workflow is done                                           | Optional |
+| `approve_with_changes` | The item goes back to the step the approval returns to. This approval then passes once | Required |
+| `return`               | The item goes back to the same step. This approval is asked again when it is reached   | Required |
+| `reject`               | The workflow ends as `rejected`, and the item is kept                                  | Required |
+
+- **The note** says why, in up to 2000 characters, and is kept in the item's history with
+  who wrote it. It can be given with any step's outcome.
+- **The steps in between** run again after both ways back, other approvals among them.
+- **Passing once:** when the item reaches an approval that was given with changes, the
+  approval passes by itself, which the history records. After any later return it is
+  asked again.
+- **Who does a step again:** whoever finished it last time is given it at once, if they
+  can still do it. Otherwise it waits as it did the first time. A step that is always one
+  person's goes to that person.
+- **Back to "Create":** an approval can return to the first step. The item stays the same
+  one; its creator is given the step, changes the item and finishes it with `created`.
+- A person may approve their own work. The history shows who did each step.
+
+A rejection cannot be lifted yet.
 
 ## Changing an item's type or programme
 
@@ -224,13 +250,13 @@ items. `programmeId` asks for an item in that programme.
 
 The workflow of an item is for whoever can open the item:
 
-| Route                                                    | Purpose                                       |
-| -------------------------------------------------------- | --------------------------------------------- |
-| `GET /api/items/:itemId/workflow`                        | Its workflow and the step it is at, or `null` |
-| `POST /api/items/:itemId/workflow/steps/:stepId/claim`   | Take the step                                 |
-| `POST /api/items/:itemId/workflow/steps/:stepId/release` | Give it back                                  |
-| `PUT /api/items/:itemId/workflow/steps/:stepId/assignee` | Name who does it: `{ "userId": "…" }`         |
-| `POST /api/items/:itemId/workflow/steps/:stepId/finish`  | Finish it: `{ "outcome": "done" }`            |
+| Route                                                    | Purpose                                         |
+| -------------------------------------------------------- | ----------------------------------------------- |
+| `GET /api/items/:itemId/workflow`                        | Its workflow and the step it is at, or `null`   |
+| `POST /api/items/:itemId/workflow/steps/:stepId/claim`   | Take the step                                   |
+| `POST /api/items/:itemId/workflow/steps/:stepId/release` | Give it back                                    |
+| `PUT /api/items/:itemId/workflow/steps/:stepId/assignee` | Name who does it: `{ "userId": "…" }`           |
+| `POST /api/items/:itemId/workflow/steps/:stepId/finish`  | Finish it: `{ "outcome": "done", "note": "…" }` |
 
 Every one answers with the workflow as it then is:
 
@@ -260,6 +286,7 @@ is sent twice never finishes the step after it.
 | `error.workflow.assign_not_allowed` | A manager does not choose the person for this step                  |
 | `error.workflow.not_in_team`        | The person named is not in the step's team, or the team is archived |
 | `error.workflow.outcome_unknown`    | The step type does not have this outcome, which `outcome` repeats   |
+| `error.workflow.note_required`      | This outcome of an approval, which `outcome` repeats, needs a note  |
 | `error.workflow.not_running`        | The workflow has ended                                              |
 | `error.workflow.step_finished`      | The step is finished, and the item is at another one                |
 | `error.workflow.step_not_found`     | The item has no such step                                           |

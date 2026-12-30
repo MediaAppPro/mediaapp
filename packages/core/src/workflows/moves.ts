@@ -24,10 +24,20 @@ import { CoreError } from "../errors.ts";
 import type { ModuleContext } from "../modules/manifest.ts";
 import { workspaceGrants } from "../workspaces/access.ts";
 import type { AvailableWorkflowStep } from "./catalog.ts";
-import { enterSteps } from "./runs.ts";
+import { enterSteps, inTeam } from "./runs.ts";
 
-/** Its outcomes move an item in ways of their own, which are not built yet. */
 const APPROVE = "core/approve";
+const WITH_CHANGES = "approve_with_changes";
+
+/**
+ * Where the outcomes of an approval take the item, besides `approve`, which
+ * goes on as any outcome does. Each needs a note.
+ */
+const APPROVAL_MOVES: ReadonlyMap<string, "back" | "rejected"> = new Map([
+  [WITH_CHANGES, "back"],
+  ["return", "back"],
+  ["reject", "rejected"],
+]);
 
 /** The unfinished step of a run, as one person finds it. */
 interface OpenStep {
@@ -45,18 +55,9 @@ interface OpenStep {
    * a member is asked here too: the request read it before the transaction.
    */
   claimable: boolean;
-  /** Whether another step comes after it. */
-  continues: boolean;
+  /** For an approval: the position of the step it returns to. */
+  return_to: number | null;
 }
-
-/** Whether `userId` is in the team `teamId`, while it is not archived. */
-const inTeam = (orgId: string, teamId: unknown, userId: unknown) =>
-  sql`exists (
-    select 1 from core.team_member m
-      join core.team t
-        on t.org_id = m.org_id and t.id = m.team_id and t.archived_at is null
-     where m.org_id = ${orgId} and m.team_id = ${teamId}
-       and m.user_id = ${userId})`;
 
 /** The step the run `runId` is at, for `userId`; undefined once it ended. */
 async function openStep(
@@ -67,7 +68,7 @@ async function openStep(
 ): Promise<OpenStep | undefined> {
   const { rows } = await tx.execute<OpenStep & Record<string, unknown>>(
     sql`select o.id, o.position, s.step_type as type, s.performer, s.team_id,
-               o.state = 'claimed' as held, o.assignee_id as holder_id,
+               s.return_to, o.state = 'claimed' as held, o.assignee_id as holder_id,
                case when s.team_id is null
                     then exists (
                       select 1 from core.membership m
@@ -88,13 +89,7 @@ async function openStep(
                       and p.programme_id = i.programme_id
                  ), s.user_id) = ${userId}
                  else false
-               end as claimable,
-               exists (
-                 select 1 from core.workflow_steps n
-                  where n.org_id = s.org_id
-                    and n.definition_id = s.definition_id
-                    and n.version = s.version and n.position = s.position + 1
-               ) as continues
+               end as claimable
           from core.workflow_run_steps o
           join core.workflow_runs r on r.org_id = o.org_id and r.id = o.run_id
           join core.items i on i.org_id = o.org_id and i.id = o.item_id
@@ -105,6 +100,37 @@ async function openStep(
            and o.finished_at is null`,
   );
   return rows[0];
+}
+
+/**
+ * The steps of the run `runId` from `position` on, in order, and whether each
+ * passes by itself: an approval that was last given with changes, which counts
+ * for the one time the item reaches it again. Passing writes a row of its own,
+ * so the approval is asked for after that.
+ */
+async function stepsFrom(
+  tx: Transaction,
+  orgId: string,
+  runId: string,
+  position: number,
+): Promise<{ position: number; passes: boolean }[]> {
+  const { rows } = await tx.execute<{ position: number; passes: boolean }>(
+    sql`select s.position, coalesce(last.outcome = ${WITH_CHANGES}
+                                    and s.step_type = ${APPROVE}, false) as passes
+          from core.workflow_runs r
+          join core.workflow_steps s
+            on s.org_id = r.org_id and s.definition_id = r.definition_id
+           and s.version = r.version and s.position >= ${position}
+          left join lateral (
+            select o.outcome from core.workflow_run_steps o
+             where o.org_id = r.org_id and o.run_id = r.id
+               and o.position = s.position
+             order by o.entered_at desc limit 1
+          ) last on true
+         where r.org_id = ${orgId} and r.id = ${runId}
+         order by s.position`,
+  );
+  return rows;
 }
 
 /**
@@ -151,6 +177,7 @@ export function workflowRunsOf(
   interface Place {
     tx: Transaction;
     userId: string;
+    itemId: string;
     homeId: string;
     runId: string;
     step: OpenStep;
@@ -160,6 +187,16 @@ export function workflowRunsOf(
       move: WorkflowMove,
     ) => Promise<void>;
   }
+
+  const moveRun = (
+    tx: Transaction,
+    runId: string,
+    values: PgUpdateSetSource<typeof workflowRuns>,
+  ) =>
+    tx
+      .update(workflowRuns)
+      .set(values)
+      .where(and(eq(workflowRuns.orgId, orgId), eq(workflowRuns.id, runId)));
 
   /**
    * Runs `work` on the step `stepId` of an item, with the run locked, and
@@ -213,6 +250,7 @@ export function workflowRunsOf(
       await work({
         tx,
         userId,
+        itemId,
         homeId: item.homeId,
         runId,
         step,
@@ -244,6 +282,51 @@ export function workflowRunsOf(
       if (!after) throw new Error("A run does not go while it is locked.");
       return viewOf(tx, after, userId);
     });
+  };
+
+  /**
+   * Takes the run to the step at `position`, past each approval that passes by
+   * itself. With no step left there, the workflow is done.
+   */
+  const goTo = async (
+    { tx, runId, itemId, step }: Place,
+    position: number,
+  ): Promise<void> => {
+    const ahead = await stepsFrom(tx, orgId, runId, position);
+    const next = ahead.find(({ passes }) => !passes)?.position;
+    const passed = ahead.filter(
+      (one) => next === undefined || one.position < next,
+    );
+    if (passed.length > 0) {
+      const at = passed.map((one) => ({
+        orgId,
+        runId,
+        itemId,
+        position: one.position,
+      }));
+      await tx.insert(workflowRunSteps).values(
+        at.map((one) => ({
+          ...one,
+          state: "skipped" as const,
+          finishedAt: sql`now()`,
+        })),
+      );
+      await tx
+        .insert(workflowHistory)
+        .values(at.map((one) => ({ ...one, action: "passed" as const })));
+    }
+    await moveRun(
+      tx,
+      runId,
+      next === undefined
+        ? {
+            state: "done",
+            position: passed.at(-1)?.position ?? step.position,
+            endedAt: sql`now()`,
+          }
+        : { position: next },
+    );
+    if (next !== undefined) await enterSteps(tx, orgId, [runId]);
   };
 
   /** Someone who can no longer do the step holds nothing. */
@@ -352,38 +435,51 @@ export function workflowRunsOf(
 
     /**
      * Finishes the step the user holds with `outcome`, one its step type
-     * declares. The next step waits, or the workflow is done.
+     * declares. The next step waits, or the workflow is done. An approval can
+     * also send the item back to the step its definition names, or end the
+     * workflow as rejected; `note` then says why.
      */
     async finish(
       itemId: string,
       stepId: string,
       outcome: string,
+      note = "",
     ): Promise<WorkflowRun> {
       const types = await available();
       return change(itemId, stepId, async (place) => {
         requireHolder(place);
         const { tx, runId, step, write } = place;
         const declared = types.find(({ type }) => type === step.type)?.step;
-        if (step.type === APPROVE || !declared?.outcomes.includes(outcome)) {
+        if (!declared?.outcomes.includes(outcome)) {
           throw new CoreError(WORKFLOW_STEP_ERRORS.outcomeUnknown, 409, {
+            outcome,
+          });
+        }
+        // Only core's: a module's step may have an outcome of the same name.
+        const move =
+          step.type === APPROVE ? APPROVAL_MOVES.get(outcome) : undefined;
+        if (move && !note) {
+          throw new CoreError(WORKFLOW_STEP_ERRORS.noteRequired, 400, {
             outcome,
           });
         }
         await write(
           { state: "done", outcome, finishedAt: sql`now()` },
-          { action: "finished", details: { outcome } },
+          {
+            action: "finished",
+            details: { outcome, ...(note ? { note } : {}) },
+          },
         );
-        await tx
-          .update(workflowRuns)
-          .set(
-            step.continues
-              ? { position: step.position + 1 }
-              : { state: "done", endedAt: sql`now()` },
-          )
-          .where(
-            and(eq(workflowRuns.orgId, orgId), eq(workflowRuns.id, runId)),
-          );
-        if (step.continues) await enterSteps(tx, orgId, [runId]);
+        if (move === "rejected") {
+          await moveRun(tx, runId, { state: "rejected", endedAt: sql`now()` });
+        } else if (move === "back") {
+          if (step.return_to === null) {
+            throw new Error("A saved approval names the step it returns to.");
+          }
+          await goTo(place, step.return_to);
+        } else {
+          await goTo(place, step.position + 1);
+        }
       });
     },
   };

@@ -163,11 +163,25 @@ export async function startRuns(
   );
 }
 
+/** Whether `userId` is in the team `teamId`, while it is not archived. */
+export const inTeam = (orgId: string, teamId: unknown, userId: unknown) =>
+  sql`exists (
+    select 1 from core.team_member m
+      join core.team t
+        on t.org_id = m.org_id and t.id = m.team_id and t.archived_at is null
+     where m.org_id = ${orgId} and m.team_id = ${teamId}
+       and m.user_id = ${userId})`;
+
 /**
- * Starts the step each of these running runs is at. It waits, except one that
- * is always one person's: it is given to them, or to the person named for the
- * item's programme, and recorded without an actor. Someone who is no longer a
- * member is not given it; the step then waits with nobody.
+ * Starts the step each of these running runs is at. It waits, unless it is
+ * given to someone at once, which is recorded without an actor:
+ *
+ * - a step that is always one person's, to them, or to the person named for
+ *   the item's programme;
+ * - any other step the item was at before, to whoever finished it last.
+ *
+ * Someone who cannot do the step now, having left the organization or the
+ * step's team, is not given it.
  */
 export async function enterSteps(
   tx: Transaction,
@@ -195,9 +209,20 @@ export async function enterSteps(
             on p.org_id = s.org_id and p.definition_id = s.definition_id
            and p.version = s.version and p.position = s.position
            and p.programme_id = i.programme_id
+          left join lateral (
+            select o.assignee_id from core.workflow_run_steps o
+             where o.org_id = r.org_id and o.run_id = r.id
+               and o.position = r.position and o.state = 'done'
+             order by o.entered_at desc limit 1
+          ) last on true
           left join core.membership m
-            on m.org_id = r.org_id and s.performer = 'person'
-           and m.user_id = coalesce(p.user_id, s.user_id)
+            on m.org_id = r.org_id
+           and m.user_id = case s.performer
+                 when 'person' then coalesce(p.user_id, s.user_id)
+                 else last.assignee_id
+               end
+           and (s.team_id is null
+                or ${inTeam(orgId, sql`s.team_id`, sql`last.assignee_id`)})
          where r.org_id = ${orgId} and r.id = any(${sql.param(runIds)}::uuid[])
         returning run_id, item_id, position, assignee_id`,
   );

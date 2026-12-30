@@ -1861,7 +1861,7 @@ export const workflowRuns = coreSchema
       pgPolicy("workflow_runs_update", {
         for: "update",
         using: sql`${seenWithItem(table)} and ${table.state} = 'running'`,
-        withCheck: sql`${table.orgId} = ${currentOrg} and ${table.state} in ('running', 'done')`,
+        withCheck: sql`${table.orgId} = ${currentOrg} and ${table.state} in ('running', 'done', 'rejected')`,
       }),
     ],
   )
@@ -1869,7 +1869,9 @@ export const workflowRuns = coreSchema
 
 /**
  * What a step of a run can be. `claimed` is held by a person, however they
- * got it. So far only `waiting`, `claimed` and `done` are written.
+ * got it. `done` is finished with an outcome, also one that sent the item
+ * back. `skipped` is an approval that passed by itself after an approval with
+ * changes. The last two are not written yet.
  */
 export const WORKFLOW_RUN_STEP_STATES = [
   "waiting",
@@ -1966,7 +1968,10 @@ export type WorkflowMove =
   | { action: "claimed" | "released" }
   /** `from` is who held it before, when somebody did. */
   | { action: "assigned"; details: { userId: string; from?: string } }
-  | { action: "finished"; details: { outcome: string } };
+  /** `note` is what the person wrote, required for some outcomes. */
+  | { action: "finished"; details: { outcome: string; note?: string } }
+  /** An approval that was given already, with changes, let the item through. */
+  | { action: "passed" };
 
 /**
  * Every move of a run, one row each, written in the transaction that makes it
@@ -1996,7 +2001,7 @@ export const workflowHistory = coreSchema
         .generatedAlwaysAsIdentity(),
       /**
        * The person who made the move; null when the workflow itself gave the
-       * step to someone, and once that account is deleted.
+       * step to someone or passed it, and once that account is deleted.
        */
       actorId: uuid("actor_id").references(() => user.id, {
         onDelete: "set null",

@@ -143,6 +143,7 @@ export type {
   WorkflowTypeSetting,
 } from "./schemas/workflows.ts";
 export {
+  WORKFLOW_NOTE_MAX,
   WORKFLOW_STEP_ERRORS,
   workflowRunRoutes,
 } from "./schemas/workflow-runs.ts";

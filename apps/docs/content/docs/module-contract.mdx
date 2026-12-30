@@ -763,6 +763,12 @@ Core has two step types of its own:
 | return               | The item goes back to an earlier step with a reason. That step and the steps in between run again, and the item is approved again afterwards. |
 | reject               | The workflow stops and the item is kept as rejected. A manager can lift the rejection and put the item back at any step.                      |
 
+The definition names the earlier step, which can be "create". A step the item
+reaches again is given to the person who finished it last time, if they can
+still do it; otherwise it waits the way the step says. The note or reason is
+required, and is kept in the history. A person may approve their own work; the
+history shows who did each step.
+
 A module may declare that its step type stands in for core's "approve" while
 the module is enabled. When that module is disabled, those steps fall back to
 core's "approve", so they do not block disabling.
@@ -781,7 +787,7 @@ Core checks this on the server.
 
 - One person at a time holds a step, and only they finish it, with one of the
   outcomes its step type declares. The next step then waits; after the last one
-  the workflow is done.
+  the workflow is done. Only core's "approve" moves an item back or rejects it.
 - They may give the step back, and it waits again. A step that is always one
   person's is given to them when it starts to wait, and only they take it back.
 - The managers of the item's home workspace, who hold `workspace.members.manage`
