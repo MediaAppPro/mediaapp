@@ -1,6 +1,7 @@
 // The workflow an item goes through, and doing its steps (module contract,
 // section 14; #173).
 import * as z from "zod";
+import { noNul } from "../contracts/search.ts";
 import { id } from "./common.ts";
 import { defineRoutes } from "./routes.ts";
 
@@ -26,7 +27,12 @@ export const WORKFLOW_STEP_ERRORS = {
   notInTeam: "error.workflow.not_in_team",
   /** The step type does not have this outcome; `{ outcome }`. */
   outcomeUnknown: "error.workflow.outcome_unknown",
+  /** This outcome needs a note that says why; `{ outcome }`. */
+  noteRequired: "error.workflow.note_required",
 } as const;
+
+/** The longest note or reason a step is finished with. */
+export const WORKFLOW_NOTE_MAX = 2000;
 
 /** The step an item is at. */
 export const workflowRunStep = z.object({
@@ -106,14 +112,30 @@ export const workflowRunRoutes = defineRoutes({
     },
   },
 
-  /** Finishes a step the caller holds; the item goes to the next one. */
+  /**
+   * Finishes a step the caller holds. The item goes to the next one, or where
+   * the outcome of an approval sends it.
+   */
   finishWorkflowStep: {
     method: "POST",
     url: `${STEP_URL}/finish`,
     schema: {
       params: stepParams,
       /** One of the outcomes the step type declares. */
-      body: z.strictObject({ outcome: z.string().min(1).max(63) }),
+      body: z.strictObject({
+        outcome: z.string().min(1).max(63),
+        /**
+         * Why, kept in the item's history. An approval needs it for every
+         * outcome but `approve`.
+         */
+        note: z
+          .string()
+          .trim()
+          .max(WORKFLOW_NOTE_MAX)
+          // What PostgreSQL's jsonb can hold.
+          .refine((note) => noNul(note) && note.isWellFormed())
+          .optional(),
+      }),
       response,
     },
   },

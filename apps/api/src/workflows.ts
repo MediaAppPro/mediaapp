@@ -154,8 +154,8 @@ export function registerWorkflows(
     ...trustedOrigin,
     async handler(request) {
       const { itemId, stepId } = request.params;
-      const { outcome } = request.body;
-      return (await runsOf(request)).finish(itemId, stepId, outcome);
+      const { outcome, note } = request.body;
+      return (await runsOf(request)).finish(itemId, stepId, outcome, note);
     },
   });
 

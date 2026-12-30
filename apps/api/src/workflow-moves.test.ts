@@ -1,6 +1,7 @@
 // Doing the steps of a running workflow (#173): who may take a step, give it
-// back, name who does it and finish it, what each move writes, and that
-// nobody else, in this organization or another, changes anything.
+// back, name who does it and finish it, where each outcome of an approval
+// takes the item, what each move writes, and that nobody else, in this
+// organization or another, changes anything.
 import {
   type Cache,
   type RuntimeLogger,
@@ -13,7 +14,11 @@ import {
   withOrgContext,
   workflowRunsOf,
 } from "@mediaapp/core/host";
-import { WORKSPACE_HEADER, type WorkflowRun } from "@mediaapp/shared";
+import {
+  WORKFLOW_NOTE_MAX,
+  WORKSPACE_HEADER,
+  type WorkflowRun,
+} from "@mediaapp/shared";
 import { sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import {
@@ -28,7 +33,7 @@ import {
 const PASSWORD = "correct horse battery";
 const BASE = "/api/organizations/current";
 
-/** Core has no step a person finishes yet. Only tests install these. */
+/** Steps that are not an approval. Only tests install these. */
 const studio = defineModule({
   id: "studio",
   workflowSteps: [
@@ -36,7 +41,8 @@ const studio = defineModule({
       id: "edit",
       name: "studio.steps.edit",
       performedBy: "person",
-      outcomes: ["done", "cut_short"],
+      // "return" is here only a word: core moves back for its own approval.
+      outcomes: ["done", "cut_short", "return"],
     }),
     defineWorkflowStep({
       id: "copy",
@@ -68,6 +74,8 @@ const refusals = {
   assignNotAllowed: [409, "error.workflow.assign_not_allowed"],
   notInTeam: [409, "error.workflow.not_in_team"],
   outcomeUnknown: [409, "error.workflow.outcome_unknown"],
+  noteRequired: [400, "error.workflow.note_required"],
+  invalid: [400, "error.request.invalid"],
   notRunning: [409, "error.workflow.not_running"],
   finished: [409, "error.workflow.step_finished"],
   notFound: [404, "error.workflow.step_not_found"],
@@ -97,6 +105,11 @@ describe("doing the steps of a workflow", () => {
   const byManager = (teamId = team) => edit({ kind: "assigned", teamId });
   const byPerson = (name: string, exceptions: Step[] = []) =>
     edit({ kind: "person", userId: idOf(name), exceptions });
+
+  const approval = (
+    returnTo: number,
+    performer: Step = { kind: "anyone" },
+  ): Step => ({ type: "core/approve", performer, returnTo });
 
   const inOrg = <T>(
     orgId: string,
@@ -244,8 +257,11 @@ describe("doing the steps of a workflow", () => {
     call(who, "POST", url(at, "release"));
   const assign = (who: string, at: At, to: string) =>
     call(who, "PUT", url(at, "assignee"), { userId: ids[to] ?? to });
-  const finish = (who: string, at: At, outcome = "done") =>
-    call(who, "POST", url(at, "finish"), { outcome });
+  const finish = (who: string, at: At, outcome = "done", note?: string) =>
+    call(who, "POST", url(at, "finish"), {
+      outcome,
+      ...(note === undefined ? {} : { note }),
+    });
 
   type Response = Awaited<ReturnType<typeof call>>;
 
@@ -652,15 +668,7 @@ describe("doing the steps of a workflow", () => {
       }
     });
 
-    it("is not possible yet for an approval, nor while the module is off", async () => {
-      const approval = await itemWith({
-        type: "core/approve",
-        performer: { kind: "anyone" },
-        returnTo: 1,
-      });
-      await made(claim("Cat", approval));
-      await refused("outcomeUnknown", () => finish("Cat", approval, "approve"));
-
+    it("is not possible while the module is off", async () => {
       const at = await itemWith(byAnyone);
       await made(claim("Cat", at));
       const turn = (enabled: boolean) =>
@@ -691,6 +699,369 @@ describe("doing the steps of a workflow", () => {
         holder: holder("Ann"),
       });
       await refused("finished", () => finish("Ann", at));
+    });
+  });
+
+  describe("an approval", () => {
+    /** Where an item is now, and who holds that step. */
+    const whereIs = async ({ itemId }: At) => {
+      const { state, step } = await workflowOf(itemId);
+      return [state, step?.position, step?.holder?.userId ?? null];
+    };
+    const at = (position: number, name?: string) => [
+      "running",
+      position,
+      name ? idOf(name) : null,
+    ];
+
+    /** Takes the step an item is at, unless `who` has it, and finishes it. */
+    const does = async (
+      who: string,
+      { itemId }: At,
+      outcome = "done",
+      note?: string,
+    ) => {
+      const { step } = await workflowOf(itemId);
+      const now = { itemId, stepId: step?.id as string };
+      if (!step?.holder) await made(claim(who, now));
+      return made(finish(who, now, outcome, note));
+    };
+
+    it("lets the next step wait, and ends the workflow after the last", async () => {
+      const item = await itemWith(approval(1), byAnyone, approval(3));
+      await does("Cat", item, "approve");
+      expect(await whereIs(item)).toEqual(at(3));
+      await does("Ann", item);
+      expect(await does("Ben", item, "approve")).toMatchObject({
+        state: "done",
+        step: null,
+      });
+    });
+
+    it("is for the person who holds it, with an outcome it has", async () => {
+      const item = await itemWith(approval(1, { kind: "team", teamId: team }));
+      await refused("claimNotAllowed", () => claim("Owner", item));
+      await made(claim("Ann", item));
+      for (const outcome of [
+        "approve",
+        "approve_with_changes",
+        "return",
+        "reject",
+      ]) {
+        for (const who of ["Ben", "Owner"]) {
+          await refused("notHolder", () => finish(who, item, outcome, "Why"));
+        }
+      }
+      for (const outcome of ["created", "done", "failed"]) {
+        await refused("outcomeUnknown", () =>
+          finish("Ann", item, outcome, "Why"),
+        );
+      }
+    });
+
+    it("needs a note that says why, for all but approving", async () => {
+      const item = await itemWith(approval(1));
+      await made(claim("Cat", item));
+      for (const outcome of ["approve_with_changes", "return", "reject"]) {
+        for (const note of [undefined, "", " \n "]) {
+          const response = await refused("noteRequired", () =>
+            finish("Cat", item, outcome, note),
+          );
+          expect(response.json().params).toEqual({ outcome });
+        }
+        // The last one is half an emoji, as a text cut at a length can end.
+        for (const note of [
+          "x".repeat(WORKFLOW_NOTE_MAX + 1),
+          "a\u0000b",
+          "cut \ud83d",
+        ]) {
+          await refused("invalid", () => finish("Cat", item, outcome, note));
+        }
+      }
+      const longest = "x".repeat(WORKFLOW_NOTE_MAX);
+      await made(finish("Cat", item, "return", ` ${longest} `));
+      expect((await historyOf(item.itemId))[1]).toEqual([
+        2,
+        "finished",
+        idOf("Cat"),
+        { outcome: "return", note: longest },
+      ]);
+    });
+
+    it("keeps a note given with approving, or with another step", async () => {
+      const item = await itemWith(byAnyone, approval(2));
+      await does("Cat", item, "done", "First cut");
+      await does("Ann", item, "approve", "Well done");
+      expect(
+        (await historyOf(item.itemId))
+          .filter(([, action]) => action === "finished")
+          .map(([, , , details]) => details),
+      ).toEqual([
+        { outcome: "done", note: "First cut" },
+        { outcome: "approve", note: "Well done" },
+      ]);
+    });
+
+    it("returns the item through the steps in between, and is asked again", async () => {
+      const item = await itemWith(
+        byTeam(),
+        byAnyone,
+        byPerson("Ben"),
+        approval(2),
+      );
+      await does("Ann", item);
+      await does("Cat", item);
+      await does("Ben", item);
+      await does("Chief", item, "return", "The sound is off");
+      // Each goes to who did it before.
+      expect(await whereIs(item)).toEqual(at(2, "Ann"));
+      await does("Ann", item);
+      expect(await whereIs(item)).toEqual(at(3, "Cat"));
+      await does("Cat", item);
+      expect(await whereIs(item)).toEqual(at(4, "Ben"));
+      await does("Ben", item);
+      expect(await whereIs(item)).toEqual(at(5, "Chief"));
+      expect((await does("Chief", item, "approve")).state).toBe("done");
+
+      expect(await historyOf(item.itemId)).toEqual([
+        [2, "claimed", idOf("Ann"), {}],
+        [2, "finished", idOf("Ann"), { outcome: "done" }],
+        [3, "claimed", idOf("Cat"), {}],
+        [3, "finished", idOf("Cat"), { outcome: "done" }],
+        [4, "assigned", null, { userId: idOf("Ben") }],
+        [4, "finished", idOf("Ben"), { outcome: "done" }],
+        [5, "claimed", idOf("Chief"), {}],
+        [
+          5,
+          "finished",
+          idOf("Chief"),
+          { outcome: "return", note: "The sound is off" },
+        ],
+        [2, "assigned", null, { userId: idOf("Ann") }],
+        [2, "finished", idOf("Ann"), { outcome: "done" }],
+        [3, "assigned", null, { userId: idOf("Cat") }],
+        [3, "finished", idOf("Cat"), { outcome: "done" }],
+        [4, "assigned", null, { userId: idOf("Ben") }],
+        [4, "finished", idOf("Ben"), { outcome: "done" }],
+        [5, "assigned", null, { userId: idOf("Chief") }],
+        [5, "finished", idOf("Chief"), { outcome: "approve" }],
+      ]);
+    });
+
+    it("given with changes passes once, and is asked again after a later return", async () => {
+      const item = await itemWith(byAnyone, approval(2), approval(2));
+      await does("Cat", item);
+      await does("Ann", item, "approve_with_changes", "Shorter title");
+      expect(await whereIs(item)).toEqual(at(2, "Cat"));
+      await does("Cat", item);
+      // The first approval passed; the second is asked for the first time.
+      expect(await whereIs(item)).toEqual(at(4));
+      expect((await historyOf(item.itemId)).slice(-2)).toEqual([
+        [2, "finished", idOf("Cat"), { outcome: "done" }],
+        [3, "passed", null, {}],
+      ]);
+      await does("Ben", item, "return", "Not yet");
+      await does("Cat", item);
+      expect(await whereIs(item)).toEqual(at(3, "Ann"));
+      await does("Ann", item, "approve");
+      expect(await whereIs(item)).toEqual(at(4, "Ben"));
+      await does("Ben", item, "approve");
+      expect(
+        await rowsOf(
+          sql`select state, outcome, assignee_id from core.workflow_run_steps
+               where item_id = ${item.itemId} and position = 3
+               order by entered_at`,
+        ),
+      ).toEqual([
+        {
+          state: "done",
+          outcome: "approve_with_changes",
+          assignee_id: idOf("Ann"),
+        },
+        { state: "skipped", outcome: null, assignee_id: null },
+        { state: "done", outcome: "approve", assignee_id: idOf("Ann") },
+      ]);
+    });
+
+    it("given with changes twice in a row passes each, up to the end", async () => {
+      const item = await itemWith(byAnyone, approval(2), approval(2));
+      await does("Cat", item);
+      await does("Ann", item, "approve");
+      await does("Ben", item, "approve_with_changes", "Colour");
+      await does("Cat", item);
+      // Only the approval that was given with changes passes.
+      expect(await whereIs(item)).toEqual(at(3, "Ann"));
+      await does("Ann", item, "approve_with_changes", "Title");
+      expect((await does("Cat", item)).state).toBe("done");
+      expect((await historyOf(item.itemId)).slice(-2)).toEqual([
+        [3, "passed", null, {}],
+        [4, "passed", null, {}],
+      ]);
+      expect(
+        await rowsOf(
+          sql`select position, state, ended_at is not null as ended
+                from core.workflow_runs where item_id = ${item.itemId}`,
+        ),
+      ).toEqual([{ position: 4, state: "done", ended: true }]);
+    });
+
+    it("lets a returned step wait, once who did it cannot do it", async () => {
+      const crew = await newTeam("Cutters", "Ann", "Ben");
+      const byCrew = await itemWith(byTeam(crew), approval(2));
+      const chosen = await itemWith(byManager(crew), approval(2));
+      const kept = await itemWith(byManager(crew), approval(2));
+      await does("Ann", byCrew);
+      await made(assign("Owner", chosen, "Ann"));
+      await does("Ann", chosen);
+      await made(assign("Owner", kept, "Ben"));
+      await does("Ben", kept);
+      await done("Owner", "DELETE", `/api/teams/${crew}/members/${ids["Ann"]}`);
+      for (const item of [byCrew, chosen, kept]) {
+        await does("Cat", item, "return", "Again");
+      }
+      expect(await whereIs(byCrew)).toEqual(at(2));
+      await does("Ben", byCrew);
+      expect(await whereIs(chosen)).toEqual(at(2));
+      // A manager's choice stands while the person is in the team.
+      expect(await whereIs(kept)).toEqual(at(2, "Ben"));
+      await done("Owner", "PATCH", `/api/teams/${crew}`, { archived: true });
+      await does("Cat", byCrew, "return", "Once more");
+      expect(await whereIs(byCrew)).toEqual(at(2));
+    });
+
+    it("lets a returned step wait, once who did it left the organization", async () => {
+      await invite("Passing", "member");
+      const item = await itemWith(byAnyone, approval(2));
+      await does("Passing", item);
+      await done("Owner", "DELETE", `${BASE}/members/${ids["Passing"]}`);
+      await does("Cat", item, "return", "Again");
+      expect(await whereIs(item)).toEqual(at(2));
+      await does("Ann", item);
+    });
+
+    it("returns one person's step to who it is for now", async () => {
+      const item = await itemWith(
+        byPerson("Ann", [{ programmeId: news, userId: idOf("Ben") }]),
+        approval(2),
+      );
+      await does("Ann", item);
+      await done("Owner", "PATCH", `/api/items/${item.itemId}`, {
+        programmeId: news,
+      });
+      await does("Cat", item, "return", "Now for the news");
+      expect(await whereIs(item)).toEqual(at(2, "Ben"));
+    });
+
+    it("can return to create, which its creator finishes again", async () => {
+      const item = await itemWith(byAnyone, approval(1));
+      await does("Cat", item);
+      const back = await does("Ann", item, "return", "Wrong subject");
+      expect(back.step).toMatchObject({
+        position: 1,
+        type: "core/create",
+        holder: holder("Owner"),
+      });
+      // The item is the same one, and can be changed meanwhile.
+      await done("Owner", "PATCH", `/api/items/${item.itemId}`, {
+        title: "Another title",
+      });
+      await does("Owner", item, "created");
+      expect(await whereIs(item)).toEqual(at(2, "Cat"));
+      await does("Cat", item);
+      expect(await whereIs(item)).toEqual(at(3, "Ann"));
+    });
+
+    it("that rejects ends the workflow, and keeps the item", async () => {
+      const item = await itemWith(byAnyone, approval(2), byAnyone);
+      await does("Cat", item);
+      const { step } = await workflowOf(item.itemId);
+      const ended = await does("Ann", item, "reject", "Not for us");
+      expect(ended).toMatchObject({ state: "rejected", step: null });
+      expect(await workflowOf(item.itemId)).toEqual(ended);
+      const last = { itemId: item.itemId, stepId: step?.id as string };
+      for (const move of [
+        () => claim("Ann", last),
+        () => release("Ann", last),
+        () => assign("Owner", last, "Ben"),
+        () => finish("Ann", last, "approve"),
+      ]) {
+        await refused("notRunning", move);
+      }
+      expect((await historyOf(item.itemId)).at(-1)).toEqual([
+        3,
+        "finished",
+        idOf("Ann"),
+        { outcome: "reject", note: "Not for us" },
+      ]);
+      expect(
+        await rowsOf(
+          sql`select r.position, r.ended_at is not null as ended,
+                     (select count(*)::int from core.workflow_run_steps s
+                       where s.run_id = r.id) as steps
+                from core.workflow_runs r where r.item_id = ${item.itemId}`,
+        ),
+      ).toEqual([{ position: 3, ended: true, steps: 3 }]);
+      await done("Cat", "GET", `/api/items/${item.itemId}`);
+    });
+
+    it("may be of one's own work, which the history shows", async () => {
+      const item = await itemWith(byAnyone, approval(2));
+      await does("Cat", item);
+      await does("Cat", item, "approve");
+      expect(await historyOf(item.itemId)).toEqual([
+        [2, "claimed", idOf("Cat"), {}],
+        [2, "finished", idOf("Cat"), { outcome: "done" }],
+        [3, "claimed", idOf("Cat"), {}],
+        [3, "finished", idOf("Cat"), { outcome: "approve" }],
+      ]);
+    });
+
+    it("counts once when two outcomes are sent at once", async () => {
+      const item = await itemWith(approval(1), byAnyone);
+      await made(claim("Cat", item));
+      const answers = await Promise.all([
+        finish("Cat", item, "approve"),
+        finish("Cat", item, "return", "Again"),
+      ]);
+      expect(answers.map(({ statusCode }) => statusCode).sort()).toEqual([
+        200, 409,
+      ]);
+      expect(await historyOf(item.itemId)).toHaveLength(
+        answers[0]?.statusCode === 200 ? 2 : 3,
+      );
+    });
+
+    it("is what moves an item back, not an outcome's name", async () => {
+      const item = await itemWith(byAnyone, byAnyone);
+      await does("Cat", item, "return");
+      expect(await whereIs(item)).toEqual(at(3));
+    });
+
+    it("of another organization cannot be finished in any way", async () => {
+      const item = await itemWith(approval(1));
+      await made(claim("Cat", item));
+      for (const outcome of [
+        "approve",
+        "approve_with_changes",
+        "return",
+        "reject",
+      ]) {
+        await refused("noItem", () => finish("Outsider", item, outcome, "Why"));
+      }
+      const before = await everything();
+      for (const actor of [
+        { userId: idOf("Outsider") },
+        "whole-organization",
+      ] as const) {
+        expect(
+          await run(
+            orgB,
+            actor,
+            sql`update core.workflow_runs set state = 'rejected', ended_at = now()`,
+          ),
+        ).toBe(0);
+      }
+      expect(await everything()).toEqual(before);
     });
   });
 
@@ -924,6 +1295,7 @@ describe("doing the steps of a workflow", () => {
       for (const actor of actors()) {
         for (const statement of [
           sql`update core.workflow_runs set position = 1 where item_id = ${ended.itemId}`,
+          sql`update core.workflow_runs set state = 'running', ended_at = null where item_id = ${ended.itemId}`,
           sql`update core.workflow_run_steps set outcome = 'copied' where item_id = ${ended.itemId}`,
           sql`update core.workflow_history set actor_id = null`,
           sql`delete from core.workflow_history`,
