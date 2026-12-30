@@ -1,6 +1,7 @@
 // The workflow on the item page (#173) in a real browser, with its made-up
 // server: an item taken through its steps with the keyboard alone, the four
-// outcomes of an approval, and a change that somebody else was quicker with.
+// outcomes of an approval, a manager's exceptions, and a change that somebody
+// else was quicker with.
 import { fileURLToPath } from "node:url";
 import { type Browser, type Page, chromium } from "playwright-core";
 import { type ViteDevServer, createServer } from "vite";
@@ -80,6 +81,70 @@ async function finish(page: Page, outcome: string, note?: string) {
     document.activeElement?.matches("[role=dialog] textarea"),
   );
   if (note !== undefined) await page.keyboard.type(note);
+  await reach(page, `${dialog} button[type=submit]`);
+  await press(page);
+}
+
+const menu = "[data-slot=dropdown-menu-content]";
+const CHOICES =
+  "[data-slot=dropdown-menu-item], [data-slot=dropdown-menu-radio-item]";
+
+/** Opens the menu the focus is on, and waits until the focus is in it. */
+async function openMenu(page: Page) {
+  await press(page);
+  await page.waitForFunction(
+    (wanted) => document.activeElement?.closest(wanted),
+    menu,
+  );
+}
+
+/**
+ * Opens the menu the focus is on and takes its nth choice, from 0. Below
+ * 1024px the menu is a sheet, and Tab goes through its choices.
+ */
+async function pick(page: Page, nth: number) {
+  if ((page.viewportSize()?.width ?? 0) >= 1024) {
+    await take(page, nth);
+    return;
+  }
+  await openMenu(page);
+  // Marked, so that Tab goes on until it is there, as `reach` does.
+  await page
+    .locator(`${menu} :is(${CHOICES})`)
+    .nth(nth)
+    .evaluate((choice) => choice.setAttribute("data-wanted", ""));
+  await reach(page, "[data-wanted]");
+  await press(page);
+  await page.locator(menu).waitFor({ state: "detached" });
+}
+
+/** The exceptions of a step after the first, in the order of the menu. */
+const KINDS = ["give", "back", "skip", "cancel"];
+
+/** Opens the dialog of an exception from the menu, which has the focus. */
+async function exception(page: Page, kind: string) {
+  await reach(page, "[data-exceptions]");
+  await pick(page, Math.max(KINDS.indexOf(kind), 0));
+  await inDialog(page);
+}
+
+/** Waits until the focus is in the dialog, or on it where it is a sheet. */
+const inDialog = (page: Page) =>
+  page.waitForFunction(() => document.activeElement?.closest("[role=dialog]"));
+
+/** Goes on to what `selector` finds, unless the focus is there. */
+async function onto(page: Page, selector: string) {
+  const there = await page.evaluate(
+    (wanted) => document.activeElement?.matches(wanted),
+    selector,
+  );
+  if (!there) await reach(page, selector);
+}
+
+/** Writes the reason in the open dialog and sends it. */
+async function because(page: Page, reason: string) {
+  await onto(page, `${dialog} textarea`);
+  await page.keyboard.type(reason);
   await reach(page, `${dialog} button[type=submit]`);
   await press(page);
 }
@@ -258,6 +323,137 @@ describe("the workflow on the item page", () => {
         expect(await page.locator("[data-workflow-actions]").count()).toBe(0);
       });
     }, 120_000);
+
+    it(`makes a manager's exceptions with the keyboard alone, in ${lng}`, async () => {
+      const query = `page=item-workflow-exceptions&lng=${lng}`;
+      const said = (key: string) => says(`exception.${key}`);
+      const alerts = (page: Page) =>
+        page.locator(`${dialog} [role=alert]`).allTextContents();
+      const skipped = (page: Page, nth: number) =>
+        page
+          .locator(`[data-workflow-step="${nth}"]`)
+          .getByText(says("step.skipped"), { exact: true })
+          .count();
+
+      await opened(query, width, async (page) => {
+        await reach(page, "[data-exceptions]");
+        await openMenu(page);
+        expect(
+          await page.locator("[data-exception-kind]").allTextContents(),
+        ).toEqual(KINDS.map(said));
+        await page.keyboard.press("Escape");
+        await page.locator(menu).waitFor({ state: "detached" });
+        await page.waitForFunction(() =>
+          document.activeElement?.matches("[data-exceptions]"),
+        );
+
+        // Closed without a change, the focus is on the menu's button again.
+        await pick(page, 0);
+        await inDialog(page);
+        await page.keyboard.press("Escape");
+        await page.locator(dialog).waitFor({ state: "detached" });
+        await page.waitForFunction(() =>
+          document.activeElement?.matches("[data-exceptions]"),
+        );
+
+        // Without a person and a reason it is not sent.
+        await pick(page, 0);
+        await inDialog(page);
+        await reach(page, `${dialog} button[type=submit]`);
+        await press(page);
+        expect(await alerts(page)).toEqual([
+          says("assign.missing"),
+          text["app.error.workflow.note_required"],
+        ]);
+        await reach(page, `${dialog} [data-choice=assignee]`, "Shift+Tab");
+        await pick(page, 0);
+        await reach(page, `${dialog} button[type=submit]`);
+        await press(page);
+        await page.waitForFunction(() =>
+          document.activeElement?.matches("[role=dialog] textarea"),
+        );
+        expect(await alerts(page)).toEqual([
+          text["app.error.workflow.note_required"],
+        ]);
+        expect(await sent(page, `POST ${STEP}/exception`)).toBeUndefined();
+        await because(page, "Ill until the 3rd");
+        await arrived(page, 3);
+        expect(await sent(page, `POST ${STEP}/exception`)).toEqual({
+          kind: "give",
+          userId: expect.any(String),
+          reason: "Ill until the 3rd",
+        });
+        const move = page.locator("[data-workflow-moves] li").first();
+        expect(await move.locator("[data-exception]").textContent()).toBe(
+          says("exception"),
+        );
+        expect(await move.locator("[data-note]").textContent()).toBe(
+          "Ill until the 3rd",
+        );
+      });
+
+      await opened(query, width, async (page) => {
+        await exception(page, "skip");
+        await because(page, "Seen before");
+        await arrived(page, 4);
+        expect(await skipped(page, 3)).toBe(1);
+
+        // Back to a step before it, chosen by its number and name.
+        await exception(page, "back");
+        await onto(page, `${dialog} [data-choice=step]`);
+        await openMenu(page);
+        expect(
+          await page
+            .locator(`${menu} [data-slot=dropdown-menu-radio-item]`)
+            .allTextContents()
+            .then((all) => all.map((one) => /\d/.exec(one)?.[0])),
+        ).toEqual(["1", "2", "3"]);
+        await page.keyboard.press("Escape");
+        await page.locator(menu).waitFor({ state: "detached" });
+        await pick(page, 1);
+        await because(page, "One more shot");
+        await arrived(page, 2);
+        expect(await sent(page, `POST ${STEP}/exception`)).toEqual({
+          kind: "back",
+          to: 2,
+          reason: "One more shot",
+        });
+        expect(await skipped(page, 3)).toBe(0);
+      });
+
+      await opened(query, width, async (page) => {
+        await exception(page, "cancel");
+        // "Cancel" would not say what it cancels.
+        expect(
+          await page.locator(`${dialog} button`).allTextContents(),
+        ).toEqual(expect.arrayContaining([said("keep"), said("cancel")]));
+        await because(page, "Not needed");
+        await page.waitForSelector("[data-workflow=cancelled]");
+        await page.locator(dialog).waitFor({ state: "detached" });
+        await page.waitForFunction(() =>
+          document.activeElement?.matches("[data-workflow-here]"),
+        );
+        expect(await page.locator("[data-workflow-here]").textContent()).toBe(
+          says("ended.cancelled"),
+        );
+        expect(await page.locator("[data-exceptions]").count()).toBe(0);
+      });
+
+      const rejected = `page=item-workflow-lift&lng=${lng}`;
+      await opened(rejected, width, async (page) => {
+        await exception(page, "lift");
+        await onto(page, `${dialog} [data-choice=step]`);
+        await pick(page, 3);
+        await because(page, "Agreed after all");
+        await arrived(page, 4);
+        expect(await sent(page, `POST ${STEP}/exception`)).toEqual({
+          kind: "lift",
+          to: 4,
+          reason: "Agreed after all",
+        });
+        expect(await skipped(page, 3)).toBe(1);
+      });
+    }, 180_000);
   }
 
   it("keeps the keyboard at the step when the server is not reached", async () => {

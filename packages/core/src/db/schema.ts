@@ -1792,7 +1792,9 @@ const seenWithItem = (table: { orgId: AnyPgColumn; itemId: AnyPgColumn }) =>
  * written in the transaction that creates the item and removed with it. It
  * names the version of the definition it started with, and never moves to
  * another one: of a row, only where the run is and how it ended changes (a
- * trigger, migration 0052), and only while it is running (the policy).
+ * trigger, migration 0052), and only while it is running or rejected (the
+ * policy). A rejected run only starts to run again (a trigger, migration
+ * 0055).
  */
 export const workflowRuns = coreSchema
   .table(
@@ -1860,8 +1862,8 @@ export const workflowRuns = coreSchema
       // go with their item.
       pgPolicy("workflow_runs_update", {
         for: "update",
-        using: sql`${seenWithItem(table)} and ${table.state} = 'running'`,
-        withCheck: sql`${table.orgId} = ${currentOrg} and ${table.state} in ('running', 'done', 'rejected')`,
+        using: sql`${seenWithItem(table)} and ${table.state} in ('running', 'rejected')`,
+        withCheck: sql`${table.orgId} = ${currentOrg}`,
       }),
     ],
   )
@@ -1871,7 +1873,9 @@ export const workflowRuns = coreSchema
  * What a step of a run can be. `claimed` is held by a person, however they
  * got it. `done` is finished with an outcome, also one that sent the item
  * back. `skipped` is an approval that passed by itself after an approval with
- * changes. The last two are not written yet.
+ * changes, or a step a manager let the item go past. A manager moved the item
+ * back from a `returned` one, and cancelled the workflow at a `cancelled` one.
+ * `failed` is not written yet.
  */
 export const WORKFLOW_RUN_STEP_STATES = [
   "waiting",
@@ -1879,6 +1883,7 @@ export const WORKFLOW_RUN_STEP_STATES = [
   "done",
   "skipped",
   "returned",
+  "cancelled",
   "failed",
 ] as const;
 
@@ -1907,6 +1912,12 @@ export const workflowRunSteps = coreSchema
       assigneeId: uuid("assignee_id").references(() => user.id, {
         onDelete: "set null",
       }),
+      /**
+       * Whether a manager's exception, and not the workflow's own rules, made
+       * the step as it is. Someone given a step this way can do it without
+       * being in its team.
+       */
+      byException: boolean("by_exception").notNull().default(false),
       /** What the step type reported, such as `created`. */
       outcome: text("outcome"),
       enteredAt: timestamp("entered_at", { withTimezone: true })
@@ -1936,7 +1947,7 @@ export const workflowRunSteps = coreSchema
       check("workflow_run_steps_position", sql`${table.position} >= 1`),
       check(
         "workflow_run_steps_state",
-        sql`${table.state} in ('waiting', 'claimed', 'done', 'skipped', 'returned', 'failed')`,
+        sql`${table.state} in ('waiting', 'claimed', 'done', 'skipped', 'returned', 'cancelled', 'failed')`,
       ),
       check(
         "workflow_run_steps_finished",
@@ -1957,7 +1968,7 @@ export const workflowRunSteps = coreSchema
       pgPolicy("workflow_run_steps_update", {
         for: "update",
         using: sql`${seenWithItem(table)} and ${table.finishedAt} is null`,
-        withCheck: sql`${table.orgId} = ${currentOrg} and ${table.state} in ('waiting', 'claimed', 'done')`,
+        withCheck: sql`${table.orgId} = ${currentOrg} and ${table.state} in ('waiting', 'claimed', 'done', 'skipped', 'returned', 'cancelled')`,
       }),
     ],
   )
@@ -1971,7 +1982,18 @@ export type WorkflowMove =
   /** `note` is what the person wrote, required for some outcomes. */
   | { action: "finished"; details: { outcome: string; note?: string } }
   /** An approval that was given already, with changes, let the item through. */
-  | { action: "passed" };
+  | { action: "passed" }
+  /**
+   * The exceptions of a manager; `note` is their reason. `from` is who had the
+   * step, and `to` the position the item went to: none once it has ended.
+   */
+  | {
+      action: "reassigned";
+      details: { userId: string; from?: string; note: string };
+    }
+  | { action: "skipped"; details: { to?: number; note: string } }
+  | { action: "moved_back" | "lifted"; details: { to: number; note: string } }
+  | { action: "cancelled"; details: { note: string } };
 
 /**
  * Every move of a run, one row each, written in the transaction that makes it

@@ -184,8 +184,9 @@ Owners and admins are no exception: they do not take or finish a step that is no
 theirs. They are managers of every workspace, so they name who does an `assigned` step.
 
 Someone who leaves the step's team or the organization keeps nothing. The step still
-shows them as its holder, with `"active": false`, and nobody else can take it; a manager
-names someone else for an `assigned` step. A person who had left before their own step
+shows them as its holder, with `"active": false`, and nobody else can take it. A manager
+names someone else for an `assigned` step, or gives any step to someone else as an
+[exception](#a-managers-exceptions). A person who had left before their own step
 came is not given it, and it waits with nobody.
 
 A step of a module that is off cannot be finished.
@@ -214,7 +215,37 @@ The person who holds an approval finishes it with one of four outcomes:
   one; its creator is given the step, changes the item and finishes it with `created`.
 - A person may approve their own work. The history shows who did each step.
 
-A rejection cannot be lifted yet.
+A manager can lift a rejection; see below.
+
+## A manager's exceptions
+
+The managers of the item's home workspace, the same people who name who does an
+`assigned` step, can step outside the rules of the workflow:
+
+| `kind`   | What happens                                                                                                                                |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `give`   | The step the item is at goes to `userId`, in place of anyone who has it, whatever way its person is chosen                                  |
+| `skip`   | The step is left undone and shown as skipped. The next one waits, or the workflow is done                                                   |
+| `back`   | The item goes back to the earlier step `to`. That step and the ones after it are done again                                                 |
+| `lift`   | A rejected workflow runs again from the step `to`, which can be any. The steps the item then goes past, the rejected one first, are skipped |
+| `cancel` | The workflow ends as `cancelled`, and the item is kept. It cannot be started again                                                          |
+
+- **The reason** is always required, in up to 2000 characters.
+- **Who can be given a step:** anyone who can open the item, also outside the step's
+  team. This holds until they finish it or give it back; when the item reaches the step
+  again, it waits as it says.
+- **An approval the item is put at** is asked for, also one that would have passed by
+  itself. A step the item reaches again goes to whoever finished it last, as after a
+  return.
+- **The history** shows each as an exception, with the manager, the reason, and from where
+  to where.
+- A step the system does can be skipped but not given to a person. Exceptions also work
+  while the step's module is off.
+- An item in the trash takes no exception, and a workflow that is done or cancelled takes
+  none either.
+
+The person who has the step, other members and the managers of other workspaces are
+refused with `error.workflow.not_manager`.
 
 ## On the item page
 
@@ -232,10 +263,15 @@ shows nothing there.
 - **Your buttons:** **Take this step**, **Give it back**, **Choose who does it**, and one
   for each outcome. Only what you may do now is shown. An outcome first says what happens
   to the item, and asks for the note.
-- **The end:** a workflow that is done or rejected says so, with who ended it, when, and
-  their note.
+- **Exceptions:** a menu with the [exceptions](#a-managers-exceptions) that can be made
+  now, for the managers of the item's home workspace only. Each says what happens to the
+  item, and asks for the reason.
+- **Skipped steps** are marked **Skipped**, not as done.
+- **The end:** a workflow that is done, rejected or cancelled says so, with who ended it,
+  when, and their note.
 - **Workflow history:** each move with who made it, when, and the note, newest first. An
-  approval that passed by itself says so.
+  approval that passed by itself says so, and a manager's exceptions are marked
+  **Exception**.
 
 Whoever can open the item sees all of this, names and notes included, and nobody else.
 
@@ -273,14 +309,15 @@ items. `programmeId` asks for an item in that programme.
 
 The workflow of an item is for whoever can open the item:
 
-| Route                                                    | Purpose                                         |
-| -------------------------------------------------------- | ----------------------------------------------- |
-| `GET /api/items/:itemId/workflow`                        | Its workflow as the item page shows it          |
-| `GET /api/items/:itemId/workflow/history`                | Its moves with their notes, newest first        |
-| `POST /api/items/:itemId/workflow/steps/:stepId/claim`   | Take the step                                   |
-| `POST /api/items/:itemId/workflow/steps/:stepId/release` | Give it back                                    |
-| `PUT /api/items/:itemId/workflow/steps/:stepId/assignee` | Name who does it: `{ "userId": "…" }`           |
-| `POST /api/items/:itemId/workflow/steps/:stepId/finish`  | Finish it: `{ "outcome": "done", "note": "…" }` |
+| Route                                                      | Purpose                                                             |
+| ---------------------------------------------------------- | ------------------------------------------------------------------- |
+| `GET /api/items/:itemId/workflow`                          | Its workflow as the item page shows it                              |
+| `GET /api/items/:itemId/workflow/history`                  | Its moves with their notes, newest first                            |
+| `POST /api/items/:itemId/workflow/steps/:stepId/claim`     | Take the step                                                       |
+| `POST /api/items/:itemId/workflow/steps/:stepId/release`   | Give it back                                                        |
+| `PUT /api/items/:itemId/workflow/steps/:stepId/assignee`   | Name who does it: `{ "userId": "…" }`                               |
+| `POST /api/items/:itemId/workflow/steps/:stepId/finish`    | Finish it: `{ "outcome": "done", "note": "…" }`                     |
+| `POST /api/items/:itemId/workflow/steps/:stepId/exception` | A manager's exception: `{ "kind": "back", "to": 2, "reason": "…" }` |
 
 Each change answers with the workflow as it then is:
 
@@ -305,12 +342,15 @@ is sent twice never finishes the step after it.
 has the fields above and these:
 
 - `steps`: every step with its `type`, `performer`, `page` and, for an approval,
-  `returnTo`. A step's `name` is `null` while its module is off.
+  `returnTo`. A step's `name` is `null` while its module is off. `skipped` is `true` when
+  a manager let the item go past it the last time it was there.
 - `position`: the step the item is at, or was at when the workflow ended.
 - `step.waits`: `trashed`, `module_off`, `person_gone`, `not_chosen`, `not_taken`, or
   `null` when it does not wait for anyone.
 - `step.actions`: what the person who asks may do now. `assign` lists whom they may name,
   and is `null` when they may not name anyone.
+- `exceptions`: the `kinds` of exception the person who asks may make now, and the
+  `stepId` they name: the step the item is at, or was rejected at. `null` for none.
 - `end`: `at`, `userId` and `note`, or `null` while the workflow runs.
 
 `GET …/workflow/history` answers with 50 moves at a time. `nextCursor`, sent as `cursor`,
@@ -326,6 +366,10 @@ asks for the older ones; it is `null` when there are none.
 | `error.workflow.not_in_team`        | The person named is not in the step's team, or the team is archived |
 | `error.workflow.outcome_unknown`    | The step type does not have this outcome, which `outcome` repeats   |
 | `error.workflow.note_required`      | This outcome of an approval, which `outcome` repeats, needs a note  |
+| `error.workflow.no_person`          | The system does this step, so it is given to nobody                 |
+| `error.workflow.cannot_open`        | The person named for an exception cannot open the item              |
+| `error.workflow.move_not_allowed`   | The workflow has no step `to`, or it is not an earlier one          |
+| `error.workflow.not_rejected`       | The workflow is not rejected at this step, or not any more          |
 | `error.workflow.not_running`        | The workflow has ended                                              |
 | `error.workflow.step_finished`      | The step is finished, and the item is at another one                |
 | `error.workflow.step_not_found`     | The item has no such step                                           |

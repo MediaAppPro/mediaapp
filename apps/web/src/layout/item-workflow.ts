@@ -1,10 +1,12 @@
 // A made-up workflow on the item of layout.html (#173): the steps, people and
 // notes are invented, and it moves as the server moves one, so a test can
-// follow an item through it. The viewer may do every step.
+// follow an item through it. The viewer may do every step, and manages the
+// item's workspace.
 import {
   type ItemWorkflow,
   type ItemWorkflowStep,
   WORKFLOW_STEP_ERRORS,
+  type WorkflowExceptionInput,
   type WorkflowMoveEntry,
   type WorkflowMovePage,
   workflowRunRoutes,
@@ -35,6 +37,7 @@ const step = (
   page: null,
   performer,
   returnTo: null,
+  skipped: false,
   ...fields,
 });
 
@@ -90,6 +93,8 @@ export function layoutItemWorkflow(
   let passes = false;
   /** Who finished each step last. */
   const did = new Map<number, string>([[1, HASSAN]]);
+  /** The steps a manager let the item go past, the last time it was there. */
+  const skipped = new Set<number>();
   const moves: WorkflowMoveEntry[] = [];
   const stepId = () => id(`1${String(moves.length).padStart(3, "0")}`);
   let open = stepId();
@@ -107,6 +112,8 @@ export function layoutItemWorkflow(
       action,
       actorId,
       userId: null,
+      fromUserId: null,
+      to: null,
       outcome: null,
       note: null,
       ...fields,
@@ -123,6 +130,7 @@ export function layoutItemWorkflow(
   const finish = (actorId: string, outcome: string, note: string | null) => {
     record("finished", actorId, { outcome, note });
     did.set(position, actorId);
+    skipped.delete(position);
     if (position === 3 && outcome === "reject") {
       state = "rejected";
     } else if (position === 3 && outcome !== "approve") {
@@ -167,6 +175,47 @@ export function layoutItemWorkflow(
     }
   }
 
+  const except = (exception: WorkflowExceptionInput) => {
+    const { reason: note } = exception;
+    const stop = (as: "done" | "cancelled") => {
+      state = as;
+      holder = null;
+      end = { at: moves[0]?.at ?? "", userId: ME, note };
+    };
+    switch (exception.kind) {
+      case "give": {
+        const { userId } = exception;
+        record("reassigned", ME, { userId, fromUserId: holder, note });
+        holder = userId;
+        return;
+      }
+      case "skip": {
+        const last = position === steps.length;
+        record("skipped", ME, { to: last ? null : position + 1, note });
+        skipped.add(position);
+        if (last) stop("done");
+        else enter(position + 1);
+        return;
+      }
+      case "back":
+        record("moved_back", ME, { to: exception.to, note });
+        enter(exception.to);
+        return;
+      case "lift":
+        record("lifted", ME, { to: exception.to, note });
+        for (let past = position; past < exception.to; past++) {
+          skipped.add(past);
+        }
+        state = "running";
+        end = null;
+        enter(exception.to);
+        return;
+      case "cancel":
+        record("cancelled", ME, { note });
+        stop("cancelled");
+    }
+  };
+
   const mine = () => holder === ME;
   const outcomes = () =>
     position === 3
@@ -177,7 +226,22 @@ export function layoutItemWorkflow(
     id: id("1fff"),
     state,
     position,
-    steps,
+    steps: steps.map((one) => ({
+      ...one,
+      skipped: skipped.has(one.position),
+    })),
+    exceptions:
+      state === "running"
+        ? {
+            stepId: open,
+            kinds:
+              position > 1
+                ? ["give", "back", "skip", "cancel"]
+                : ["give", "skip", "cancel"],
+          }
+        : state === "rejected"
+          ? { stepId: open, kinds: ["lift"] }
+          : null,
     end,
     step:
       state === "running"
@@ -223,6 +287,7 @@ export function layoutItemWorkflow(
       r.releaseWorkflowStep,
       r.assignWorkflowStep,
       r.finishWorkflowStep,
+      r.makeWorkflowException,
     ];
     if (!changes.includes(route)) return undefined;
     if ((input?.params as { stepId: string }).stepId !== open) {
@@ -256,6 +321,8 @@ export function layoutItemWorkflow(
     } else if (route === r.assignWorkflowStep) {
       holder = body.userId ?? null;
       record("assigned", ME, { userId: holder });
+    } else if (route === r.makeWorkflowException) {
+      except(input?.body as WorkflowExceptionInput);
     } else {
       finish(ME, body.outcome ?? "", body.note ?? null);
     }

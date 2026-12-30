@@ -4,6 +4,7 @@ import * as z from "zod";
 import { noNul } from "../contracts/search.ts";
 import { id, timestamp } from "./common.ts";
 import { defineRoutes } from "./routes.ts";
+import { WORKFLOW_STEPS_MAX } from "./workflows.ts";
 
 /** Why a step is not taken, given back, assigned or finished. */
 export const WORKFLOW_STEP_ERRORS = {
@@ -29,10 +30,32 @@ export const WORKFLOW_STEP_ERRORS = {
   outcomeUnknown: "error.workflow.outcome_unknown",
   /** This outcome needs a note that says why; `{ outcome }`. */
   noteRequired: "error.workflow.note_required",
+  /** The system does the step, so no person can be given it. */
+  noPerson: "error.workflow.no_person",
+  /** The person named cannot open the item. */
+  cannotOpen: "error.workflow.cannot_open",
+  /** The workflow has no such step, or not an earlier one. */
+  moveNotAllowed: "error.workflow.move_not_allowed",
+  /** The workflow is not rejected at this step, or not any more. */
+  notRejected: "error.workflow.not_rejected",
 } as const;
 
 /** The longest note or reason a step is finished with. */
 export const WORKFLOW_NOTE_MAX = 2000;
+
+/**
+ * What a manager of the item's home workspace may do outside the rules of the
+ * workflow: give the step to anyone who can open the item, skip it, move the
+ * item back, lift a rejection, and cancel the workflow.
+ */
+export const WORKFLOW_EXCEPTION_KINDS = [
+  "give",
+  "skip",
+  "back",
+  "lift",
+  "cancel",
+] as const;
+export type WorkflowExceptionKind = (typeof WORKFLOW_EXCEPTION_KINDS)[number];
 
 /** The step an item is at. */
 export const workflowRunStep = z.object({
@@ -106,6 +129,11 @@ export const itemWorkflowStep = z.object({
     .nullable(),
   /** For an approval: the position of the step it returns to. */
   returnTo: z.number().int().positive().nullable(),
+  /**
+   * Whether a manager let the item go past it, the last time it was there,
+   * without the step being done.
+   */
+  skipped: z.boolean(),
 });
 export type ItemWorkflowStep = z.infer<typeof itemWorkflowStep>;
 
@@ -132,6 +160,13 @@ export const itemWorkflow = workflowRun.extend({
   step: itemWorkflowOpenStep.nullable(),
   /** Every step, in order. */
   steps: z.array(itemWorkflowStep),
+  /**
+   * The exceptions this person may make now, and the step they name: the one
+   * the item is at, or was rejected at. Null when they may make none.
+   */
+  exceptions: z
+    .object({ stepId: id, kinds: z.array(z.enum(WORKFLOW_EXCEPTION_KINDS)) })
+    .nullable(),
   /** How it ended; null while it runs. */
   end: z
     .object({
@@ -150,17 +185,39 @@ export const workflowMove = z.object({
   at: timestamp,
   /** The step it is about. */
   position: z.number().int().positive(),
-  /** `passed` is an approval that let the item through by itself. */
-  action: z.enum(["claimed", "released", "assigned", "finished", "passed"]),
+  /**
+   * `passed` is an approval that let the item through by itself. Those after
+   * it are a manager's exceptions.
+   */
+  action: z.enum([
+    "claimed",
+    "released",
+    "assigned",
+    "finished",
+    "passed",
+    "reassigned",
+    "skipped",
+    "moved_back",
+    "lifted",
+    "cancelled",
+  ]),
   /**
    * Who made it; null when the workflow itself did, and once the account is
    * deleted.
    */
   actorId: id.nullable(),
-  /** For `assigned`: who was given the step. */
+  /** For `assigned` and `reassigned`: who was given the step. */
   userId: id.nullable(),
-  /** For `finished`: the outcome, and the note written with it. */
+  /** For the same two: who had it before, if somebody did. */
+  fromUserId: id.nullable(),
+  /**
+   * For `skipped`, `moved_back` and `lifted`: the position the item went to.
+   * Null for a step that was skipped as the last one.
+   */
+  to: z.number().int().positive().nullable(),
+  /** For `finished`: the outcome. */
   outcome: z.string().nullable(),
+  /** The note written with an outcome, or the reason for an exception. */
   note: z.string().nullable(),
 });
 export type WorkflowMoveEntry = z.infer<typeof workflowMove>;
@@ -176,6 +233,30 @@ export type WorkflowMovePage = z.infer<typeof workflowMovePage>;
 const RUN_URL = "/api/items/:itemId/workflow";
 const STEP_URL = `${RUN_URL}/steps/:stepId`;
 const itemParams = z.strictObject({ itemId: id });
+const note = z
+  .string()
+  .trim()
+  .max(WORKFLOW_NOTE_MAX)
+  // What PostgreSQL's jsonb can hold.
+  .refine((text) => noNul(text) && text.isWellFormed());
+const reason = note.min(1);
+const position = z.number().int().min(1).max(WORKFLOW_STEPS_MAX);
+
+/** An exception, and why it is made. */
+export const workflowExceptionInput = z.discriminatedUnion("kind", [
+  /** To anyone who can open the item, also outside the step's team. */
+  z.strictObject({ kind: z.literal("give"), userId: id, reason }),
+  /** The next step waits, or the workflow is done. */
+  z.strictObject({ kind: z.literal("skip"), reason }),
+  /** To an earlier step. */
+  z.strictObject({ kind: z.literal("back"), to: position, reason }),
+  /** A rejected workflow runs again, from any step. */
+  z.strictObject({ kind: z.literal("lift"), to: position, reason }),
+  /** The workflow ends, and the item is kept. */
+  z.strictObject({ kind: z.literal("cancel"), reason }),
+]);
+export type WorkflowExceptionInput = z.infer<typeof workflowExceptionInput>;
+
 const stepParams = itemParams.extend({ stepId: id });
 /** Each change answers with the workflow as it is after it. */
 const response = { 200: workflowRun };
@@ -247,15 +328,19 @@ export const workflowRunRoutes = defineRoutes({
          * Why, kept in the item's history. An approval needs it for every
          * outcome but `approve`.
          */
-        note: z
-          .string()
-          .trim()
-          .max(WORKFLOW_NOTE_MAX)
-          // What PostgreSQL's jsonb can hold.
-          .refine((note) => noNul(note) && note.isWellFormed())
-          .optional(),
+        note: note.optional(),
       }),
       response,
     },
+  },
+
+  /**
+   * An exception of a manager of the item's home workspace, on the step the
+   * item is at or was rejected at.
+   */
+  makeWorkflowException: {
+    method: "POST",
+    url: `${STEP_URL}/exception`,
+    schema: { params: stepParams, body: workflowExceptionInput, response },
   },
 });

@@ -168,6 +168,15 @@ export function registerWorkflows(
     },
   });
 
+  routes.route({
+    ...r.makeWorkflowException,
+    ...trustedOrigin,
+    async handler(request) {
+      const { itemId, stepId } = request.params;
+      return (await runsOf(request)).except(itemId, stepId, request.body);
+    },
+  });
+
   const actor = async (request: FastifyRequest) => {
     const { session, orgId } = await access.requireOrganization(request);
     return { orgId, actorId: session.user.id };
