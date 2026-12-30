@@ -6,8 +6,13 @@ import {
   listWorkflowSettings,
   setWorkflowSetting,
   workflowDefinitionsOf,
+  workflowRunsOf,
 } from "@mediaapp/core/host";
-import { workflowRoutes, workflowSettingRoutes } from "@mediaapp/shared";
+import {
+  workflowRoutes,
+  workflowRunRoutes,
+  workflowSettingRoutes,
+} from "@mediaapp/shared";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { Access, AuthServices } from "./auth.ts";
 
@@ -15,7 +20,8 @@ import type { Access, AuthServices } from "./auth.ts";
  * Routes for workflow definitions, at `/api/workflows` (module contract,
  * section 14; #173). Each request runs as the signed-in member in their
  * current organization; core checks `workflows.manage`. Also the setting of
- * each item type in a workspace, for those who manage that workspace.
+ * each item type in a workspace, for those who manage that workspace, and
+ * the workflow of an item, at `/api/items/:itemId/workflow`.
  */
 export function registerWorkflows(
   app: FastifyInstance,
@@ -29,10 +35,10 @@ export function registerWorkflows(
     preValidation: (request: FastifyRequest) => access.checkOrigin(request),
   };
 
-  const definitionsOf = async (request: FastifyRequest) => {
+  const contextOf = async (request: FastifyRequest) => {
     const { session, orgId, role } = await access.requireOrganization(request);
     const userId = session.user.id;
-    const ctx = createModuleContext({
+    return createModuleContext({
       services,
       registry,
       moduleId: "core",
@@ -43,8 +49,17 @@ export function registerWorkflows(
         ? {}
         : { slowTransactionMs: services.slowTransactionMs }),
     });
+  };
+  const definitionsOf = async (request: FastifyRequest) => {
+    const ctx = await contextOf(request);
     return workflowDefinitionsOf(ctx, () =>
-      availableWorkflowSteps(services, registry, orgId),
+      availableWorkflowSteps(services, registry, ctx.org.id),
+    );
+  };
+  const runsOf = async (request: FastifyRequest) => {
+    const ctx = await contextOf(request);
+    return workflowRunsOf(ctx, () =>
+      availableWorkflowSteps(services, registry, ctx.org.id),
     );
   };
 
@@ -95,6 +110,53 @@ export function registerWorkflows(
         request.params.workflowId,
         request.body.active,
       ),
+  });
+
+  const r = workflowRunRoutes;
+
+  routes.route({
+    ...r.getItemWorkflow,
+    handler: async (request) => ({
+      workflow: await (await runsOf(request)).get(request.params.itemId),
+    }),
+  });
+
+  routes.route({
+    ...r.claimWorkflowStep,
+    ...trustedOrigin,
+    async handler(request) {
+      const { itemId, stepId } = request.params;
+      return (await runsOf(request)).claim(itemId, stepId);
+    },
+  });
+
+  routes.route({
+    ...r.releaseWorkflowStep,
+    ...trustedOrigin,
+    async handler(request) {
+      const { itemId, stepId } = request.params;
+      return (await runsOf(request)).release(itemId, stepId);
+    },
+  });
+
+  routes.route({
+    ...r.assignWorkflowStep,
+    ...trustedOrigin,
+    async handler(request) {
+      const { itemId, stepId } = request.params;
+      const { userId } = request.body;
+      return (await runsOf(request)).assign(itemId, stepId, userId);
+    },
+  });
+
+  routes.route({
+    ...r.finishWorkflowStep,
+    ...trustedOrigin,
+    async handler(request) {
+      const { itemId, stepId } = request.params;
+      const { outcome } = request.body;
+      return (await runsOf(request)).finish(itemId, stepId, outcome);
+    },
   });
 
   const actor = async (request: FastifyRequest) => {

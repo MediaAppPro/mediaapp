@@ -225,6 +225,7 @@ export { moduleSchemaName } from "./modules/schema-name.ts";
 export { availableWorkflowSteps } from "./workflows/catalog.ts";
 export type { AvailableWorkflowStep } from "./workflows/catalog.ts";
 export { workflowDefinitionsOf } from "./workflows/definitions.ts";
+export { workflowRunsOf } from "./workflows/moves.ts";
 export { CORE_WORKFLOW_STEPS } from "./workflows/steps.ts";
 export {
   listWorkflowSettings,

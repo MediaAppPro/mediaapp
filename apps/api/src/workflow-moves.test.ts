@@ -1,0 +1,946 @@
+// Doing the steps of a running workflow (#173): who may take a step, give it
+// back, name who does it and finish it, what each move writes, and that
+// nobody else, in this organization or another, changes anything.
+import {
+  type Cache,
+  type RuntimeLogger,
+  createModuleContext,
+  defineModule,
+  defineWorkflowStep,
+  openSetup,
+  setModuleEnabled,
+  syncMultiTenant,
+  withOrgContext,
+  workflowRunsOf,
+} from "@mediaapp/core/host";
+import { WORKSPACE_HEADER, type WorkflowRun } from "@mediaapp/shared";
+import { sql } from "drizzle-orm";
+import type { FastifyInstance } from "fastify";
+import {
+  TEST_ORIGIN,
+  type TestDatabase,
+  buildTestApp,
+  cookiesFrom,
+  createTestCache,
+  createTestDatabase,
+} from "./testing.ts";
+
+const PASSWORD = "correct horse battery";
+const BASE = "/api/organizations/current";
+
+/** Core has no step a person finishes yet. Only tests install these. */
+const studio = defineModule({
+  id: "studio",
+  workflowSteps: [
+    defineWorkflowStep({
+      id: "edit",
+      name: "studio.steps.edit",
+      performedBy: "person",
+      outcomes: ["done", "cut_short"],
+    }),
+    defineWorkflowStep({
+      id: "copy",
+      name: "studio.steps.copy",
+      performedBy: "system",
+      outcomes: ["copied"],
+    }),
+  ],
+});
+
+const quietLog: RuntimeLogger = {
+  debug: () => undefined,
+  info: () => undefined,
+  warn: () => undefined,
+  error: () => undefined,
+  child: () => quietLog,
+};
+
+type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+type Actor = { userId: string } | "whole-organization";
+type Step = Record<string, unknown>;
+
+/** The status and code of a refusal. */
+const refusals = {
+  claimNotAllowed: [403, "error.workflow.claim_not_allowed"],
+  taken: [409, "error.workflow.step_taken"],
+  notHolder: [403, "error.workflow.not_holder"],
+  notManager: [403, "error.workflow.not_manager"],
+  assignNotAllowed: [409, "error.workflow.assign_not_allowed"],
+  notInTeam: [409, "error.workflow.not_in_team"],
+  outcomeUnknown: [409, "error.workflow.outcome_unknown"],
+  notRunning: [409, "error.workflow.not_running"],
+  finished: [409, "error.workflow.step_finished"],
+  notFound: [404, "error.workflow.step_not_found"],
+  noItem: [404, "error.item.not_found"],
+  trashed: [409, "error.item.trashed"],
+} as const;
+
+describe("doing the steps of a workflow", () => {
+  let database: TestDatabase;
+  let cache: Cache;
+  let app: FastifyInstance;
+  let orgA: string;
+  let orgB: string;
+  let news: string;
+  let studioRoom: string;
+  /** Ann and Ben. */
+  let team: string;
+  const cookies: Record<string, string> = {};
+  const ids: Record<string, string> = {};
+
+  const db = () => database.client.db;
+  const idOf = (name: string) => ids[name] as string;
+
+  const edit = (performer: Step): Step => ({ type: "studio/edit", performer });
+  const byAnyone = edit({ kind: "anyone" });
+  const byTeam = (teamId = team) => edit({ kind: "team", teamId });
+  const byManager = (teamId = team) => edit({ kind: "assigned", teamId });
+  const byPerson = (name: string, exceptions: Step[] = []) =>
+    edit({ kind: "person", userId: idOf(name), exceptions });
+
+  const inOrg = <T>(
+    orgId: string,
+    actor: Actor,
+    work: Parameters<typeof withOrgContext<T>>[2],
+  ) =>
+    withOrgContext<T>(db(), orgId, async (tx) => {
+      await tx.execute(
+        actor === "whole-organization"
+          ? sql`select set_config('app.whole_org', 'on', true)`
+          : sql`select set_config('app.user_id', ${actor.userId}, true)`,
+      );
+      return work(tx);
+    });
+
+  /** The rows a statement returns or changes, or the code it fails with. */
+  const run = (
+    orgId: string,
+    actor: Actor,
+    statement: ReturnType<typeof sql>,
+  ) =>
+    inOrg(orgId, actor, (tx) => tx.execute(statement)).then(
+      ({ rowCount }) => rowCount,
+      (error: { cause?: { code?: string } }) => error.cause?.code,
+    );
+
+  const rowsOf = async (statement: ReturnType<typeof sql>) =>
+    (await inOrg(orgA, "whole-organization", (tx) => tx.execute(statement)))
+      .rows;
+
+  const call = (
+    who: string,
+    method: Method,
+    url: string,
+    payload?: Record<string, unknown>,
+    workspace?: string,
+  ) =>
+    app.inject({
+      method,
+      url,
+      headers: {
+        origin: TEST_ORIGIN,
+        cookie: cookies[who] ?? "",
+        ...(workspace ? { [WORKSPACE_HEADER]: workspace } : {}),
+      },
+      ...(payload === undefined ? {} : { payload }),
+    });
+
+  /** A request that must succeed, and its answer. */
+  const done = async (...request: Parameters<typeof call>) => {
+    const response = await call(...request);
+    expect(response.body).not.toContain('"code"');
+    expect(response.statusCode).toBeLessThan(300);
+    return response.body === "" ? undefined : response.json();
+  };
+
+  const invite = async (name: string, role: "owner" | "admin" | "member") => {
+    const { link } = await done("Owner", "POST", `${BASE}/invitations`, {
+      email: `${name.toLowerCase()}@example.com`,
+      role,
+    });
+    const parts = new URLSearchParams(
+      new URL(link, "http://app").hash.slice(1),
+    );
+    const joined = await app.inject({
+      method: "POST",
+      url: "/api/invitations/accept",
+      headers: { origin: TEST_ORIGIN },
+      payload: {
+        org: parts.get("org"),
+        token: parts.get("token"),
+        name,
+        password: PASSWORD,
+      },
+    });
+    expect(joined.statusCode).toBe(201);
+    cookies[name] = cookiesFrom(joined.headers["set-cookie"]);
+    const session = await call(name, "GET", "/api/auth/get-session");
+    ids[name] = session.json().user.id as string;
+  };
+
+  const newTeam = async (name: string, ...members: string[]) => {
+    const { id } = (await done("Owner", "POST", "/api/teams", { name })).team;
+    await done("Owner", "POST", `/api/teams/${id}/members`, {
+      userIds: members.map(idOf),
+    });
+    return id as string;
+  };
+
+  let types = 0;
+  /** A new item type whose workflow is "create" and `steps`, required. */
+  const typeWith = async (...steps: Step[]): Promise<string> => {
+    types += 1;
+    const { id: typeId } = await done("Owner", "POST", "/api/items/types", {
+      name: `Type ${types}`,
+    });
+    const { id } = await done("Owner", "POST", "/api/workflows", {
+      typeId,
+      steps: [{ type: "core/create", performer: { kind: "anyone" } }, ...steps],
+    });
+    await done("Owner", "PUT", `/api/workflows/${id}/active`, { active: true });
+    for (const number of [0, 1]) {
+      await done(
+        "Owner",
+        "PUT",
+        `${BASE}/workspaces/${number}/workflow-settings/${typeId}`,
+        { mode: "required" },
+      );
+    }
+    return typeId;
+  };
+
+  const workflowOf = async (itemId: string, who = "Cat") =>
+    (await done(who, "GET", `/api/items/${itemId}/workflow`))
+      .workflow as WorkflowRun;
+
+  interface At {
+    itemId: string;
+    stepId: string;
+  }
+
+  /** A new item of `typeId`, at its second step. */
+  const itemOf = async (
+    typeId: string,
+    input: Step = {},
+    workspace?: string,
+  ): Promise<At> => {
+    const { id: itemId } = await done(
+      "Owner",
+      "POST",
+      "/api/items",
+      { title: "An item", typeId, ...input },
+      workspace,
+    );
+    return { itemId, stepId: (await workflowOf(itemId)).step?.id as string };
+  };
+
+  /** A new item whose workflow is "create" and `steps`. */
+  const itemWith = async (...steps: Step[]) => itemOf(await typeWith(...steps));
+
+  const url = ({ itemId, stepId }: At, move: string) =>
+    `/api/items/${itemId}/workflow/steps/${stepId}/${move}`;
+  const claim = (who: string, at: At) => call(who, "POST", url(at, "claim"));
+  const release = (who: string, at: At) =>
+    call(who, "POST", url(at, "release"));
+  const assign = (who: string, at: At, to: string) =>
+    call(who, "PUT", url(at, "assignee"), { userId: ids[to] ?? to });
+  const finish = (who: string, at: At, outcome = "done") =>
+    call(who, "POST", url(at, "finish"), { outcome });
+
+  type Response = Awaited<ReturnType<typeof call>>;
+
+  /** Expects a change to be made, and gives the workflow after it. */
+  const made = async (response: Promise<Response>): Promise<WorkflowRun> => {
+    const { statusCode, body } = await response;
+    expect([statusCode, statusCode === 200 ? "" : body]).toEqual([200, ""]);
+    return JSON.parse(body) as WorkflowRun;
+  };
+
+  const everything = () =>
+    rowsOf(sql`
+      select 'run' as kind, to_jsonb(r) as row from core.workflow_runs r
+      union all
+      select 'step', to_jsonb(s) from core.workflow_run_steps s
+      union all
+      select 'history', to_jsonb(h) from core.workflow_history h
+      order by 1, 2`);
+
+  /** Expects a refusal, and that it changes nothing. */
+  const refused = async (
+    as: keyof typeof refusals,
+    ask: () => Promise<Response>,
+  ) => {
+    const before = await everything();
+    const response = await ask();
+    expect([response.statusCode, response.json().code]).toEqual([
+      ...refusals[as],
+    ]);
+    expect(await everything()).toEqual(before);
+    return response;
+  };
+
+  const holder = (name: string, active = true) => ({
+    userId: idOf(name),
+    active,
+  });
+
+  /** What the history of an item says, oldest first. */
+  const historyOf = async (itemId: string) =>
+    (
+      await rowsOf(
+        sql`select position, action, actor_id, details,
+                   at > now() - interval '1 minute' as recent
+              from core.workflow_history where item_id = ${itemId}
+             order by seq`,
+      )
+    ).map(({ position, action, actor_id: actorId, details, recent }) => {
+      expect(recent).toBe(true);
+      return [position, action, actorId, details];
+    });
+
+  beforeAll(async () => {
+    database = await createTestDatabase();
+    cache = await createTestCache();
+    await syncMultiTenant(db(), true);
+    app = buildTestApp(database.client, cache, { multiTenant: true }, {}, [
+      studio,
+    ]);
+    const setup = await app.inject({
+      method: "POST",
+      url: "/api/setup",
+      headers: { origin: TEST_ORIGIN },
+      payload: {
+        token: await openSetup(db()),
+        email: "owner@example.com",
+        name: "Owner",
+        password: PASSWORD,
+        organization: { name: "Alpha", slug: "alpha" },
+      },
+    });
+    expect(setup.statusCode).toBe(201);
+    cookies["Owner"] = cookiesFrom(setup.headers["set-cookie"]);
+    ids["Owner"] = setup.json().userId;
+    orgA = setup.json().orgId;
+    await setModuleEnabled(
+      { db: db(), cache },
+      app.modules,
+      orgA,
+      "studio",
+      true,
+    );
+    await invite("Admin", "admin");
+    for (const name of ["Ann", "Ben", "Cat", "Chief"]) {
+      await invite(name, "member");
+    }
+    studioRoom = (
+      await done("Owner", "POST", `${BASE}/workspaces`, { name: "Studio" })
+    ).id;
+    // Chief manages Studio, and nothing else.
+    const { roles } = await done("Owner", "GET", `${BASE}/workspace-roles`);
+    await done("Owner", "POST", `${BASE}/workspaces/1/members`, {
+      userId: ids["Chief"],
+      roleId: (roles as { id: string; key: string }[]).find(
+        ({ key }) => key === "manager",
+      )?.id,
+    });
+    news = (
+      await done("Owner", "POST", "/api/items/programmes", { name: "News" })
+    ).id;
+    team = await newTeam("Makers", "Ann", "Ben");
+
+    orgB = (
+      await done("Owner", "POST", "/api/organizations", {
+        name: "Beta",
+        slug: "beta",
+      })
+    ).orgId;
+    await done("Owner", "POST", "/api/session/organization", { orgId: orgB });
+    await invite("Outsider", "owner");
+    await done("Owner", "POST", "/api/session/organization", { orgId: orgA });
+  }, 60_000);
+
+  afterAll(async () => {
+    await app?.close();
+    cache?.disconnect();
+    await database?.drop();
+  });
+
+  describe("taking a step", () => {
+    it("is for the members of its team, owners and admins being no exception", async () => {
+      const at = await itemWith(byTeam());
+      expect(await workflowOf(at.itemId)).toEqual({
+        id: expect.any(String),
+        state: "running",
+        step: {
+          id: at.stepId,
+          position: 2,
+          type: "studio/edit",
+          holder: null,
+        },
+      });
+      for (const who of ["Cat", "Admin", "Owner"]) {
+        await refused("claimNotAllowed", () => claim(who, at));
+      }
+      const run = await made(claim("Ann", at));
+      expect(run.step).toMatchObject({ id: at.stepId, holder: holder("Ann") });
+      expect(await workflowOf(at.itemId)).toEqual(run);
+      expect(await historyOf(at.itemId)).toEqual([
+        [2, "claimed", idOf("Ann"), {}],
+      ]);
+    });
+
+    it("is for nobody while its team is archived", async () => {
+      const old = await newTeam("Old", "Ann");
+      const at = await itemWith(byTeam(old));
+      await done("Owner", "PATCH", `/api/teams/${old}`, { archived: true });
+      await refused("claimNotAllowed", () => claim("Ann", at));
+      await done("Owner", "PATCH", `/api/teams/${old}`, { archived: false });
+      await made(claim("Ann", at));
+    });
+
+    it("is for whoever can open the item, where anyone does it", async () => {
+      const at = await itemWith(byAnyone);
+      const run = await made(claim("Cat", at));
+      expect(run.step?.holder).toEqual(holder("Cat"));
+    });
+
+    it("is for nobody where a manager chooses, or the system does it", async () => {
+      const chosen = await itemWith(byManager());
+      const system = await itemWith({ type: "studio/copy" });
+      for (const who of ["Ann", "Owner"]) {
+        await refused("claimNotAllowed", () => claim(who, chosen));
+        await refused("claimNotAllowed", () => claim(who, system));
+      }
+    });
+
+    it("is refused once somebody has it, also to them", async () => {
+      const at = await itemWith(byTeam());
+      await made(claim("Ann", at));
+      await refused("taken", () => claim("Ben", at));
+      await refused("taken", () => claim("Ann", at));
+      // Someone who may not take it learns only that.
+      await refused("claimNotAllowed", () => claim("Cat", at));
+    });
+
+    it("succeeds for one of two people who take it at once", async () => {
+      const typeId = await typeWith(byTeam());
+      for (let round = 0; round < 5; round += 1) {
+        const at = await itemOf(typeId);
+        const answers = await Promise.all([claim("Ann", at), claim("Ben", at)]);
+        expect(answers.map(({ statusCode }) => statusCode).sort()).toEqual([
+          200, 409,
+        ]);
+        const lost = answers.find(({ statusCode }) => statusCode === 409);
+        expect(lost?.json().code).toBe(refusals.taken[1]);
+        const winner = answers[0]?.statusCode === 200 ? "Ann" : "Ben";
+        expect((await workflowOf(at.itemId)).step?.holder).toEqual(
+          holder(winner),
+        );
+        expect(await historyOf(at.itemId)).toHaveLength(1);
+      }
+    });
+  });
+
+  describe("giving a step back", () => {
+    it("lets it wait again, for whoever may take it", async () => {
+      const at = await itemWith(byTeam());
+      await refused("notHolder", () => release("Ann", at));
+      await made(claim("Ann", at));
+      for (const who of ["Ben", "Owner"]) {
+        await refused("notHolder", () => release(who, at));
+      }
+      const run = await made(release("Ann", at));
+      expect(run.step).toMatchObject({ id: at.stepId, holder: null });
+      await made(claim("Ben", at));
+      expect(await historyOf(at.itemId)).toEqual([
+        [2, "claimed", idOf("Ann"), {}],
+        [2, "released", idOf("Ann"), {}],
+        [2, "claimed", idOf("Ben"), {}],
+      ]);
+    });
+  });
+
+  describe("naming who does a step", () => {
+    it("is for the managers of the item's home workspace", async () => {
+      const typeId = await typeWith(byManager());
+      const inMain = await itemOf(typeId);
+      const inStudio = await itemOf(typeId, {}, studioRoom);
+      // Chief manages Studio, not the main workspace.
+      for (const [who, at] of [
+        ["Chief", inMain],
+        ["Ann", inMain],
+        ["Ann", inStudio],
+      ] as const) {
+        await refused("notManager", () => assign(who, at, "Ann"));
+      }
+      for (const [who, at] of [
+        ["Chief", inStudio],
+        ["Admin", inMain],
+      ] as const) {
+        const run = await made(assign(who, at, "Ann"));
+        expect(run.step?.holder).toEqual(holder("Ann"));
+        expect(await historyOf(at.itemId)).toEqual([
+          [2, "assigned", idOf(who), { userId: idOf("Ann") }],
+        ]);
+      }
+      // An item that moves is managed where it is.
+      await done("Owner", "POST", `/api/items/${inMain.itemId}/move`, {
+        workspaceId: studioRoom,
+      });
+      await made(assign("Chief", inMain, "Ben"));
+    });
+
+    it("can name another person until the step is finished", async () => {
+      const at = await itemWith(byManager(), byAnyone);
+      await made(assign("Owner", at, "Ann"));
+      const run = await made(assign("Owner", at, "Ben"));
+      expect(run.step?.holder).toEqual(holder("Ben"));
+      // The same person again is no change.
+      await made(assign("Owner", at, "Ben"));
+      await refused("notHolder", () => finish("Ann", at));
+      // Given back, it waits for a manager again.
+      await made(release("Ben", at));
+      await refused("claimNotAllowed", () => claim("Ben", at));
+      await made(assign("Owner", at, "Ann"));
+      await made(finish("Ann", at));
+      await refused("finished", () => assign("Owner", at, "Ben"));
+      expect(await historyOf(at.itemId)).toEqual([
+        [2, "assigned", idOf("Owner"), { userId: idOf("Ann") }],
+        [
+          2,
+          "assigned",
+          idOf("Owner"),
+          { userId: idOf("Ben"), from: idOf("Ann") },
+        ],
+        [2, "released", idOf("Ben"), {}],
+        [2, "assigned", idOf("Owner"), { userId: idOf("Ann") }],
+        [2, "finished", idOf("Ann"), { outcome: "done" }],
+      ]);
+    });
+
+    it("names only a member of the step's team, while it is not archived", async () => {
+      const old = await newTeam("Older", "Ann");
+      const at = await itemWith(byManager(old));
+      for (const name of ["Ben", "Owner", "Outsider", crypto.randomUUID()]) {
+        await refused("notInTeam", () => assign("Owner", at, name));
+      }
+      await done("Owner", "PATCH", `/api/teams/${old}`, { archived: true });
+      await refused("notInTeam", () => assign("Owner", at, "Ann"));
+    });
+
+    it("is refused where the person is chosen another way", async () => {
+      for (const step of [byTeam(), byAnyone, byPerson("Ann")]) {
+        const at = await itemWith(step);
+        await refused("assignNotAllowed", () => assign("Owner", at, "Ann"));
+      }
+    });
+  });
+
+  describe("a step that is always one person's", () => {
+    it("is theirs as soon as it waits, or the one's named for the programme", async () => {
+      const typeId = await typeWith(
+        byPerson("Ann", [{ programmeId: news, userId: idOf("Ben") }]),
+      );
+      const plain = await itemOf(typeId);
+      const inNews = await itemOf(typeId, { programmeId: news });
+      for (const [at, name] of [
+        [plain, "Ann"],
+        [inNews, "Ben"],
+      ] as const) {
+        const { step } = await workflowOf(at.itemId);
+        expect(step?.holder).toEqual(holder(name));
+        // The workflow gave it, not a person.
+        expect(await historyOf(at.itemId)).toEqual([
+          [2, "assigned", null, { userId: idOf(name) }],
+        ]);
+      }
+      await refused("notHolder", () => finish("Ann", inNews));
+      await made(finish("Ben", inNews));
+    });
+
+    it("is given when a later step starts, by the item's programme then", async () => {
+      const at = await itemWith(
+        byAnyone,
+        byPerson("Ann", [{ programmeId: news, userId: idOf("Ben") }]),
+      );
+      await made(claim("Cat", at));
+      await done("Owner", "PATCH", `/api/items/${at.itemId}`, {
+        programmeId: news,
+      });
+      const run = await made(finish("Cat", at));
+      expect(run.step).toMatchObject({ position: 3, holder: holder("Ben") });
+      expect(await historyOf(at.itemId)).toEqual([
+        [2, "claimed", idOf("Cat"), {}],
+        [2, "finished", idOf("Cat"), { outcome: "done" }],
+        [3, "assigned", null, { userId: idOf("Ben") }],
+      ]);
+    });
+
+    it("waits for them only, once they give it back", async () => {
+      const at = await itemWith(byPerson("Ann"));
+      expect((await made(release("Ann", at))).step?.holder).toBeNull();
+      for (const who of ["Ben", "Owner"]) {
+        await refused("claimNotAllowed", () => claim(who, at));
+      }
+      expect((await made(claim("Ann", at))).step?.holder).toEqual(
+        holder("Ann"),
+      );
+    });
+  });
+
+  describe("finishing a step", () => {
+    it("starts the next one, and ends the workflow after the last", async () => {
+      const at = await itemWith(byAnyone, byTeam());
+      await made(claim("Cat", at));
+      const next = await made(finish("Cat", at, "cut_short"));
+      expect(next).toMatchObject({
+        state: "running",
+        step: { position: 3, type: "studio/edit", holder: null },
+      });
+      const last = { itemId: at.itemId, stepId: next.step?.id as string };
+      expect(last.stepId).not.toBe(at.stepId);
+      await made(claim("Ann", last));
+      const ended = await made(finish("Ann", last));
+      expect(ended).toEqual({ id: next.id, state: "done", step: null });
+      expect(await workflowOf(at.itemId)).toEqual(ended);
+      expect(
+        await rowsOf(
+          sql`select r.position as at, r.ended_at is not null as ended,
+                     s.position, s.state, s.outcome, s.assignee_id,
+                     s.finished_at is not null as finished
+                from core.workflow_runs r
+                join core.workflow_run_steps s on s.run_id = r.id
+               where r.item_id = ${at.itemId} order by s.position`,
+        ),
+      ).toEqual(
+        (
+          [
+            [1, "created", "Owner"],
+            [2, "cut_short", "Cat"],
+            [3, "done", "Ann"],
+          ] as const
+        ).map(([position, outcome, name]) => ({
+          at: 3,
+          ended: true,
+          position,
+          state: "done",
+          outcome,
+          assignee_id: idOf(name),
+          finished: true,
+        })),
+      );
+    });
+
+    it("is for the person who holds it", async () => {
+      const at = await itemWith(byTeam());
+      await refused("notHolder", () => finish("Ann", at));
+      await made(claim("Ann", at));
+      for (const who of ["Ben", "Owner"]) {
+        await refused("notHolder", () => finish(who, at));
+      }
+      await made(finish("Ann", at));
+    });
+
+    it("takes only an outcome its step type declares", async () => {
+      const at = await itemWith(byAnyone);
+      await made(claim("Cat", at));
+      for (const outcome of ["copied", "approve", "failed", "Done"]) {
+        const response = await refused("outcomeUnknown", () =>
+          finish("Cat", at, outcome),
+        );
+        expect(response.json().params).toEqual({ outcome });
+      }
+    });
+
+    it("is not possible yet for an approval, nor while the module is off", async () => {
+      const approval = await itemWith({
+        type: "core/approve",
+        performer: { kind: "anyone" },
+        returnTo: 1,
+      });
+      await made(claim("Cat", approval));
+      await refused("outcomeUnknown", () => finish("Cat", approval, "approve"));
+
+      const at = await itemWith(byAnyone);
+      await made(claim("Cat", at));
+      const turn = (enabled: boolean) =>
+        setModuleEnabled(
+          { db: db(), cache },
+          app.modules,
+          orgA,
+          "studio",
+          enabled,
+        );
+      await turn(false);
+      try {
+        await refused("outcomeUnknown", () => finish("Cat", at));
+      } finally {
+        await turn(true);
+      }
+      await made(finish("Cat", at));
+    });
+
+    it("counts once when it is sent twice, also at the same person's next step", async () => {
+      const at = await itemWith(byPerson("Ann"), byPerson("Ann"));
+      const answers = await Promise.all([finish("Ann", at), finish("Ann", at)]);
+      expect(answers.map(({ statusCode }) => statusCode).sort()).toEqual([
+        200, 409,
+      ]);
+      expect((await workflowOf(at.itemId)).step).toMatchObject({
+        position: 3,
+        holder: holder("Ann"),
+      });
+      await refused("finished", () => finish("Ann", at));
+    });
+  });
+
+  describe("every change", () => {
+    const moves = (at: At) => [
+      () => claim("Ann", at),
+      () => release("Ann", at),
+      () => assign("Owner", at, "Ben"),
+      () => finish("Ann", at),
+    ];
+
+    it("is refused once the workflow has ended", async () => {
+      const at = await itemWith(byManager());
+      await made(assign("Owner", at, "Ann"));
+      await made(finish("Ann", at));
+      for (const move of moves(at)) await refused("notRunning", move);
+    });
+
+    it("is refused for a step of another item, and one that is not there", async () => {
+      const at = await itemWith(byTeam());
+      const other = await itemWith(byTeam());
+      for (const stepId of [other.stepId, crypto.randomUUID()]) {
+        for (const move of moves({ itemId: at.itemId, stepId })) {
+          await refused("notFound", move);
+        }
+      }
+    });
+
+    it("is refused for an item in the trash, whose workflow is still shown", async () => {
+      const at = await itemWith(byTeam());
+      await made(claim("Ann", at));
+      await done("Owner", "POST", `/api/items/${at.itemId}/trash`);
+      for (const move of moves(at)) await refused("trashed", move);
+      expect((await workflowOf(at.itemId)).step?.holder).toEqual(holder("Ann"));
+      await done("Owner", "POST", `/api/items/${at.itemId}/restore`);
+      await made(finish("Ann", at));
+    });
+
+    it("needs a session, and comes from the app", async () => {
+      const at = await itemWith(byAnyone);
+      const before = await everything();
+      expect((await claim("Nobody", at)).statusCode).toBe(401);
+      const foreign = await app.inject({
+        method: "POST",
+        url: url(at, "claim"),
+        headers: {
+          origin: "https://elsewhere.example",
+          cookie: cookies["Cat"] ?? "",
+        },
+      });
+      expect(foreign.json().code).toBe("error.request.origin_untrusted");
+      expect(await everything()).toEqual(before);
+    });
+
+    it("shows no workflow for an item without one", async () => {
+      const { id } = await done("Owner", "POST", "/api/items", {
+        title: "Plain",
+      });
+      expect(await done("Cat", "GET", `/api/items/${id}/workflow`)).toEqual({
+        workflow: null,
+      });
+    });
+  });
+
+  describe("a person who left", () => {
+    it("the step's team keeps nothing, and the step stays for a manager", async () => {
+      const crew = await newTeam("Crew", "Ann", "Ben");
+      const taken = await itemWith(byTeam(crew));
+      const given = await itemWith(byManager(crew));
+      await made(claim("Ann", taken));
+      await made(assign("Owner", given, "Ann"));
+      await done("Owner", "DELETE", `/api/teams/${crew}/members/${ids["Ann"]}`);
+      for (const at of [taken, given]) {
+        expect((await workflowOf(at.itemId)).step?.holder).toEqual(
+          holder("Ann", false),
+        );
+        await refused("notHolder", () => finish("Ann", at));
+        await refused("notHolder", () => release("Ann", at));
+      }
+      await refused("taken", () => claim("Ben", taken));
+      const run = await made(assign("Owner", given, "Ben"));
+      expect(run.step?.holder).toEqual(holder("Ben"));
+      await made(finish("Ben", given));
+    });
+
+    it("the organization keeps nothing, and is given nothing", async () => {
+      await invite("Leaver", "member");
+      const typeId = await typeWith(byAnyone, byPerson("Leaver"));
+      const taken = await itemOf(typeId);
+      const later = await itemOf(typeId);
+      await made(claim("Leaver", taken));
+      await done("Owner", "DELETE", `${BASE}/members/${ids["Leaver"]}`);
+      expect((await workflowOf(taken.itemId)).step?.holder).toEqual(
+        holder("Leaver", false),
+      );
+      const before = await everything();
+      expect((await finish("Leaver", taken)).statusCode).toBeGreaterThan(400);
+      expect(await everything()).toEqual(before);
+
+      // Their own step comes, and waits with nobody.
+      await made(claim("Cat", later));
+      const { step } = await made(finish("Cat", later));
+      expect(step).toMatchObject({ position: 3, holder: null });
+      const next = { itemId: later.itemId, stepId: step?.id as string };
+      await refused("claimNotAllowed", () => claim("Cat", next));
+    });
+
+    it("while their claim is under way does not get the step", async () => {
+      await invite("Late", "member");
+      const steps = [
+        await itemWith(byAnyone),
+        await itemWith(byPerson("Late")),
+      ];
+      await made(release("Late", steps[1] as At));
+      // What the request read of the person before they were removed.
+      const ctx = createModuleContext({
+        services: { db: db(), cache },
+        registry: app.modules,
+        moduleId: "core",
+        orgId: orgA,
+        user: { id: idOf("Late"), role: "member" },
+        log: quietLog,
+      });
+      await done("Owner", "DELETE", `${BASE}/members/${ids["Late"]}`);
+      for (const at of steps) {
+        await expect(
+          workflowRunsOf(ctx, async () => []).claim(at.itemId, at.stepId),
+        ).rejects.toMatchObject({ code: refusals.claimNotAllowed[1] });
+        expect((await workflowOf(at.itemId)).step?.holder).toBeNull();
+      }
+    });
+
+    it("with their account leaves a step that nobody can take", async () => {
+      await invite("Gone", "member");
+      const at = await itemWith(byAnyone);
+      await made(claim("Gone", at));
+      await db().execute(
+        sql`delete from auth."user" where id = ${ids["Gone"]}`,
+      );
+      expect((await workflowOf(at.itemId)).step?.holder).toEqual({
+        userId: null,
+        active: false,
+      });
+      await refused("taken", () => claim("Cat", at));
+    });
+  });
+
+  describe("another organization", () => {
+    it("sees and changes nothing", async () => {
+      const at = await itemWith(byAnyone);
+      await refused("noItem", () =>
+        call("Outsider", "GET", `/api/items/${at.itemId}/workflow`),
+      );
+      for (const move of [
+        () => claim("Outsider", at),
+        () => release("Outsider", at),
+        () => assign("Outsider", at, "Outsider"),
+        () => finish("Outsider", at),
+      ]) {
+        await refused("noItem", move);
+      }
+    });
+
+    it("finds no row in the tables, and writes none", async () => {
+      const at = await itemWith(byPerson("Ann"));
+      const before = await everything();
+      const [found] = await rowsOf(
+        sql`select id from core.workflow_runs where item_id = ${at.itemId}`,
+      );
+      for (const actor of [
+        { userId: idOf("Outsider") },
+        "whole-organization",
+      ] as const) {
+        for (const statement of [
+          sql`select 1 from core.workflow_history`,
+          sql`update core.workflow_runs set state = 'done', ended_at = now()`,
+          sql`update core.workflow_run_steps set state = 'waiting', assignee_id = null`,
+        ]) {
+          expect(await run(orgB, actor, statement)).toBe(0);
+        }
+        expect(
+          await run(
+            orgB,
+            actor,
+            sql`insert into core.workflow_history
+                  (org_id, run_id, item_id, position, action)
+                values (${orgA}, ${found?.id}, ${at.itemId}, 2, 'claimed')`,
+          ),
+        ).toBe("42501");
+      }
+      expect(await everything()).toEqual(before);
+    });
+  });
+
+  describe("the tables", () => {
+    let at: At;
+    let ended: At;
+    beforeAll(async () => {
+      const typeId = await typeWith(byPerson("Ann"));
+      at = await itemOf(typeId);
+      ended = await itemOf(typeId);
+      await made(finish("Ann", ended));
+    });
+    const actors = () =>
+      [{ userId: idOf("Owner") }, "whole-organization"] as const;
+
+    it("change nothing of a run or a step but where it is, for anyone", async () => {
+      const before = await everything();
+      for (const actor of actors()) {
+        for (const statement of [
+          sql`update core.workflow_runs set version = 2 where item_id = ${at.itemId}`,
+          sql`update core.workflow_runs set started_at = now() where item_id = ${at.itemId}`,
+          sql`update core.workflow_run_steps set position = 1 where id = ${at.stepId}`,
+          sql`update core.workflow_run_steps set entered_at = now() where id = ${at.stepId}`,
+        ]) {
+          expect(await run(orgA, actor, statement)).toBe("23514");
+        }
+        // Into what no code writes yet, or into another organization.
+        for (const statement of [
+          sql`update core.workflow_runs set state = 'cancelled', ended_at = now() where item_id = ${at.itemId}`,
+          sql`update core.workflow_run_steps set state = 'skipped', finished_at = now() where id = ${at.stepId}`,
+        ]) {
+          expect(await run(orgA, actor, statement)).toBe("42501");
+        }
+      }
+      expect(await everything()).toEqual(before);
+    });
+
+    it("change nothing of what has ended, and nothing of the history", async () => {
+      const before = await everything();
+      for (const actor of actors()) {
+        for (const statement of [
+          sql`update core.workflow_runs set position = 1 where item_id = ${ended.itemId}`,
+          sql`update core.workflow_run_steps set outcome = 'copied' where item_id = ${ended.itemId}`,
+          sql`update core.workflow_history set actor_id = null`,
+          sql`delete from core.workflow_history`,
+          sql`delete from core.workflow_run_steps`,
+          sql`delete from core.workflow_runs`,
+        ]) {
+          expect(await run(orgA, actor, statement)).toBe(0);
+        }
+      }
+      expect(await everything()).toEqual(before);
+    });
+
+    it("lose the history with its item", async () => {
+      expect(await historyOf(ended.itemId)).toHaveLength(2);
+      await done("Owner", "POST", `/api/items/${ended.itemId}/trash`);
+      await done("Owner", "DELETE", `/api/items/${ended.itemId}`);
+      expect(await historyOf(ended.itemId)).toEqual([]);
+    });
+  });
+});

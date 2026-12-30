@@ -779,6 +779,20 @@ A step that a person performs says how the person is chosen:
 
 Core checks this on the server.
 
+- One person at a time holds a step, and only they finish it, with one of the
+  outcomes its step type declares. The next step then waits; after the last one
+  the workflow is done.
+- They may give the step back, and it waits again. A step that is always one
+  person's is given to them when it starts to wait, and only they take it back.
+- The managers of the item's home workspace, who hold `workspace.members.manage`
+  there, choose the person for a step that a manager chooses, and may choose
+  another while it is not finished.
+- Someone who has left the step's team or the organization can no longer do the
+  step, nor give it back. It stays with them, marked as such, until a manager
+  acts.
+- Each move is one transaction that locks the running instance, and is recorded
+  with who made it and when.
+
 ### Disabling a module
 
 Disabling is a guided operation. When the organization's primary owner asks to
