@@ -3,6 +3,7 @@
 // 90-day retention.
 import { randomBytes, randomUUID } from "node:crypto";
 import {
+  CORE_NOTIFICATIONS,
   type Cache,
   type ModuleManifest,
   type ModuleRuntime,
@@ -715,14 +716,14 @@ describe("notifications", () => {
           .types;
 
       // Core's own types come first, and are always listed.
-      const core = {
-        type: "core.team_no_lead",
+      const core = Object.keys(CORE_NOTIFICATIONS).map((type) => ({
+        type: `core.${type}`,
         moduleId: "core",
         default: "on",
         enabled: true,
-      };
+      }));
       expect(await types()).toEqual([
-        core,
+        ...core,
         {
           type: "projects.task_assigned",
           moduleId: "projects",
@@ -741,7 +742,7 @@ describe("notifications", () => {
       try {
         expect((await list(ben.cookie)).notifications).toEqual([]);
         expect(await unread(ben.cookie)).toBe(0);
-        expect(await types()).toEqual([core]);
+        expect(await types()).toEqual(core);
         const all = await call(
           "POST",
           "/api/notifications/read-all",
@@ -754,7 +755,7 @@ describe("notifications", () => {
 
       expect((await list(ben.cookie)).notifications).toHaveLength(1);
       expect(await unread(ben.cookie)).toBe(1);
-      expect((await types())[2]).toMatchObject({ enabled: true });
+      expect((await types())[core.length + 1]).toMatchObject({ enabled: true });
     });
 
     it("refuses an unknown type and a type of a disabled module", async () => {

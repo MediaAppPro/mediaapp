@@ -8,7 +8,7 @@ import {
 } from "../db/client.ts";
 import { isModuleEnabled } from "../modules/enabled.ts";
 import type { NotificationTypeDeclaration } from "../modules/manifest.ts";
-import { type QueuedJob, writeJob } from "../modules/outbox.ts";
+import { type QueuedJob, writeJobs } from "../modules/outbox.ts";
 import type { ModuleRegistry } from "../modules/registry.ts";
 import { CORE_ID } from "../modules/core-permissions.ts";
 import type { MembershipServices } from "../organizations/organizations.ts";
@@ -47,7 +47,7 @@ export interface NotificationDelivery {
  * is only ever the one given, never `ctx.workspace` (#105). Returns the
  * source id.
  */
-export function writeNotification(
+export async function writeNotification(
   tx: Transaction,
   registry: ModuleRegistry,
   orgId: string,
@@ -56,8 +56,7 @@ export function writeNotification(
   type: string,
   input: unknown,
 ): Promise<string> {
-  return writeDeclared(
-    tx,
+  const { sourceId, jobs } = deliveryOf(
     notificationTypesOf(registry, moduleId),
     orgId,
     moduleId,
@@ -65,39 +64,56 @@ export function writeNotification(
     type,
     input,
   );
+  await writeJobs(tx, jobs);
+  return sourceId;
 }
 
 /**
  * Writes, in `tx`, a notification of one of core's own types (#103), with
  * the same checks as `writeNotification`.
  */
-export function writeCoreNotification(
+export async function writeCoreNotification(
   tx: Transaction,
   orgId: string,
   actorId: string | null,
   type: string,
   input: unknown,
-): Promise<string> {
-  return writeDeclared(
+): Promise<void> {
+  await writeCoreNotifications(tx, orgId, actorId, [{ type, input }]);
+}
+
+/** One of core's own types, and what `ctx.notify` would be given with it. */
+export interface CoreNotification {
+  type: string;
+  input: unknown;
+}
+
+/** `writeCoreNotification` for several, in one statement. */
+export async function writeCoreNotifications(
+  tx: Transaction,
+  orgId: string,
+  actorId: string | null,
+  notifications: readonly CoreNotification[],
+): Promise<void> {
+  await writeJobs(
     tx,
-    CORE_NOTIFICATIONS,
-    orgId,
-    CORE_ID,
-    actorId,
-    type,
-    input,
+    notifications.flatMap(
+      ({ type, input }) =>
+        deliveryOf(CORE_NOTIFICATIONS, orgId, CORE_ID, actorId, type, input)
+          .jobs,
+    ),
   );
 }
 
-async function writeDeclared(
-  tx: Transaction,
+/** Checks a notification and gives its delivery job: none without recipients. */
+function deliveryOf(
   declared: Readonly<Record<string, NotificationTypeDeclaration>>,
   orgId: string,
   moduleId: string,
   actorId: string | null,
   type: string,
   input: unknown,
-): Promise<string> {
+): { sourceId: string; jobs: QueuedJob[] } {
   if (!Object.hasOwn(declared, type)) {
     throw new Error(
       `module "${moduleId}" sends notification "${type}", which is not under its notifications`,
@@ -126,7 +142,9 @@ async function writeDeclared(
   const sourceId = randomUUID();
   const recipients = [...new Set(to.map((id) => id.toLowerCase()))];
   const teamIds = [...new Set(teams.map((id) => id.toLowerCase()))];
-  if (recipients.length === 0 && teamIds.length === 0) return sourceId;
+  if (recipients.length === 0 && teamIds.length === 0) {
+    return { sourceId, jobs: [] };
+  }
   const delivery: NotificationDelivery = {
     sourceId,
     moduleId,
@@ -139,16 +157,20 @@ async function writeDeclared(
     groupKey: groupKey ?? null,
     workspaceId: workspace?.toLowerCase() ?? null,
   };
-  await writeJob(tx, {
-    id: randomUUID(),
-    orgId,
-    name: NOTIFICATION_DELIVERY_JOB,
-    data: delivery,
-    queuedAt: new Date().toISOString(),
-    resumed: false,
-    progress: null,
-  });
-  return sourceId;
+  return {
+    sourceId,
+    jobs: [
+      {
+        id: randomUUID(),
+        orgId,
+        name: NOTIFICATION_DELIVERY_JOB,
+        data: delivery,
+        queuedAt: new Date().toISOString(),
+        resumed: false,
+        progress: null,
+      },
+    ],
+  };
 }
 
 /**

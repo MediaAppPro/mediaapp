@@ -28,6 +28,7 @@ import {
   recordWorkspaceDepartures,
 } from "../workspaces/workspaces.ts";
 import { lockTeamsOf, recordTeamDepartures } from "../teams/teams.ts";
+import { tellOfDeparture } from "../workflows/notify.ts";
 
 export interface OrganizationInput {
   name: string;
@@ -561,7 +562,7 @@ export async function removeMember(
   try {
     await withOrgContext(services.db, orgId, async (tx) => {
       // The person's teams first, then the membership rows (#103).
-      await lockTeamsOf(tx, orgId, userId);
+      const teamIds = await lockTeamsOf(tx, orgId, userId);
       const rows = await readRoles(tx, orgId, ids, { owners: false });
       await requireAllowed(tx, rows);
       // The workspace and team memberships go with the membership, by
@@ -572,6 +573,11 @@ export async function removeMember(
       await tx
         .delete(membership)
         .where(and(eq(membership.orgId, orgId), eq(membership.userId, userId)));
+      await tellOfDeparture(tx, orgId, actorId, {
+        kind: "member",
+        userId,
+        teamIds,
+      });
     });
   } catch (error) {
     throw organizationError(error);

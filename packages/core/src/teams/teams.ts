@@ -32,6 +32,7 @@ import { nameKey } from "../items/catalog.ts";
 import type { EventEnvelope } from "../modules/manifest.ts";
 import { writeEvents } from "../modules/outbox.ts";
 import { writeCoreNotification } from "../notifications/delivery.ts";
+import { tellOfDeparture } from "../workflows/notify.ts";
 import { asWorkspaceUser, workspaceLabels } from "../workspaces/access.ts";
 import { asWholeOrganization } from "../workspaces/workspaces.ts";
 
@@ -612,6 +613,10 @@ export function updateTeam(
           .where(ofTeam);
         await record(tx, orgId, actorId, teamId, { action: "team.archived" });
         events.push({ name: TEAM_EVENTS.archived, payload: { teamId } });
+        await tellOfDeparture(tx, orgId, actorId, {
+          kind: "team_archived",
+          teamId,
+        });
       }
       await emitTeamEvents(tx, orgId, actorId, events);
       const [updated] = await tx.select().from(team).where(ofTeam);
@@ -831,6 +836,11 @@ export function removeTeamMember(
       if (target.isLead) {
         await reportTeamsWithoutLead(tx, orgId, actorId, [teamId]);
       }
+      await tellOfDeparture(tx, orgId, actorId, {
+        kind: "team_member",
+        userId,
+        teamId,
+      });
     }),
   );
 }
@@ -839,13 +849,13 @@ export function removeTeamMember(
  * Takes, in `tx`, the lock of every team `userId` is in. Removing them from
  * the organization calls this before it locks their membership row: adding
  * someone to a team holds the team's lock and then waits on that row for
- * its foreign key, so the other order could deadlock.
+ * its foreign key, so the other order could deadlock. Returns the teams.
  */
 export async function lockTeamsOf(
   tx: Transaction,
   orgId: string,
   userId: string,
-): Promise<void> {
+): Promise<string[]> {
   const rows = await tx
     .select({ teamId: teamMember.teamId })
     .from(teamMember)
@@ -856,6 +866,7 @@ export async function lockTeamsOf(
       sql`select pg_advisory_xact_lock(hashtextextended(${`core.team:${teamId}`}, 0))`,
     );
   }
+  return rows.map(({ teamId }) => teamId);
 }
 
 /**

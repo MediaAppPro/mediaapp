@@ -57,6 +57,7 @@ import {
   newRun,
   startRuns,
 } from "../workflows/runs.ts";
+import { tellOfDeparture } from "../workflows/notify.ts";
 import { workflowFor } from "../workflows/type-settings.ts";
 import {
   type Changes,
@@ -1237,6 +1238,10 @@ export function itemsAdmin(ctx: ModuleContext) {
               history: changesBetween(fieldValues(row), fieldValues(after)),
             },
           ]);
+          await tellOfDeparture(tx, orgId, user.id, {
+            kind: "item_restored",
+            itemId,
+          });
           return itemIn(tx, orgId, after);
         }),
       );

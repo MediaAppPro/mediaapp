@@ -80,6 +80,7 @@ function PanelList(props: {
           <NotificationRow
             key={group.key}
             text={words.text(newest)}
+            note={words.note(newest)}
             detail={detail}
             place={words.place(newest)}
             unread={group.unread}

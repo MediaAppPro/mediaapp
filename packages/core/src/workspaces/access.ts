@@ -280,6 +280,51 @@ export function usersWhoCanOpen(
 }
 
 /**
+ * The members who hold the workspace-scoped `permission` in `workspaceId`, as
+ * `workspaceGrantsIn` resolves it for each of them: owners and admins, and
+ * whoever has it from their own role there or from one of their active
+ * teams'. `tx` must act for the whole organization.
+ */
+export async function usersWhoHold(
+  tx: Transaction,
+  orgId: string,
+  workspaceId: string,
+  permission: string,
+): Promise<string[]> {
+  const { rows } = await tx.execute<{ user_id: string }>(
+    sql`select m.user_id::text as user_id
+          from core.membership m
+         where m.org_id = ${orgId}
+           and (m.role in ('owner', 'admin') or exists (
+             select 1
+               from core.workspace_role_permissions p
+              where p.org_id = m.org_id and p.permission = ${permission}
+                and p.role_id in (
+                  select wm.role_id
+                    from core.workspace_members wm
+                   where wm.org_id = m.org_id
+                     and wm.workspace_id = ${workspaceId}
+                     and wm.user_id = m.user_id
+                  union
+                  select tw.role_id
+                    from core.team_member tm
+                    join core.team t
+                      on t.org_id = tm.org_id and t.id = tm.team_id
+                     and t.archived_at is null
+                    join core.team_workspace tw
+                      on tw.org_id = tm.org_id and tw.team_id = tm.team_id
+                    join core.workspace_roles r
+                      on r.org_id = tw.org_id and r.id = tw.role_id
+                     and r.archived_at is null
+                   where tm.org_id = m.org_id
+                     and tw.workspace_id = ${workspaceId}
+                     and tm.user_id = m.user_id)))
+         order by m.user_id`,
+  );
+  return rows.map((row) => row.user_id);
+}
+
+/**
  * The workspace `workspaceId` of the organization, read acting for the whole
  * organization, as an event handler or a job sees it; undefined if there is
  * no such workspace.
