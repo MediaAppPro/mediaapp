@@ -1,12 +1,13 @@
 // Running workflows (module contract, section 14; #173): the one a new item
-// starts, in the transaction that creates the item. So far the "create" step
-// is finished and the next one waits; nothing moves an item on yet.
+// starts, in the transaction that creates the item, and reaching a step.
+// `moves.ts` does the steps.
 import { randomUUID } from "node:crypto";
 import { WORKFLOW_ERRORS } from "@mediaapp/shared";
 import { and, eq, sql } from "drizzle-orm";
 import type { Transaction } from "../db/client.ts";
 import {
   type WORKFLOW_PERFORMERS,
+  workflowHistory,
   workflowRunSteps,
   workflowRuns,
 } from "../db/schema.ts";
@@ -144,20 +145,75 @@ export async function startRuns(
     })),
   );
   await tx.insert(workflowRunSteps).values(
-    runs.flatMap(({ itemId, runId, run }) => [
-      {
-        orgId,
-        runId,
-        itemId,
-        position: 1,
-        state: "done" as const,
-        assigneeId: userId,
-        outcome: CREATED,
-        finishedAt: now,
-      },
-      ...(run.continues
-        ? [{ orgId, runId, itemId, position: 2, state: "waiting" as const }]
-        : []),
-    ]),
+    runs.map(({ itemId, runId }) => ({
+      orgId,
+      runId,
+      itemId,
+      position: 1,
+      state: "done" as const,
+      assigneeId: userId,
+      outcome: CREATED,
+      finishedAt: now,
+    })),
   );
+  await enterSteps(
+    tx,
+    orgId,
+    runs.filter(({ run }) => run.continues).map(({ runId }) => runId),
+  );
+}
+
+/**
+ * Starts the step each of these running runs is at. It waits, except one that
+ * is always one person's: it is given to them, or to the person named for the
+ * item's programme, and recorded without an actor. Someone who is no longer a
+ * member is not given it; the step then waits with nobody.
+ */
+export async function enterSteps(
+  tx: Transaction,
+  orgId: string,
+  runIds: readonly string[],
+): Promise<void> {
+  if (runIds.length === 0) return;
+  const { rows } = await tx.execute<{
+    run_id: string;
+    item_id: string;
+    position: number;
+    assignee_id: string | null;
+  }>(
+    sql`insert into core.workflow_run_steps
+          (org_id, run_id, item_id, position, state, assignee_id)
+        select r.org_id, r.id, r.item_id, r.position,
+               case when m.user_id is null then 'waiting' else 'claimed' end,
+               m.user_id
+          from core.workflow_runs r
+          join core.items i on i.org_id = r.org_id and i.id = r.item_id
+          join core.workflow_steps s
+            on s.org_id = r.org_id and s.definition_id = r.definition_id
+           and s.version = r.version and s.position = r.position
+          left join core.workflow_step_people p
+            on p.org_id = s.org_id and p.definition_id = s.definition_id
+           and p.version = s.version and p.position = s.position
+           and p.programme_id = i.programme_id
+          left join core.membership m
+            on m.org_id = r.org_id and s.performer = 'person'
+           and m.user_id = coalesce(p.user_id, s.user_id)
+         where r.org_id = ${orgId} and r.id = any(${sql.param(runIds)}::uuid[])
+        returning run_id, item_id, position, assignee_id`,
+  );
+  const given = rows.flatMap((row) =>
+    row.assignee_id === null
+      ? []
+      : [
+          {
+            orgId,
+            runId: row.run_id,
+            itemId: row.item_id,
+            position: row.position,
+            action: "assigned" as const,
+            details: { userId: row.assignee_id },
+          },
+        ],
+  );
+  if (given.length > 0) await tx.insert(workflowHistory).values(given);
 }

@@ -1790,8 +1790,9 @@ const seenWithItem = (table: { orgId: AnyPgColumn; itemId: AnyPgColumn }) =>
 /**
  * The workflow an item goes through (module contract, section 14; #173),
  * written in the transaction that creates the item and removed with it. It
- * names the version of the definition it started with. No policy allows an
- * update, so a run never moves to another one.
+ * names the version of the definition it started with, and never moves to
+ * another one: of a row, only where the run is and how it ended changes (a
+ * trigger, migration 0052), and only while it is running (the policy).
  */
 export const workflowRuns = coreSchema
   .table(
@@ -1855,11 +1856,21 @@ export const workflowRuns = coreSchema
         for: "insert",
         withCheck: sql`${table.orgId} = ${currentOrg}`,
       }),
+      // No policy allows a delete, here and in the two tables below: the rows
+      // go with their item.
+      pgPolicy("workflow_runs_update", {
+        for: "update",
+        using: sql`${seenWithItem(table)} and ${table.state} = 'running'`,
+        withCheck: sql`${table.orgId} = ${currentOrg} and ${table.state} in ('running', 'done')`,
+      }),
     ],
   )
   .enableRLS();
 
-/** What a step of a run can be. So far only `waiting` and `done` are written. */
+/**
+ * What a step of a run can be. `claimed` is held by a person, however they
+ * got it. So far only `waiting`, `claimed` and `done` are written.
+ */
 export const WORKFLOW_RUN_STEP_STATES = [
   "waiting",
   "claimed",
@@ -1872,6 +1883,7 @@ export const WORKFLOW_RUN_STEP_STATES = [
 /**
  * The steps an item has been at: one row each time it reaches a step, at
  * most one of them unfinished. Seen and removed with the item, as the run.
+ * Only an unfinished one changes, and never which step it is.
  */
 export const workflowRunSteps = coreSchema
   .table(
@@ -1886,7 +1898,10 @@ export const workflowRunSteps = coreSchema
       /** The step's place in the run's version, from 1. */
       position: integer("position").notNull(),
       state: text("state", { enum: WORKFLOW_RUN_STEP_STATES }).notNull(),
-      /** Who does it or did it; null while nobody has it. */
+      /**
+       * Who holds it or did it; null while nobody has it, and once that
+       * account is deleted.
+       */
       assigneeId: uuid("assignee_id").references(() => user.id, {
         onDelete: "set null",
       }),
@@ -1934,6 +1949,81 @@ export const workflowRunSteps = coreSchema
         using: seenWithItem(table),
       }),
       pgPolicy("workflow_run_steps_insert", {
+        for: "insert",
+        withCheck: sql`${table.orgId} = ${currentOrg}`,
+      }),
+      pgPolicy("workflow_run_steps_update", {
+        for: "update",
+        using: sql`${seenWithItem(table)} and ${table.finishedAt} is null`,
+        withCheck: sql`${table.orgId} = ${currentOrg} and ${table.state} in ('waiting', 'claimed', 'done')`,
+      }),
+    ],
+  )
+  .enableRLS();
+
+/** What happened to a step, and what its history row says besides. */
+export type WorkflowMove =
+  | { action: "claimed" | "released" }
+  /** `from` is who held it before, when somebody did. */
+  | { action: "assigned"; details: { userId: string; from?: string } }
+  | { action: "finished"; details: { outcome: string } };
+
+/**
+ * Every move of a run, one row each, written in the transaction that makes it
+ * (#173). Its start is not here: the first row of `workflow_run_steps` says who
+ * created the item and when. Appended to, never changed. Seen and
+ * removed with the item, as the run.
+ */
+export const workflowHistory = coreSchema
+  .table(
+    "workflow_history",
+    {
+      id: uuid("id").notNull().defaultRandom(),
+      orgId: uuid("org_id")
+        .notNull()
+        .references(() => organization.orgId, { onDelete: "cascade" }),
+      runId: uuid("run_id").notNull(),
+      itemId: uuid("item_id").notNull(),
+      /** The step's place in the run's version, from 1. */
+      position: integer("position").notNull(),
+      at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+      /**
+       * The order the rows were written in, as in `access_history`. Counted
+       * over all organizations, so it never leaves the server.
+       */
+      seq: bigint("seq", { mode: "number" })
+        .notNull()
+        .generatedAlwaysAsIdentity(),
+      /**
+       * The person who made the move; null when the workflow itself gave the
+       * step to someone, and once that account is deleted.
+       */
+      actorId: uuid("actor_id").references(() => user.id, {
+        onDelete: "set null",
+      }),
+      action: text("action").$type<WorkflowMove["action"]>().notNull(),
+      details: jsonb("details")
+        .$type<Record<string, unknown>>()
+        .notNull()
+        .default({}),
+    },
+    (table) => [
+      primaryKey({ columns: [table.orgId, table.id] }),
+      foreignKey({
+        name: "workflow_history_run_fk",
+        columns: [table.orgId, table.runId, table.itemId],
+        foreignColumns: [
+          workflowRuns.orgId,
+          workflowRuns.id,
+          workflowRuns.itemId,
+        ],
+      }).onDelete("cascade"),
+      index("workflow_history_run_idx").on(table.orgId, table.runId, table.seq),
+      pgPolicy("workflow_history_read", {
+        for: "select",
+        using: seenWithItem(table),
+      }),
+      pgPolicy("workflow_history_insert", {
         for: "insert",
         withCheck: sql`${table.orgId} = ${currentOrg}`,
       }),

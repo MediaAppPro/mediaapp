@@ -943,6 +943,7 @@ describe("workflow definitions", () => {
       expect(rows.map(({ relname }) => relname)).toEqual(
         [
           ...TABLES,
+          "workflow_history",
           "workflow_run_steps",
           "workflow_runs",
           "workflow_type_settings",

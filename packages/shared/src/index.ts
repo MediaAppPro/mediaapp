@@ -142,6 +142,11 @@ export type {
   WorkflowSummary,
   WorkflowTypeSetting,
 } from "./schemas/workflows.ts";
+export {
+  WORKFLOW_STEP_ERRORS,
+  workflowRunRoutes,
+} from "./schemas/workflow-runs.ts";
+export type { WorkflowRun } from "./schemas/workflow-runs.ts";
 export { toValidationIssues, validationIssues } from "./schemas/issues.ts";
 export type { SchemaIssue } from "./schemas/issues.ts";
 export type {

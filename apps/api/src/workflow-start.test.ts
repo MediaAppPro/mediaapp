@@ -899,7 +899,7 @@ describe("starting a workflow when an item is created", () => {
             actor,
             sql`update core.workflow_runs set version = 2`,
           ),
-        ).toBe(0);
+        ).toBe("23514");
         for (const table of TABLES) {
           expect(
             await run(
