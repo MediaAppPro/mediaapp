@@ -17,12 +17,6 @@ import type { SystemStep, SystemStepHandler } from "./steps.ts";
 /** Core's job that has a module do a step of the system. */
 export const WORKFLOW_STEP_JOB = "core.workflow-step";
 
-/**
- * How many jobs one statement writes: PostgreSQL limits its parameters, and
- * any number of items may wait for a module that was off.
- */
-const JOBS_AT_ONCE = 1_000;
-
 /** What the job carries. */
 export interface SystemStepJob {
   moduleId: string;
@@ -71,24 +65,22 @@ export async function tellModules(
   );
   if (rows.length === 0) return;
   const queuedAt = (await databaseNow(tx)).toISOString();
-  for (let from = 0; from < rows.length; from += JOBS_AT_ONCE) {
-    await writeJobs(
-      tx,
-      rows.slice(from, from + JOBS_AT_ONCE).map((row) => ({
-        id: randomUUID(),
-        orgId,
-        name: WORKFLOW_STEP_JOB,
-        data: {
-          moduleId: row.module_id,
-          itemId: row.item_id,
-          stepId: row.id,
-        } satisfies SystemStepJob,
-        queuedAt,
-        resumed: false,
-        progress: null,
-      })),
-    );
-  }
+  await writeJobs(
+    tx,
+    rows.map((row) => ({
+      id: randomUUID(),
+      orgId,
+      name: WORKFLOW_STEP_JOB,
+      data: {
+        moduleId: row.module_id,
+        itemId: row.item_id,
+        stepId: row.id,
+      } satisfies SystemStepJob,
+      queuedAt,
+      resumed: false,
+      progress: null,
+    })),
+  );
 }
 
 /** A step of the system to do now. */
