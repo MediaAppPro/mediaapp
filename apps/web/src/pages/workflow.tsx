@@ -24,6 +24,8 @@ import {
   DropdownMenuLabel,
   DropdownMenuTrigger,
   PageHeader,
+  SegmentedControl,
+  SegmentedControlItem,
   Switch,
 } from "@mediaapp/ui";
 import {
@@ -36,6 +38,8 @@ import {
 import { PlusIcon } from "lucide-react";
 import {
   type ReactNode,
+  Suspense,
+  lazy,
   useCallback,
   useEffect,
   useId,
@@ -47,6 +51,7 @@ import { type Api, ApiError } from "../api.ts";
 import { errorMessage } from "../explain.ts";
 import { Choice, NONE } from "../items/choice.tsx";
 import { entryName, offered } from "../items/data.ts";
+import { PanelBoundary } from "../items/panels.tsx";
 import { describeModule } from "../module-admin.ts";
 import {
   CREATE,
@@ -66,10 +71,26 @@ import {
   withoutParts,
   workflowName,
 } from "../workflow-admin.ts";
+import {
+  WORKFLOW_VIEWS,
+  type WorkflowView,
+  useWorkflowView,
+} from "../workflow-view.ts";
 import { Failure } from "./entry.tsx";
 import { SettingsHeader } from "./settings-nav.tsx";
 import { Failed, Loading } from "./states.tsx";
 import { StepCard } from "./workflow-step.tsx";
+
+// Its library is a good part of the app's size: it comes when it is opened.
+// React keeps a failed load as failed, so the next attempt needs another one.
+const loadCanvas = () =>
+  lazy(() =>
+    import("./workflow-canvas.tsx").catch((error: unknown) => {
+      canvas = loadCanvas();
+      throw error;
+    }),
+  );
+let canvas = loadCanvas();
 
 const route = getRouteApi("/settings/workflows/$workflowId");
 const newRoute = getRouteApi("/settings/workflows/new");
@@ -162,6 +183,8 @@ function AddStep(props: {
  */
 export function WorkflowEditor(props: {
   data: WorkflowPageData;
+  /** Whose choice of view it is. */
+  userId: string;
   onSave: (
     target: { workflowId: string } | (Target & { typeId: string }),
     steps: WorkflowStepInput[],
@@ -173,7 +196,10 @@ export function WorkflowEditor(props: {
   const { data, onDirty } = props;
   const { stepTypes } = data;
   const id = useId();
-  const list = useRef<HTMLOListElement>(null);
+  const [view, setView] = useWorkflowView(props.userId);
+  const [WorkflowCanvas, setCanvas] = useState(() => canvas);
+  /** Around the steps, in either view. */
+  const list = useRef<HTMLDivElement>(null);
   const targetRow = useRef<HTMLDivElement>(null);
   const focus = useRef<(() => void) | null>(null);
   const added = useRef<string | null>(null);
@@ -439,66 +465,101 @@ export function WorkflowEditor(props: {
         inert={creating}
         className="flex flex-col gap-3"
       >
-        <h2 id={`${id}-steps`} className="text-base font-semibold">
-          {t("app.workflow.steps")}
-        </h2>
-        <ol ref={list} role="list" className="flex flex-col gap-3">
-          {steps.map((step, index) => (
-            <StepCard
-              key={step.key}
-              steps={steps}
-              index={index}
-              data={data}
-              ofProgramme={(saved ?? target).programmeId !== null}
-              problems={problems.get(step.key) ?? []}
-              onChange={(next, changed) => {
-                setSteps((now) =>
-                  now.map((one) => (one.key === next.key ? next : one)),
-                );
-                setProblems((now) => withoutParts(now, step.key, changed));
-                setStatus("");
-              }}
-              onMove={(by) => {
-                reordered(
-                  moveStep(steps, step.key, by),
-                  t("app.workflow.step.moved", { number: index + 1 + by }),
-                );
-                // The button moved with its step; at an end it is off.
-                focus.current = () => {
-                  const button = (way: string) =>
-                    stepElement(step.key)?.querySelector<HTMLButtonElement>(
-                      `[data-move="${way}"]:not(:disabled)`,
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 id={`${id}-steps`} className="text-base font-semibold">
+            {t("app.workflow.steps")}
+          </h2>
+          <SegmentedControl
+            aria-label={t("app.workflow.view")}
+            data-view
+            value={view}
+            onValueChange={(next) => {
+              setCanvas(() => canvas);
+              setView(next as WorkflowView);
+            }}
+          >
+            {WORKFLOW_VIEWS.map((option) => (
+              <SegmentedControlItem key={option} value={option}>
+                {t(`app.workflow.view.${option}`)}
+              </SegmentedControlItem>
+            ))}
+          </SegmentedControl>
+        </div>
+        <div ref={list}>
+          {view === "canvas" ? (
+            <PanelBoundary
+              fallback={
+                <p role="alert" className="text-sm text-muted-foreground">
+                  {t("app.items.panel.failed")}
+                </p>
+              }
+            >
+              <Suspense fallback={<Loading />}>
+                <WorkflowCanvas steps={steps} data={data} problems={problems} />
+              </Suspense>
+            </PanelBoundary>
+          ) : (
+            <ol role="list" className="flex flex-col gap-3">
+              {steps.map((step, index) => (
+                <StepCard
+                  key={step.key}
+                  steps={steps}
+                  index={index}
+                  data={data}
+                  ofProgramme={(saved ?? target).programmeId !== null}
+                  problems={problems.get(step.key) ?? []}
+                  onChange={(next, changed) => {
+                    setSteps((now) =>
+                      now.map((one) => (one.key === next.key ? next : one)),
                     );
-                  (by === -1
-                    ? (button("up") ?? button("down"))
-                    : (button("down") ?? button("up"))
-                  )?.focus();
-                };
-              }}
-              onRemove={() => {
-                const next = removeStep(steps, step.key);
-                reordered(next, t("app.workflow.step.removed"));
-                const beside = next[Math.min(index, next.length - 1)]?.key;
-                focus.current = () => titleOf(beside)?.focus();
-              }}
-            />
-          ))}
-        </ol>
-        <AddStep
-          stepTypes={stepTypes}
-          full={steps.length >= WORKFLOW_STEPS_MAX}
-          onAdd={(type) => {
-            const step = newStep(stepTypes, type);
-            added.current = step.key;
-            setSteps((now) => [...now, step]);
-            setStatus("");
-          }}
-          added={() => {
-            const title = titleOf(added.current ?? undefined);
-            added.current = null;
-            return title;
-          }}
-        />
+                    setProblems((now) => withoutParts(now, step.key, changed));
+                    setStatus("");
+                  }}
+                  onMove={(by) => {
+                    reordered(
+                      moveStep(steps, step.key, by),
+                      t("app.workflow.step.moved", { number: index + 1 + by }),
+                    );
+                    // The button moved with its step; at an end it is off.
+                    focus.current = () => {
+                      const button = (way: string) =>
+                        stepElement(step.key)?.querySelector<HTMLButtonElement>(
+                          `[data-move="${way}"]:not(:disabled)`,
+                        );
+                      (by === -1
+                        ? (button("up") ?? button("down"))
+                        : (button("down") ?? button("up"))
+                      )?.focus();
+                    };
+                  }}
+                  onRemove={() => {
+                    const next = removeStep(steps, step.key);
+                    reordered(next, t("app.workflow.step.removed"));
+                    const beside = next[Math.min(index, next.length - 1)]?.key;
+                    focus.current = () => titleOf(beside)?.focus();
+                  }}
+                />
+              ))}
+            </ol>
+          )}
+        </div>
+        {view === "canvas" ? null : (
+          <AddStep
+            stepTypes={stepTypes}
+            full={steps.length >= WORKFLOW_STEPS_MAX}
+            onAdd={(type) => {
+              const step = newStep(stepTypes, type);
+              added.current = step.key;
+              setSteps((now) => [...now, step]);
+              setStatus("");
+            }}
+            added={() => {
+              const title = titleOf(added.current ?? undefined);
+              added.current = null;
+              return title;
+            }}
+          />
+        )}
       </section>
       <p role="status" className="sr-only">
         {announcement}
@@ -519,7 +580,7 @@ export function WorkflowEditor(props: {
  * The editor with the server behind it. Leaving with something unsaved is
  * asked about first.
  */
-function Editor(props: { data: WorkflowPageData; api: Api }) {
+function Editor(props: { data: WorkflowPageData; userId: string; api: Api }) {
   const { t } = useTranslation();
   const { api } = props;
   const navigate = useNavigate();
@@ -536,6 +597,7 @@ function Editor(props: { data: WorkflowPageData; api: Api }) {
     <>
       <WorkflowEditor
         data={props.data}
+        userId={props.userId}
         onDirty={onDirty}
         onSave={async (target, steps) => {
           const saved = await saveWorkflow(api, target, steps);
@@ -584,17 +646,19 @@ function Editor(props: { data: WorkflowPageData; api: Api }) {
 
 export function WorkflowPage() {
   const data = route.useLoaderData();
-  const { api } = route.useRouteContext();
-  if (!api) return null;
+  const { api, user } = route.useRouteContext();
+  if (!api || !user) return null;
   // Another definition's page is another editor.
-  return <Editor key={data.workflow?.id} data={data} api={api} />;
+  return (
+    <Editor key={data.workflow?.id} data={data} userId={user.id} api={api} />
+  );
 }
 
 export function WorkflowNewPage() {
   const data = newRoute.useLoaderData();
-  const { api } = newRoute.useRouteContext();
-  if (!api) return null;
-  return <Editor data={data} api={api} />;
+  const { api, user } = newRoute.useRouteContext();
+  if (!api || !user) return null;
+  return <Editor data={data} userId={user.id} api={api} />;
 }
 
 function LoadingHeader() {

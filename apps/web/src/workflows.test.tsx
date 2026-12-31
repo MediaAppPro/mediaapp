@@ -43,6 +43,8 @@ import {
   toInput,
   withoutParts,
 } from "./workflow-admin.ts";
+import { readWorkflowView, workflowViewKey } from "./workflow-view.ts";
+import type { Store } from "./preferences.ts";
 
 const id = (suffix: string) => `0198f2c4-7b8e-7a51-9b3c-2f4d6e8a${suffix}`;
 const user = { id: id("0c10"), name: "Sara", email: "sara@example.test" };
@@ -173,6 +175,25 @@ describe("Settings → Workflows", () => {
       "owner",
     );
     expect(html).toContain(">Page not found<");
+  });
+});
+
+describe("the view of a definition", () => {
+  const holding = (kept: Record<string, string>): Store => ({
+    getItem: (key) => kept[key] ?? null,
+    setItem: () => {},
+    removeItem: () => {},
+  });
+
+  it("is the list until the person chooses the canvas on this device", () => {
+    expect(readWorkflowView(undefined, "sara")).toBe("list");
+    expect(readWorkflowView(holding({}), "sara")).toBe("list");
+    const kept = holding({ [workflowViewKey("sara")]: "canvas" });
+    expect(readWorkflowView(kept, "sara")).toBe("canvas");
+    // Whoever else signs in here has a choice of their own.
+    expect(readWorkflowView(kept, "omar")).toBe("list");
+    const unknown = holding({ [workflowViewKey("sara")]: "table" });
+    expect(readWorkflowView(unknown, "sara")).toBe("list");
   });
 });
 

@@ -127,6 +127,21 @@ const complete: WorkflowStep[] = [
   }),
 ];
 
+/** Three approvals: two return to one step, one of them over the third. */
+const long: WorkflowStep[] = [
+  ...complete,
+  step("studio/shoot", {
+    settings: shoot,
+    performer: { kind: "team", teamId: NIGHT_DESK },
+  }),
+  step("core/approve", {
+    performer: { kind: "person", userId: NOOR, exceptions: [] },
+    returnTo: 5,
+  }),
+  step("studio/copy"),
+  step("core/approve", { performer: { kind: "anyone" }, returnTo: 2 }),
+];
+
 const broken: WorkflowStep[] = [
   step("core/create", { performer: { kind: "team", teamId: ARCHIVED_TEAM } }),
   step("core/create", {
@@ -188,10 +203,10 @@ export const problems: WorkflowProblem[] = [
 ];
 
 /** One definition: complete, or refused when it is turned on. */
-export function layoutWorkflow(refused: boolean): Workflow {
+export function layoutWorkflow(refused: boolean, eight = false): Workflow {
   return {
     ...(workflows[refused ? 2 : 0] as WorkflowSummary),
-    steps: refused ? broken : complete,
+    steps: refused ? broken : eight ? long : complete,
   };
 }
 

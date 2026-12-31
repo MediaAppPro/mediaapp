@@ -48,6 +48,7 @@ import {
   performerKinds,
   stepText,
 } from "../workflow-admin.ts";
+import { isolate } from "../workspace-admin.ts";
 
 /** From this length on, a text setting is written in a few lines. */
 const LONG_TEXT = 200;
@@ -401,6 +402,44 @@ export function stepName(
   return found ? stepText(t, found) : type;
 }
 
+/** What was refused, and what is known before the server is asked. */
+export function knownProblems(
+  stepType: WorkflowStepTypeInfo | undefined,
+  problems: readonly StepProblem[],
+): readonly StepProblem[] {
+  return stepType || problems.some(({ code }) => code === "type_unavailable")
+    ? problems
+    : [...problems, { part: "step", code: "type_unavailable" }];
+}
+
+const kindText = (t: TFunction, type: string, kind: PerformerKind) =>
+  t(
+    kind === "anyone" && type === CREATE
+      ? "app.workflow.performer.anyone.create"
+      : `app.workflow.performer.${kind}`,
+  );
+
+/** Who does a step, in a line: what is chosen so far. */
+export function performerText(
+  t: TFunction,
+  { type, performer }: Pick<DraftStep, "type" | "performer">,
+  data: Pick<WorkflowPageData, "teams" | "people">,
+): string {
+  const { kind, teamId, userId } = performer;
+  if (kind === null) return t("app.workflow.setting.none");
+  const labelOf = (options: ChoiceOption[], chosen: string) =>
+    isolate(options.find(({ value }) => value === chosen)?.label ?? "");
+  if (kind === "person" && userId !== null) {
+    return labelOf(personOptions(t, data.people, userId), userId);
+  }
+  if ((kind === "team" || kind === "assigned") && teamId !== null) {
+    return t(`app.items.workflow.performer.${kind}`, {
+      team: labelOf(teamOptions(t, data.teams, teamId), teamId),
+    });
+  }
+  return kindText(t, type, kind);
+}
+
 export function StepCard(props: {
   steps: readonly DraftStep[];
   /** Which of `steps` this is, from 0. */
@@ -443,22 +482,14 @@ export function StepCard(props: {
             );
   const problems = (part: StepPart) =>
     props.problems.filter((problem) => problem.part === part);
-  const ofStep = props.problems.filter(({ part }) => !shown(part));
-  // Known before the server is asked.
-  if (!stepType && !ofStep.some(({ code }) => code === "type_unavailable")) {
-    ofStep.push({ part: "step", code: "type_unavailable" });
-  }
+  const ofStep = knownProblems(stepType, props.problems).filter(
+    ({ part }) => !shown(part),
+  );
 
   const choose = (next: Partial<Performer>, changed: StepPart) =>
     props.onChange(
       { ...step, performer: { ...performer, ...next } },
       (part) => part === changed,
-    );
-  const kindLabel = (kind: PerformerKind) =>
-    t(
-      kind === "anyone" && step.type === CREATE
-        ? "app.workflow.performer.anyone.create"
-        : `app.workflow.performer.${kind}`,
     );
   const performerProblems = problems("performer");
   const performerRefused = performerProblems.length > 0;
@@ -560,7 +591,7 @@ export function StepCard(props: {
                 placeholder={t("app.workflow.choose")}
                 options={performerKinds(step.type).map((kind) => ({
                   value: kind,
-                  label: kindLabel(kind),
+                  label: kindText(t, step.type, kind),
                 }))}
                 invalid={howRefused}
                 describedBy={performerError}

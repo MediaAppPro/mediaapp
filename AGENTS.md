@@ -29,6 +29,7 @@ keeps the rules below; do not build for hypothetical future needs.
 | Translations             | i18next with react-i18next; one namespace per module                    | exact version in the catalog                         |
 | Components               | shadcn/ui on Base UI, added with its CLI and owned in `packages/ui`     | exact versions in the catalog                        |
 | Styling                  | Tailwind CSS, logical properties only (enforced by ESLint)              | exact version in the catalog                         |
+| Workflow canvas          | `@xyflow/react`, loaded with the canvas only; its attribution stays     | exact version in the catalog                         |
 | Forms                    | TanStack Form, validated by the Zod schemas in `packages/shared`        | exact version in the catalog                         |
 | Docs site                | Fumadocs; English root locale, Arabic (`rtl`) second                    |                                                      |
 | Tests                    | `bun test` on Bun, Vitest on Node.js, one shared suite                  |                                                      |

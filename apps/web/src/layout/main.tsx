@@ -41,10 +41,11 @@ import { createI18n, loadModuleMessages } from "../i18n.ts";
 import { directionOf } from "../locale.ts";
 import type { Member, PendingInvitation } from "../member-admin.ts";
 import type { ModuleState } from "../module-admin.ts";
-import { applyTheme } from "../preferences.ts";
+import { applyTheme, deviceStore } from "../preferences.ts";
 import { createAppRouter } from "../router.tsx";
 import type { SessionState } from "../session.ts";
 import { createUpdates } from "../updates.ts";
+import { workflowViewKey } from "../workflow-view.ts";
 import { tabStore } from "../workspace-choice.ts";
 import { type WorkflowStart, layoutItemWorkflow } from "./item-workflow.ts";
 import {
@@ -146,7 +147,14 @@ const invitations: PendingInvitation[] = (
 }));
 
 /** The definition "workflow" pages show, as it was last saved. */
-let workflow = layoutWorkflow(page === "workflow-problems");
+let workflow = layoutWorkflow(
+  page === "workflow-problems" || page === "workflow-canvas-problems",
+  page === "workflow-canvas-long",
+);
+// These open on the canvas, as for someone who chose it before.
+if (page.startsWith("workflow-canvas")) {
+  deviceStore()?.setItem(workflowViewKey(user.id), "canvas");
+}
 
 /** How each type uses its workflow in the workspace, as it was last saved. */
 let settings: readonly WorkflowTypeSetting[] = typeSettings;
@@ -294,7 +302,7 @@ function fakeApi(mode: "answer" | "wait" | "fail"): Api {
       return workflow;
     }
     if (route === workflowRoutes.setWorkflowActive) {
-      if (page === "workflow-problems") {
+      if (page === "workflow-problems" || page === "workflow-canvas-problems") {
         throw new ApiError(409, WORKFLOW_ERRORS.incomplete, { problems });
       }
       if (page === "workflow-saved-by-other") {
@@ -705,6 +713,23 @@ const inside: Partial<Record<LayoutPage, Inside>> = {
     bootstrap: owner(ALL),
     api: "answer",
   },
+  // The same page on the canvas: the usual definition, one with three
+  // returns, and the refused one.
+  "workflow-canvas": {
+    path: `/settings/workflows/${workflow.id}`,
+    bootstrap: owner(ALL),
+    api: "answer",
+  },
+  "workflow-canvas-long": {
+    path: `/settings/workflows/${workflow.id}`,
+    bootstrap: owner(ALL),
+    api: "answer",
+  },
+  "workflow-canvas-problems": {
+    path: `/settings/workflows/${workflow.id}`,
+    bootstrap: owner(ALL),
+    api: "answer",
+  },
   // Someone else saves a shorter version before the switch is pressed.
   "workflow-saved-by-other": {
     path: `/settings/workflows/${workflow.id}`,
@@ -969,7 +994,9 @@ if (root && app) {
     }
   }
   if (page === "team-add") press("[data-add-members]");
-  if (page === "workflow-problems") press("[data-workflow-switch]");
+  if (page === "workflow-problems" || page === "workflow-canvas-problems") {
+    press("[data-workflow-switch]");
+  }
   if (page === "workspace-type-refused") {
     // The first type, from required to optional.
     press("[data-type-setting] [data-choice=mode]", () =>
