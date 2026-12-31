@@ -337,8 +337,6 @@ describe("validateManifest", () => {
       "Review.approvals",
       "review.Approvals",
       "work_monitoring.hours",
-      // Core's view of items needs no declaration.
-      "core.items_view",
       "",
       null,
     ]) {
@@ -350,6 +348,20 @@ describe("validateManifest", () => {
         ]);
       });
     }
+
+    it("accepts the views core publishes, and no other name of core's", () => {
+      expect(
+        validateManifest({
+          id: "projects",
+          reads: ["core.workflow_steps_view", "core.items_view"],
+        }),
+      ).toEqual([]);
+      expect(
+        validateManifest({ id: "projects", reads: ["core.workflow_steps"] }),
+      ).toEqual([
+        'module "projects" reads "core.workflow_steps", which core does not publish; its views are core.items_view, core.workflow_steps_view',
+      ]);
+    });
 
     it("rejects a view of the module itself", () => {
       expect(
@@ -423,6 +435,28 @@ describe("validateManifest", () => {
           events: {
             emits: ["work-items.task.created", "work-items.task.created"],
           },
+        }),
+      ).toHaveLength(1);
+    });
+  });
+
+  describe("the events of workflows", () => {
+    const events = { subscribes: { "workflows.step.finished": run } };
+
+    it("may be handled by any module, and are only core's", () => {
+      expect(validateManifest({ id: "projects", events })).toEqual([]);
+      expect(
+        validateManifest({
+          id: "projects",
+          provides: { workflows: () => ({}) },
+        }),
+      ).toEqual([
+        'module "projects" provides "workflows", a name core keeps for the events of workflows',
+      ]);
+      expect(
+        validateManifest({
+          id: "projects",
+          events: { emits: ["workflows.step.finished"] },
         }),
       ).toHaveLength(1);
     });

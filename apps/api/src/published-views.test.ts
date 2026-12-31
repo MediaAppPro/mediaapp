@@ -40,6 +40,7 @@ async function missingViews(
 ): Promise<string[]> {
   const published = [
     "core.items_view",
+    "core.workflow_steps_view",
     ...manifests.flatMap(({ id, publishes = [] }) =>
       publishes.map((view) => `${id.replaceAll("-", "_")}.${view}`),
     ),
@@ -173,7 +174,7 @@ describe("the startup check of published views", () => {
     );
   });
 
-  it("checks core's own view of items the same way", async () => {
+  it("checks core's own views the same way", async () => {
     const cases = [
       [
         "alter view core.items_view rename to items_gone",
@@ -189,6 +190,16 @@ describe("the startup check of published views", () => {
         "alter view core.items_view rename column org_id to organization",
         "alter view core.items_view rename column organization to org_id",
         'view "core"."items_view" does not expose org_id',
+      ],
+      [
+        "alter view core.workflow_steps_view rename to steps_gone",
+        "alter view core.steps_gone rename to workflow_steps_view",
+        'view "core"."workflow_steps_view" is published but does not exist',
+      ],
+      [
+        "alter view core.workflow_steps_view reset (security_invoker)",
+        "alter view core.workflow_steps_view set (security_invoker = true)",
+        'view "core"."workflow_steps_view" does not have security_invoker = true',
       ],
     ] as const;
     for (const [change, back, problem] of cases) {

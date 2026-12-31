@@ -1945,6 +1945,10 @@ export const workflowRunSteps = coreSchema
       uniqueIndex("workflow_run_steps_open_unique")
         .on(table.orgId, table.runId)
         .where(sql`${table.finishedAt} is null`),
+      // For `workflow_steps_view`, joined to items by a module.
+      index("workflow_run_steps_open_item_idx")
+        .on(table.orgId, table.itemId)
+        .where(sql`${table.finishedAt} is null`),
       check("workflow_run_steps_position", sql`${table.position} >= 1`),
       check(
         "workflow_run_steps_state",
@@ -1974,6 +1978,33 @@ export const workflowRunSteps = coreSchema
     ],
   )
   .enableRLS();
+
+/**
+ * The view of the steps that items are at now, one row each, that modules may
+ * join in their own queries (module contract, section 14). It runs as whoever
+ * reads it, so the policies under it decide which it shows: a step is seen with
+ * its item. One in the trash is left out, as in `items_view`. A failed step is
+ * nobody's, and a team waits only for a step its members take themselves.
+ *
+ * `offset 0` keeps each lookup by its key, as in `tellModules`. The columns are
+ * a promise to modules: add to them, never change or remove one.
+ */
+export const workflowStepsView = coreSchema
+  .view("workflow_steps_view", {
+    orgId: uuid("org_id").notNull(),
+    id: uuid("id").notNull(),
+    itemId: uuid("item_id").notNull(),
+    stepType: text("step_type").notNull(),
+    position: integer("position").notNull(),
+    state: text("state", { enum: ["waiting", "claimed", "failed"] }).notNull(),
+    holderId: uuid("holder_id"),
+    teamId: uuid("team_id"),
+    enteredAt: timestamp("entered_at", { withTimezone: true }).notNull(),
+  })
+  .with({ securityInvoker: true })
+  .as(
+    sql`select o.org_id, o.id, o.item_id, s.step_type, o.position, o.state, case when o.state = 'claimed' then o.assignee_id end as holder_id, case when o.state = 'waiting' and s.performer = 'team' then s.team_id end as team_id, o.entered_at from core.workflow_run_steps o cross join lateral (select r.definition_id, r.version from core.workflow_runs r where r.org_id = o.org_id and r.id = o.run_id offset 0) r cross join lateral (select s.step_type, s.performer, s.team_id from core.workflow_steps s where s.org_id = o.org_id and s.definition_id = r.definition_id and s.version = r.version and s.position = o.position offset 0) s cross join lateral (select 1 from core.items i where i.org_id = o.org_id and i.id = o.item_id and i.trashed_at is null offset 0) i where o.finished_at is null`,
+  );
 
 /** What happened to a step, and what its history row says besides. */
 export type WorkflowMove =

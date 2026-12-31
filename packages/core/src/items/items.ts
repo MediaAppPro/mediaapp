@@ -419,10 +419,10 @@ async function newRunsOf(
   rows: readonly (typeof items.$inferInsert & { id: string })[],
   inputs: readonly ItemInput[],
   batch: boolean,
-): Promise<{ itemId: string; run: NewRun }[]> {
+): Promise<{ itemId: string; homeId: string; run: NewRun }[]> {
   // The items of a batch often share a type; each question is asked once.
   const asked = new Map<string, NewRun | undefined>();
-  const started: { itemId: string; run: NewRun }[] = [];
+  const started: { itemId: string; homeId: string; run: NewRun }[] = [];
   for (const [index, row] of rows.entries()) {
     const { id: itemId, typeId = null, programmeId = null, workspaceId } = row;
     if (typeId === null) continue;
@@ -443,7 +443,7 @@ async function newRunsOf(
       }
     }
     const run = asked.get(key);
-    if (run) started.push({ itemId, run });
+    if (run) started.push({ itemId, homeId: workspaceId, run });
   }
   return started;
 }

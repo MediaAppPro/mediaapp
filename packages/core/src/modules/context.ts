@@ -15,6 +15,7 @@ import { CORE_ID, CORE_PERMISSIONS } from "./core-permissions.ts";
 import { isModuleEnabled } from "./enabled.ts";
 import {
   CORE_CAPABILITIES,
+  CORE_VIEWS,
   type EventEnvelope,
   type ModuleContext,
   type ModuleLogger,
@@ -303,6 +304,7 @@ export function createModuleContext(input: ModuleContextInput): ModuleContext {
       if (!manifest?.reads?.includes(name)) return null;
       // The manifest check made it `<module-id>.<view>`, both safe to quote.
       const [ownerId = "", view = ""] = name.split(".");
+      if (CORE_VIEWS.includes(name)) return `"${ownerId}"."${view}"`;
       const owner = registry.module(ownerId);
       if (!owner?.publishes?.includes(view)) return null;
       if (!(await isModuleEnabled(services, orgId, ownerId))) return null;

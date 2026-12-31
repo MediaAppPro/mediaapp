@@ -2,7 +2,7 @@ import { fileURLToPath } from "node:url";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import type { PoolClient } from "pg";
-import type { ModuleManifest } from "../modules/manifest.ts";
+import { CORE_VIEWS, type ModuleManifest } from "../modules/manifest.ts";
 import { moduleSchemaName } from "../modules/schema-name.ts";
 import type { DatabaseClient } from "./client.ts";
 import {
@@ -12,9 +12,6 @@ import {
 } from "./workspace-policy.ts";
 
 const MIGRATIONS = fileURLToPath(new URL("../../migrations", import.meta.url));
-
-/** The views core itself publishes to modules (module contract, section 11). */
-const CORE_VIEWS: readonly string[] = ["items_view"];
 
 /** Any fixed number; it only has to be the same for every instance. */
 const MIGRATION_LOCK = 4_712_001;
@@ -65,8 +62,7 @@ export class CoreSchemaError extends Error {
  * module tables are checked: every table with a `workspace_id` column needs
  * the agreed form in its policy, except the few listed, with their reasons,
  * in `CORE_WORKSPACE_POLICY_EXEMPT`. Throws `CoreSchemaError` naming the
- * tables otherwise. Core's own published view, of items, is checked as a
- * module's are.
+ * tables otherwise. Core's own published views are checked as a module's are.
  */
 export async function migrateCore(database: DatabaseClient): Promise<void> {
   await withMigrationLock(database, async (connection) => {
@@ -85,7 +81,11 @@ export async function migrateCore(database: DatabaseClient): Promise<void> {
         `core breaks the data rules (module contract, section 20):\n${problems.join("\n")}`,
       );
     }
-    const views = await viewProblems(connection, "core", CORE_VIEWS);
+    const views = await viewProblems(
+      connection,
+      "core",
+      CORE_VIEWS.map((name) => name.replace("core.", "")),
+    );
     if (views.length > 0) {
       throw new CoreSchemaError(
         `core breaks the rules of published views (module contract, section 10):\n${views.join("\n")}`,

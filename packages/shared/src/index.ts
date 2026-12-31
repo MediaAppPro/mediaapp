@@ -345,6 +345,19 @@ export type {
   TeamsFound,
 } from "./contracts/teams.ts";
 export {
+  WORKFLOW_EVENTS,
+  WORKFLOW_EVENT_SOURCE,
+  WORKFLOW_STEPS_VIEW,
+  workflowRunEndedEventPayload,
+  workflowStepEventPayload,
+  workflowStepFinishedEventPayload,
+} from "./contracts/workflows.ts";
+export type {
+  WorkflowRunEndedEventPayload,
+  WorkflowStepEventPayload,
+  WorkflowStepFinishedEventPayload,
+} from "./contracts/workflows.ts";
+export {
   historyWorkspace,
   itemHistoryEntry,
   itemListEntry,
