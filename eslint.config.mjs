@@ -1,3 +1,5 @@
+import { existsSync, readdirSync } from "node:fs";
+import { URL } from "node:url";
 import js from "@eslint/js";
 import nx from "@nx/eslint-plugin";
 import prettier from "eslint-config-prettier";
@@ -104,13 +106,41 @@ const moduleSyntax = [
 ];
 
 /**
- * The imports a module's server or web package may not make. `banned` is
- * the core entry that side may not use. These blocks come last, because a
- * later block replaces a rule's options: the second repeats the digit rule.
+ * The modules the rules below are for: any (`*`), then each one in this
+ * repository by its id, so that it is told from the others.
  */
-function modulePackage(side, banned) {
-  const files = `packages/modules/*/${side}/**/*`;
-  const refused = [coreSource, banned, drivers, environment, nodeModule];
+const modulesFolder = new URL("./packages/modules/", import.meta.url);
+const moduleIds = [
+  "*",
+  ...(existsSync(modulesFolder)
+    ? readdirSync(modulesFolder, { withFileTypes: true })
+        .filter((entry) => entry.isDirectory())
+        .map(({ name }) => name)
+    : []),
+];
+
+/**
+ * The imports one of a module's packages may not make. `banned` is the core
+ * entry that side may not use. The Nx rule knows kinds of packages, not
+ * which module they are of, so another module's notifications are refused
+ * here. These blocks come last, because a later block replaces a rule's
+ * options: the second repeats the digit rule.
+ */
+function modulePackage(id, side, banned) {
+  const files = `packages/modules/${id}/${side}/**/*`;
+  const own = id === "*" ? ".+" : id;
+  const otherModules = {
+    regex: `^@mediaapp/module-(?!${own}-notifications$)`,
+    message: "A module never imports another module.",
+  };
+  const refused = [
+    coreSource,
+    banned,
+    otherModules,
+    drivers,
+    environment,
+    nodeModule,
+  ];
   const dynamic = [...refused.map(dynamicImport), ...moduleSyntax];
   return [
     {
@@ -175,11 +205,23 @@ export default tseslint.config(
             },
             {
               sourceTag: "type:module-server",
-              onlyDependOnLibsWithTags: ["type:core", "type:shared"],
+              onlyDependOnLibsWithTags: [
+                "type:core",
+                "type:shared",
+                "type:module-notifications",
+              ],
             },
             {
               sourceTag: "type:module-web",
-              onlyDependOnLibsWithTags: ["type:shared", "type:ui"],
+              onlyDependOnLibsWithTags: [
+                "type:shared",
+                "type:ui",
+                "type:module-notifications",
+              ],
+            },
+            {
+              sourceTag: "type:module-notifications",
+              onlyDependOnLibsWithTags: ["type:shared"],
             },
             {
               sourceTag: "type:core",
@@ -234,14 +276,21 @@ export default tseslint.config(
       "no-restricted-syntax": ["error", ...latinDigits],
     },
   },
-  ...modulePackage("server", {
-    regex: "^@mediaapp/core/host$",
-    message:
-      "A module imports only @mediaapp/core and reaches the database, cache and queue through ctx.",
-  }),
-  ...modulePackage("web", {
-    regex: "^@mediaapp/core(/.*)?$",
-    message: "A module's web package imports shared and ui only.",
-  }),
+  ...moduleIds.flatMap((id) => [
+    ...modulePackage(id, "server", {
+      regex: "^@mediaapp/core/host$",
+      message:
+        "A module imports only @mediaapp/core and reaches the database, cache and queue through ctx.",
+    }),
+    ...modulePackage(id, "web", {
+      regex: "^@mediaapp/core(/.*)?$",
+      message:
+        "A module's web package imports shared, ui and its own notifications only.",
+    }),
+    ...modulePackage(id, "notifications", {
+      regex: "^@mediaapp/(?!shared$)",
+      message: "A module's notifications package imports shared only.",
+    }),
+  ]),
   prettier,
 );

@@ -16,6 +16,7 @@ const installed = [notes, billing];
 
 const member: Bootstrap = {
   orgId: "0198f2c4-7b8e-7a51-9b3c-2f4d6e8a0c12",
+  orgName: "Northern Studio",
   role: "member",
   primaryOwner: false,
   modules: ["notes"],

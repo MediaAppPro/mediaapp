@@ -40,7 +40,7 @@ import { errorMessage } from "../explain.ts";
 import { loadPeople } from "../items/data.ts";
 import { Failure } from "../pages/entry.tsx";
 import { Failed, Loading } from "../pages/states.tsx";
-import { actorName, notificationText } from "./data.ts";
+import { notificationText } from "./data.ts";
 import { type NotificationKinds, shownNotifications } from "./kinds.ts";
 import { NotificationTable, type TypeRow, knownTypes } from "./table.tsx";
 
@@ -158,6 +158,7 @@ export function NotificationSettings(props: {
   data: NotificationSettingsData;
   api: Api;
   kinds: NotificationKinds;
+  orgName: string | undefined;
   /** Reads the settings again; resolves once the page has them. */
   reload: () => Promise<void>;
 }) {
@@ -334,14 +335,11 @@ export function NotificationSettings(props: {
                     <span>
                       {mute.latest
                         ? notificationText(
-                            t,
                             kinds,
                             mute.latest,
-                            actorName(
-                              t,
-                              props.data.people,
-                              mute.latest.actorId,
-                            ),
+                            locale,
+                            props.data.people,
+                            props.orgName,
                           )
                         : t("app.notifications.settings.mutes.unnamed")}
                     </span>
@@ -383,7 +381,7 @@ export function NotificationSettings(props: {
 /** The page at `/account/notifications`. */
 export function NotificationSettingsPage() {
   const data = route.useLoaderData();
-  const { api, notificationKinds } = route.useRouteContext();
+  const { api, notificationKinds, orgName } = route.useRouteContext();
   const router = useRouter();
   if (!api) return null;
   return (
@@ -391,6 +389,7 @@ export function NotificationSettingsPage() {
       data={data}
       api={api}
       kinds={notificationKinds}
+      orgName={orgName}
       reload={() => router.invalidate()}
     />
   );

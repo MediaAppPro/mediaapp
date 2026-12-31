@@ -51,6 +51,8 @@ packages/shared Schemas, types, error codes; capability contracts and
 packages/ui     Shared React components
 packages/modules/<id>/server   A module's server package (required)
 packages/modules/<id>/web      A module's web package (only if it has a UI)
+packages/modules/<id>/notifications   What its notifications say and link to,
+                for both (only if it sends any)
 ```
 
 The module contract (`apps/docs/content/docs/module-contract.mdx`) is the
@@ -123,15 +125,16 @@ refreshes the graph, but it does not typecheck or check formatting.
 1. **Imports follow one table.** The Nx boundary lint enforces it; do not
    disable it.
 
-   | From          | May import                          | Nx tag               |
-   | ------------- | ----------------------------------- | -------------------- |
-   | `apps/api`    | `core`, `shared`, any module server | `type:api`           |
-   | `apps/web`    | `shared`, `ui`, any module web      | `type:web`           |
-   | module server | `core`, `shared`                    | `type:module-server` |
-   | module web    | `shared`, `ui`                      | `type:module-web`    |
-   | `core`        | `shared`                            | `type:core`          |
-   | `ui`          | `shared`                            | `type:ui`            |
-   | `shared`      | nothing else                        | `type:shared`        |
+   | From                 | May import                              | Nx tag                      |
+   | -------------------- | --------------------------------------- | --------------------------- |
+   | `apps/api`           | `core`, `shared`, any module server     | `type:api`                  |
+   | `apps/web`           | `shared`, `ui`, any module web          | `type:web`                  |
+   | module server        | `core`, `shared`, its own notifications | `type:module-server`        |
+   | module web           | `shared`, `ui`, its own notifications   | `type:module-web`           |
+   | module notifications | `shared`                                | `type:module-notifications` |
+   | `core`               | `shared`                                | `type:core`                 |
+   | `ui`                 | `shared`                                | `type:ui`                   |
+   | `shared`             | nothing else                            | `type:shared`               |
 
 2. **Modules never import each other,** on either side. They talk through
    events and capabilities whose interfaces and schemas live in
@@ -144,6 +147,9 @@ refreshes the graph, but it does not typecheck or check formatting.
    to core's items table: a module stores an item's id as a plain value.
 3. **Every module has a manifest.** The server package exports one
    `defineModule(...)`; a web package exports one `defineWebModule(...)`.
+   What a notification says, in both languages, and where it leads is
+   declared once, in the module's `notifications` package (core's is in
+   `packages/shared`), and both manifests take it from there.
    A module lists the capabilities it can use under `uses`; it may never
    require another module, and must work when a used capability is absent.
 4. **A module reaches everything through `ctx`.** It never imports a database

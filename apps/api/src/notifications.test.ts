@@ -33,6 +33,7 @@ import {
   createTestCache,
   createTestDatabase,
   serviceUrls,
+  testKind,
 } from "./testing.ts";
 
 const ORIGIN = { origin: TEST_ORIGIN };
@@ -42,8 +43,8 @@ const PASSWORD = "correct horse battery";
 const projects = defineModule({
   id: "projects",
   notifications: {
-    task_assigned: { default: "on", scope: "organization" },
-    task_changed: { default: "off", scope: "organization" },
+    task_assigned: { default: "on", scope: "organization", kind: testKind },
+    task_changed: { default: "off", scope: "organization", kind: testKind },
   },
 });
 

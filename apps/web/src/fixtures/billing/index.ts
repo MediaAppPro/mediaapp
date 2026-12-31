@@ -2,6 +2,7 @@
 import { defineWebModule } from "@mediaapp/ui";
 import { createRoute, lazyRouteComponent } from "@tanstack/react-router";
 import { loads } from "../loads.ts";
+import notifications from "./notifications.ts";
 
 export default defineWebModule({
   id: "billing",
@@ -32,9 +33,7 @@ export default defineWebModule({
       },
     },
   ],
-  notifications: {
-    invoice_paid: { to: () => "/billing/list" },
-  },
+  notifications,
   messages: {
     en: () => {
       loads.push("billing.en");

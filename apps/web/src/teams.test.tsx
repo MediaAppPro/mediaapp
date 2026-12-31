@@ -237,6 +237,7 @@ function fakeApi(server: Server) {
 
 const bootstrap = (role: Bootstrap["role"]): Bootstrap => ({
   orgId: ORG,
+  orgName: "Northern Studio",
   role,
   primaryOwner: role === "owner",
   modules: [],

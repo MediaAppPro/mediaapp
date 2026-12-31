@@ -3,6 +3,7 @@
 // pages. No browser is needed: the router loads routes in memory against a
 // made-up API, React renders to a string, and the count is given its own
 // window, document and timers.
+import { readFileSync } from "node:fs";
 import {
   type Bootstrap,
   ITEM_PERMISSIONS,
@@ -61,6 +62,7 @@ const GONE = "0198f2c4-7b8e-7a51-9b3c-2f4d6e8a0c13";
 
 const member: Bootstrap = {
   orgId: "0198f2c4-7b8e-7a51-9b3c-2f4d6e8a0c12",
+  orgName: "Northern Studio",
   role: "member",
   primaryOwner: false,
   modules: ["notes"],
@@ -432,7 +434,7 @@ describe("notification types", () => {
     expect(html).toContain("\u2068Lighting plan\u2069");
     // The row is there, so the unread count matches what the inbox shows,
     // but the app has no words for it: its parameters are not shown.
-    expect(plain(html)).toContain("You have a notification");
+    expect(plain(html)).toContain(">There is news in Northern Studio<");
     expect(html).not.toContain("Hidden plan");
     expect(html).not.toContain("note_archived");
   });
@@ -447,7 +449,7 @@ describe("notification types", () => {
         }),
       ],
     });
-    expect(plain(html)).toContain("لديك إشعار");
+    expect(plain(html)).toContain(">هناك جديد في Northern Studio<");
   });
 
   it("keeps every row the server sends in a page, whatever its type", async () => {
@@ -508,8 +510,12 @@ describe("notification types", () => {
         {
           ...notes,
           notifications: {
-            note_shared: { to: () => "//elsewhere.example/" },
+            note_shared: {
+              ...notes.notifications.note_shared,
+              to: () => "//elsewhere.example/",
+            },
             note_due: {
+              ...notes.notifications.note_due,
               to: () => {
                 throw new Error("no note id");
               },
@@ -526,102 +532,73 @@ describe("notification types", () => {
   });
 });
 
-describe("notifications about a workflow", () => {
-  const item = "Lighting plan";
-  const note = "The <b>sound</b> is low";
-  const about = (
-    n: number,
-    type: string,
-    params: Record<string, string | number>,
-  ) =>
-    notificationOf(n, {
-      type: `core.workflow_${type}`,
+describe("core's own notifications", () => {
+  // The sentences the server's rendering is held to as well
+  // (`notification-render.test.ts` of the API).
+  const samples = JSON.parse(
+    readFileSync(
+      new URL(
+        "../../../packages/shared/src/notifications/samples.json",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  ) as ({ type: string; params: Notification["params"] } & Record<
+    Locale,
+    string
+  >)[];
+  const all = samples.map(({ type, params }, index) =>
+    notificationOf(index + 1, {
+      type: `core.${type}`,
       moduleId: "core",
-      params: { item, ...params },
-      target: { route: "item", params: { itemId: id(90) } },
-    });
-  const all = [
-    about(1, "step_given", { step: 2 }),
-    about(2, "item_returned", { step: 12, note }),
-    about(3, "team_waiting", { step: 3 }),
-    about(4, "needs_manager", { step: 4 }),
-    about(5, "step_taken", { step: 5, note }),
-    about(6, "ended", { state: "done" }),
-    about(7, "ended", { state: "rejected", note }),
-    about(8, "ended", { state: "cancelled", note }),
-    // How a newer server may say it ended.
-    about(9, "ended", { state: "archived" }),
-    about(10, "step_failed", { step: 6, note }),
-    // Steps with names of their own.
-    about(11, "step_given", { step: 2, stepName: "Facts" }),
-    about(12, "item_returned", { step: 3, stepName: "Facts", note }),
-    about(13, "team_waiting", { step: 3, stepName: "Facts" }),
-    about(14, "needs_manager", { step: 4, stepName: "Facts" }),
-    about(15, "step_taken", { step: 5, stepName: "Facts", note }),
-    about(16, "step_failed", { step: 6, stepName: "Facts", note }),
-  ];
-  const lines: Record<Locale, string[]> = {
-    en: [
-      "Step 2 of “Lighting plan” is yours",
-      "Zainab Mostafavi sent “Lighting plan” back to you, at step 12",
-      "Step 3 of “Lighting plan” waits for your team",
-      "Step 4 of “Lighting plan” waits for you to choose who does it",
-      "Zainab Mostafavi took step 5 of “Lighting plan” from you",
-      "The workflow of “Lighting plan” is done",
-      "Zainab Mostafavi rejected “Lighting plan”",
-      "Zainab Mostafavi cancelled the workflow of “Lighting plan”",
-      "The workflow of “Lighting plan” ended",
-      "Step 6 failed in “Lighting plan”, and waits for you",
-      "Step 2, Facts, of “Lighting plan” is yours",
-      "Zainab Mostafavi sent “Lighting plan” back to you, at step 3, Facts",
-      "Step 3, Facts, of “Lighting plan” waits for your team",
-      "Step 4, Facts, of “Lighting plan” waits for you to choose who does it",
-      "Zainab Mostafavi took step 5, Facts, of “Lighting plan” from you",
-      "Step 6, Facts, failed in “Lighting plan”, and waits for you",
-    ],
-    ar: [
-      "الخطوة 2 في «Lighting plan» لديك الآن",
-      "أعاد إليك Zainab Mostafavi «Lighting plan»، عند الخطوة 12",
-      "الخطوة 3 في «Lighting plan» تنتظر فريقك",
-      "الخطوة 4 في «Lighting plan» تنتظر أن تختار من ينفّذها",
-      "أخذ منك Zainab Mostafavi الخطوة 5 في «Lighting plan»",
-      "اكتمل سير عمل «Lighting plan»",
-      "رفض Zainab Mostafavi «Lighting plan»",
-      "ألغى Zainab Mostafavi سير عمل «Lighting plan»",
-      "انتهى سير عمل «Lighting plan»",
-      "فشلت الخطوة 6 في «Lighting plan»، وهي تنتظرك",
-      "الخطوة 2، Facts، في «Lighting plan» لديك الآن",
-      "أعاد إليك Zainab Mostafavi «Lighting plan»، عند الخطوة 3، Facts",
-      "الخطوة 3، Facts، في «Lighting plan» تنتظر فريقك",
-      "الخطوة 4، Facts، في «Lighting plan» تنتظر أن تختار من ينفّذها",
-      "أخذ منك Zainab Mostafavi الخطوة 5، Facts، في «Lighting plan»",
-      "فشلت الخطوة 6، Facts، في «Lighting plan»، وهي تنتظرك",
-    ],
-  };
+      params,
+      target:
+        "item" in params ? { route: "item", params: { itemId: id(90) } } : null,
+    }),
+  );
+  const noted = samples.filter(({ params }) => "note" in params).length;
 
   for (const locale of ["en", "ar"] as const) {
-    it(`says each in its own words, with the note as plain text (${locale})`, async () => {
+    it(`say each what the server says, with the note as plain text (${locale})`, async () => {
       const html = plain(
         await renderAt("/inbox", { locale, notifications: all }),
       );
-      for (const line of lines[locale]) expect(html).toContain(`>${line}<`);
+      for (const sample of samples) {
+        expect(html).toContain(`>${sample[locale]}<`);
+      }
       // Under the line, so that a long title does not hide it.
-      expect(html.match(/data-slot="note"/g)).toHaveLength(8);
+      expect(html.match(/data-slot="note"/g)).toHaveLength(noted);
       expect(
         html.match(/>The &lt;b&gt;sound&lt;\/b&gt; is low<\/bdi>/g),
-      ).toHaveLength(8);
+      ).toHaveLength(noted);
     });
   }
 
+  it("name the item in one this version of the app does not know", async () => {
+    const html = await renderAt("/inbox", {
+      notifications: [
+        notificationOf(1, {
+          type: "core.workflow_moved",
+          moduleId: "core",
+          params: { item: "Lighting plan" },
+        }),
+      ],
+    });
+    expect(plain(html)).toContain(">There is news about “Lighting plan”<");
+    expect(html).not.toContain("workflow_moved");
+  });
+
   it("shows no note of a module's, whose line says what it needs", async () => {
     const html = await renderAt("/inbox", {
-      notifications: [notificationOf(1, { params: { title: "Plan", note } })],
+      notifications: [
+        notificationOf(1, { params: { title: "Plan", note: "Low" } }),
+      ],
     });
     expect(html).not.toContain('data-slot="note"');
   });
 
-  it("opens the item, and nothing without one", () => {
-    for (const one of all) {
+  it("open the item, and nothing without one", () => {
+    for (const one of all.filter(({ target }) => target !== null)) {
       expect(notificationLink(kinds, one)).toBe(`/items/${id(90)}`);
       expect(notificationLink(kinds, { ...one, target: null })).toBeNull();
     }
@@ -1055,15 +1032,16 @@ describe("web manifests' notification messages", () => {
     }
   });
 
-  it("are missed when a type has no words", async () => {
+  it("are missed when a type has no label", async () => {
     const problems = await webModuleMessageProblems({
       ...notes,
-      notifications: { ...notes.notifications, note_moved: { to: () => "/" } },
+      notifications: {
+        ...notes.notifications,
+        note_moved: notes.notifications.note_due,
+      },
     });
     expect(problems).toEqual([
-      'web module "notes" has no "notes.notifications.note_moved" in "en"',
       'web module "notes" has no "notes.notifications.note_moved.label" in "en"',
-      'web module "notes" has no "notes.notifications.note_moved" in "ar"',
       'web module "notes" has no "notes.notifications.note_moved.label" in "ar"',
     ]);
   });

@@ -3,14 +3,14 @@
 // opening it switches to that workspace first. One the viewer cannot open
 // is "Another workspace", and opening it does not switch. Nothing is drawn
 // while the viewer can open one workspace only.
-import type { Notification, VisibleWorkspace } from "@mediaapp/shared";
+import {
+  type Notification,
+  type VisibleWorkspace,
+  linkInWorkspace,
+} from "@mediaapp/shared";
 import type { TFunction } from "i18next";
 import { workspaceName } from "../workspace-admin.ts";
-import {
-  openWorkspaces,
-  pathInWorkspace,
-  workspaceNumberIn,
-} from "../workspace-choice.ts";
+import { openWorkspaces } from "../workspace-choice.ts";
 
 /** The label under a notification's line, or null for none. */
 export function notificationPlace(
@@ -59,15 +59,9 @@ export function notificationDestination(input: {
     (one) => one.number === about.number,
   );
   if (!target) return { link };
-  if (workspaceNumberIn(link) !== undefined) {
-    return { link: pathInWorkspace(link, target.number) };
-  }
-  // A module's page: `/<id>`, or under it.
-  const page = `/${notification.moduleId}`;
-  const rest = link.slice(page.length);
-  if (link.startsWith(page) && (rest === "" || /^[/?#]/.test(rest))) {
-    return { link: `/w/${target.number}${link}` };
-  }
+  // A module's page names the workspace in its address.
+  const there = linkInWorkspace(link, notification.moduleId, target.number);
+  if (there.startsWith("/w/")) return { link: there };
   return target.id === input.current?.id
     ? { link }
     : { link, switchTo: target.id };

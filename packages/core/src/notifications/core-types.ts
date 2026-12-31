@@ -1,6 +1,7 @@
 // The notification types core sends itself (#103), in the same shape a
 // module declares its own. Core is always on, so its types are always
 // delivered and always listed in a person's notification settings.
+import { CORE_NOTIFICATION_KINDS } from "@mediaapp/shared";
 import type { ModuleRegistry } from "../modules/registry.ts";
 import type { NotificationTypeDeclaration } from "../modules/manifest.ts";
 import { CORE_ID } from "../modules/core-permissions.ts";
@@ -31,18 +32,53 @@ import { CORE_ID } from "../modules/core-permissions.ts";
  * item, so whoever can act is told, whatever the item's home workspace. Only
  * `workflow_needs_manager` and `workflow_step_failed` are about that workspace,
  * whose managers act.
+ *
+ * What each says and where it leads is in shared, for the inbox in the web
+ * app too.
  */
 export const CORE_NOTIFICATIONS: Readonly<
-  Record<string, NotificationTypeDeclaration>
+  Record<keyof typeof CORE_NOTIFICATION_KINDS, NotificationTypeDeclaration>
 > = {
-  team_no_lead: { default: "on", scope: "organization" },
-  workflow_step_given: { default: "on", scope: "organization" },
-  workflow_item_returned: { default: "on", scope: "organization" },
-  workflow_team_waiting: { default: "on", scope: "organization" },
-  workflow_needs_manager: { default: "on", scope: "workspace" },
-  workflow_step_failed: { default: "on", scope: "workspace" },
-  workflow_step_taken: { default: "on", scope: "organization" },
-  workflow_ended: { default: "on", scope: "organization" },
+  team_no_lead: {
+    default: "on",
+    scope: "organization",
+    kind: CORE_NOTIFICATION_KINDS.team_no_lead,
+  },
+  workflow_step_given: {
+    default: "on",
+    scope: "organization",
+    kind: CORE_NOTIFICATION_KINDS.workflow_step_given,
+  },
+  workflow_item_returned: {
+    default: "on",
+    scope: "organization",
+    kind: CORE_NOTIFICATION_KINDS.workflow_item_returned,
+  },
+  workflow_team_waiting: {
+    default: "on",
+    scope: "organization",
+    kind: CORE_NOTIFICATION_KINDS.workflow_team_waiting,
+  },
+  workflow_needs_manager: {
+    default: "on",
+    scope: "workspace",
+    kind: CORE_NOTIFICATION_KINDS.workflow_needs_manager,
+  },
+  workflow_step_failed: {
+    default: "on",
+    scope: "workspace",
+    kind: CORE_NOTIFICATION_KINDS.workflow_step_failed,
+  },
+  workflow_step_taken: {
+    default: "on",
+    scope: "organization",
+    kind: CORE_NOTIFICATION_KINDS.workflow_step_taken,
+  },
+  workflow_ended: {
+    default: "on",
+    scope: "organization",
+    kind: CORE_NOTIFICATION_KINDS.workflow_ended,
+  },
 };
 
 /** The types the sender `moduleId` declares: core's own, or a module's. */

@@ -3,8 +3,10 @@ import {
   type Locale,
   NOTIFICATION_TYPE,
   NOTIFICATION_TYPE_MAX,
+  type NotificationKind,
   RESERVED_MODULE_IDS,
   moduleId,
+  notificationKindProblems,
 } from "@mediaapp/shared";
 import type { AnyRoute } from "@tanstack/react-router";
 import type { ComponentType } from "react";
@@ -63,28 +65,6 @@ export interface ItemPanel {
   load: () => Promise<{ default: ComponentType<ItemPanelProps> }>;
 }
 
-/**
- * What a notification's link is built from: the parameters of the target
- * the module sent with `ctx.notify`, and the target's route key.
- */
-export type NotificationLinkParams = Readonly<Record<string, unknown>>;
-
-/**
- * How the web app shows one notification type a module sends (#92). Its
- * text comes from the module's messages: `<id>.notifications.<type>` for
- * the line in the inbox, with the notification's parameters and `actor`,
- * and `<id>.notifications.<type>.label` for the settings page.
- */
-export interface NotificationKind {
-  /**
-   * The app path a notification of this type opens, such as
-   * `/projects/tasks/${String(params.taskId)}`. Given the target's
-   * parameters and route key; a notification sent without a target gets
-   * empty parameters and no route.
-   */
-  to: (params: NotificationLinkParams, route?: string) => string;
-}
-
 /** A module's web manifest (module contract, section 15). */
 export interface WebModule {
   /** The id of the module's server manifest. */
@@ -101,9 +81,11 @@ export interface WebModule {
   /** Panels on the item page, in the order given. */
   itemPanels?: readonly ItemPanel[];
   /**
-   * The notification types the server manifest declares, by type
-   * (`task_assigned`), each with its link. A notification of a type not
-   * listed here is not shown.
+   * What the module's notifications say and where they lead, by type
+   * (`task_assigned`): the same declarations the server manifest takes, from
+   * the module's `notifications` package. A type not listed here is shown
+   * with one general line and no link. The message
+   * `<id>.notifications.<type>.label` names the type on the settings pages.
    */
   notifications?: Readonly<Record<string, NotificationKind>>;
   /** One loader per language; a language is downloaded only when used. */
@@ -188,8 +170,8 @@ export function webModuleProblems(manifest: WebModule): string[] {
         `${at} notification type "${type}" must be lower-case snake, at most ${NOTIFICATION_TYPE_MAX} characters`,
       );
     }
-    if (typeof kind?.to !== "function") {
-      problems.push(`${at} notification type "${type}" has no link`);
+    for (const problem of notificationKindProblems(kind)) {
+      problems.push(`${at} notification type "${type}" ${problem}`);
     }
   }
   for (const locale of LOCALES) {
@@ -210,10 +192,9 @@ export function webModuleMessageKeys(manifest: WebModule): string[] {
         : [entry.key, entry.description],
     ),
     ...(manifest.itemPanels ?? []).map((panel) => panel.key),
-    ...Object.keys(manifest.notifications ?? {}).flatMap((type) => [
-      `${id}.notifications.${type}`,
-      `${id}.notifications.${type}.label`,
-    ]),
+    ...Object.keys(manifest.notifications ?? {}).map(
+      (type) => `${id}.notifications.${type}.label`,
+    ),
   ];
 }
 

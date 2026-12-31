@@ -133,6 +133,7 @@ async function load(
 ) {
   const full: Bootstrap = {
     orgId: ORG,
+    orgName: "Northern Studio",
     role: "owner",
     primaryOwner: true,
     modules: [],

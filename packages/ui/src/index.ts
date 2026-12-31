@@ -149,7 +149,5 @@ export type {
   MessagesLoader,
   NavigationEntry,
   NavigationIcon,
-  NotificationKind,
-  NotificationLinkParams,
   WebModule,
 } from "./web-module.ts";

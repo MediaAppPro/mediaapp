@@ -5,6 +5,22 @@ export {
   createScrubber,
 } from "./error-reporting/scrub.ts";
 export type { ScrubOptions, Scrubber } from "./error-reporting/scrub.ts";
+export { CORE_NOTIFICATION_KINDS } from "./notifications/core.ts";
+export {
+  CORE_SENDER,
+  linkInWorkspace,
+  notificationKindProblems,
+  notificationLink,
+  notificationNote,
+  notificationText,
+} from "./notifications/kind.ts";
+export type {
+  NotificationKind,
+  NotificationKinds,
+  NotificationLine,
+  NotificationNames,
+  NotificationParams,
+} from "./notifications/kind.ts";
 export { LOCALES } from "./locales.ts";
 export type { Locale } from "./locales.ts";
 export type {
