@@ -106,21 +106,28 @@ export async function writeJob(tx: Transaction, job: QueuedJob): Promise<void> {
   await writeJobs(tx, [job]);
 }
 
-/** Writes jobs to the outbox in `tx`, as `writeJob`, in one statement. */
+/**
+ * How many jobs one statement writes: PostgreSQL limits its parameters, and
+ * a change can concern any number of items.
+ */
+const JOBS_AT_ONCE = 1_000;
+
+/** Writes jobs to the outbox in `tx`, as `writeJob`, in few statements. */
 export async function writeJobs(
   tx: Transaction,
   jobs: readonly QueuedJob[],
 ): Promise<void> {
-  if (jobs.length === 0) return;
-  await tx.insert(outbox).values(
-    jobs.map((job) => ({
-      id: randomUUID(),
-      orgId: job.orgId,
-      kind: "job" as const,
-      name: job.name,
-      body: job,
-    })),
-  );
+  for (let from = 0; from < jobs.length; from += JOBS_AT_ONCE) {
+    await tx.insert(outbox).values(
+      jobs.slice(from, from + JOBS_AT_ONCE).map((job) => ({
+        id: randomUUID(),
+        orgId: job.orgId,
+        kind: "job" as const,
+        name: job.name,
+        body: job,
+      })),
+    );
+  }
 }
 
 /** The module a job key belongs to: the part before the first dot. */

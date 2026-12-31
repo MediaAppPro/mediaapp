@@ -82,6 +82,11 @@ interface Standing extends Subject, Record<string, unknown> {
  * The steps that running workflows are at, among those `which` chooses. In
  * it, `o` is the step as the item is at it, `s` the step of the version and
  * `who.id` the person it always goes to. An item in the trash is left out.
+ *
+ * `offset 0` keeps each lookup by its key, as in `tellModules`: joined freely,
+ * PostgreSQL may read whole tables for each workflow while its statistics lag
+ * behind. The run is looked up by its item too, which the index of running
+ * workflows is by. `which` names a run by `o.run_id`.
  */
 async function standings(
   tx: Transaction,
@@ -105,22 +110,33 @@ async function standings(
                     and t.archived_at is null
                   where m.org_id = s.org_id and m.team_id = s.team_id
                ) as team_able
-          from core.workflow_runs r
-          join core.workflow_run_steps o
-            on o.org_id = r.org_id and o.run_id = r.id
-           and o.finished_at is null
-          join core.items i
-            on i.org_id = r.org_id and i.id = r.item_id
-           and i.trashed_at is null
-          join core.workflow_steps s
-            on s.org_id = r.org_id and s.definition_id = r.definition_id
-           and s.version = r.version and s.position = o.position
-          left join core.workflow_step_people p
-            on p.org_id = s.org_id and p.definition_id = s.definition_id
-           and p.version = s.version and p.position = s.position
-           and p.programme_id = i.programme_id
-          cross join lateral (select coalesce(p.user_id, s.user_id) as id) who
-         where r.org_id = ${orgId} and r.state = 'running' and ${which}
+          from core.workflow_run_steps o
+          cross join lateral (
+            select r.definition_id, r.version from core.workflow_runs r
+             where r.org_id = o.org_id and r.id = o.run_id
+               and r.item_id = o.item_id and r.state = 'running' offset 0
+          ) r
+          cross join lateral (
+            select i.id, i.title, i.workspace_id, i.programme_id
+              from core.items i
+             where i.org_id = o.org_id and i.id = o.item_id
+               and i.trashed_at is null offset 0
+          ) i
+          cross join lateral (
+            select s.org_id, s.performer, s.team_id, s.user_id
+              from core.workflow_steps s
+             where s.org_id = o.org_id and s.definition_id = r.definition_id
+               and s.version = r.version and s.position = o.position offset 0
+          ) s
+          cross join lateral (
+            select coalesce((
+              select p.user_id from core.workflow_step_people p
+               where p.org_id = o.org_id and p.definition_id = r.definition_id
+                 and p.version = r.version and p.position = o.position
+                 and p.programme_id = i.programme_id
+            ), s.user_id) as id offset 0
+          ) who
+         where o.org_id = ${orgId} and o.finished_at is null and ${which}
          order by i.id`,
   );
   return rows;
@@ -217,7 +233,7 @@ export async function tellOfSteps(
     const steps = await standings(
       tx,
       orgId,
-      sql`r.id = any(${sql.param(runIds)}::uuid[])`,
+      sql`o.run_id = any(${sql.param(runIds)}::uuid[])`,
     );
     const told: CoreNotification[] = [];
     const unmanaged: Standing[] = [];
@@ -264,7 +280,7 @@ export async function tellOfFailure(
   note?: string,
 ): Promise<void> {
   await asWholeOrganization(tx, async () => {
-    const steps = await standings(tx, orgId, sql`r.id = ${runId}`);
+    const steps = await standings(tx, orgId, sql`o.run_id = ${runId}`);
     await writeCoreNotifications(
       tx,
       orgId,
@@ -323,7 +339,10 @@ export async function tellOfDeparture(
                          and (o.state = 'waiting' or m.user_id = o.assignee_id)))`;
       case "item_restored":
         // A step whose person a manager chooses was told when it came.
-        return sql`(i.id = ${departure.itemId}
+        return sql`(o.run_id = (
+                      select r.id from core.workflow_runs r
+                       where r.org_id = ${orgId} and r.state = 'running'
+                         and r.item_id = ${departure.itemId})
                     and (o.state = 'claimed' or s.performer <> 'assigned'))`;
     }
   };

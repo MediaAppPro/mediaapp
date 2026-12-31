@@ -88,7 +88,7 @@ export interface CoreNotification {
   input: unknown;
 }
 
-/** `writeCoreNotification` for several, in one statement. */
+/** `writeCoreNotification` for several, in few statements. */
 export async function writeCoreNotifications(
   tx: Transaction,
   orgId: string,
