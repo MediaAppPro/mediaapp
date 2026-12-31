@@ -41,7 +41,7 @@ const rows: [
 /** Core's, about the workflow of an item: with a long reason in one. */
 const workflowRows: [
   type: string,
-  actor: number,
+  actor: number | null,
   task: number,
   hours: number,
   params: Record<string, string | number>,
@@ -59,6 +59,13 @@ const workflowRows: [
   ],
   ["team_waiting", 2, 1, 6, { step: 4 }],
   ["needs_manager", 3, 3, 27, { step: 2 }],
+  [
+    "step_failed",
+    null,
+    2,
+    28,
+    { step: 3, note: "The shelf “North” is full: 12 of 48 files are copied." },
+  ],
   ["step_taken", 1, 1, 29, { step: 5, note: "النسخة النهائية مطلوبة اليوم" }],
   ["ended", 0, 3, 31, { state: "done" }],
 ];
@@ -86,7 +93,7 @@ export const notifications: Notification[] = [
       id: uuid(rows.length + index),
       type: `core.workflow_${type}`,
       moduleId: "core",
-      actorId: member(actor),
+      actorId: actor === null ? null : member(actor),
       params: { item: TASKS[task] ?? "", ...params },
       target: { route: "item", params: { itemId: uuid(100 + task) } },
       groupKey: `core.item:${uuid(100 + task)}`,
@@ -98,11 +105,16 @@ export const notifications: Notification[] = [
   ),
 ].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 
+const MANAGERS_TYPES: ReadonlySet<string> = new Set([
+  "core.workflow_needs_manager",
+  "core.workflow_step_failed",
+]);
+
 /**
  * The same notifications in an organization with several workspaces: from
  * the ones in `workspaces`, in turn, every fourth from one the viewer cannot
- * open any more. Of core's, only the one that asks for a manager is about a
- * workspace.
+ * open any more. Of core's, only those that a workspace's managers get are
+ * about one.
  */
 export function notificationsIn(
   workspaces: readonly VisibleWorkspace[],
@@ -110,7 +122,7 @@ export function notificationsIn(
   return notifications.map((notification, index) => {
     if (
       notification.moduleId === "core" &&
-      notification.type !== "core.workflow_needs_manager"
+      !MANAGERS_TYPES.has(notification.type)
     ) {
       return notification;
     }
@@ -131,6 +143,7 @@ export const notificationTypes = [
     "workflow_item_returned",
     "workflow_team_waiting",
     "workflow_needs_manager",
+    "workflow_step_failed",
     "workflow_step_taken",
     "workflow_ended",
   ].map((type) => ({

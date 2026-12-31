@@ -41,7 +41,7 @@ const step = (
   ...fields,
 });
 
-const steps: ItemWorkflowStep[] = [
+const shootAndApprove: ItemWorkflowStep[] = [
   step(1, "core/create", "app.workflow.step.create", {
     kind: "anyone",
     team: null,
@@ -62,19 +62,23 @@ const steps: ItemWorkflowStep[] = [
     { kind: "assigned", team: nightDesk, userId: null, active: true },
     { returnTo: 2 },
   ),
-  step(4, "studio/shoot", "studio.steps.shoot", {
-    kind: "anyone",
-    team: null,
-    userId: null,
-    active: true,
-  }),
 ];
+const shootAgain = step(4, "studio/shoot", "studio.steps.shoot", {
+  kind: "anyone",
+  team: null,
+  userId: null,
+  active: true,
+});
+const copy = step(4, "studio/copy", "studio.steps.copy", null);
 
 /**
  * Where it starts: at the shoot, which waits; at the approval, which waits or
- * is the viewer's; or rejected.
+ * is the viewer's; rejected; or at a last step that the system does, which
+ * failed. That one fails without a reason when it is run again, and is done
+ * the time after.
  */
-export type WorkflowStart = "shoot" | "approval" | "mine" | "rejected";
+export type WorkflowStart =
+  "shoot" | "approval" | "mine" | "rejected" | "failed";
 
 /**
  * With `trouble`, the viewer's first change fails: someone else was quicker
@@ -91,6 +95,8 @@ export function layoutItemWorkflow(
   let holder: string | null = start === "mine" ? ME : null;
   let end: ItemWorkflow["end"] = null;
   let passes = false;
+  const steps = [...shootAndApprove, start === "failed" ? copy : shootAgain];
+  let failure: { note: string | null } | null = null;
   /** Who finished each step last. */
   const did = new Map<number, string>([[1, HASSAN]]);
   /** The steps a manager let the item go past, the last time it was there. */
@@ -116,12 +122,19 @@ export function layoutItemWorkflow(
       to: null,
       outcome: null,
       note: null,
+      system: false,
       ...fields,
     });
   };
 
+  const fail = (note: string | null) => {
+    failure = { note };
+    record("failed", null, { system: true, note });
+  };
+
   const enter = (next: number) => {
     position = next;
+    failure = null;
     holder = did.get(next) ?? null;
     open = stepId();
     if (holder !== null) record("assigned", null, { userId: holder });
@@ -152,7 +165,7 @@ export function layoutItemWorkflow(
       state = "done";
     }
     holder = null;
-    end = { at: moves[0]?.at ?? "", userId: actorId, note };
+    end = { at: moves[0]?.at ?? "", userId: actorId, system: false, note };
   };
 
   if (start !== "shoot") {
@@ -170,6 +183,12 @@ export function layoutItemWorkflow(
       "Only one camera was free.\nThe rest is as asked.",
     );
     holder = start === "mine" ? ME : null;
+    if (start === "failed") {
+      finish(NOOR, "approve", null);
+      fail(
+        `The shelf “North” is full: 12 of 48 files are copied.\n${LONG_LINK}`,
+      );
+    }
     if (start === "rejected") {
       finish(HASSAN, "reject", `Another programme shows it. ${LONG_LINK}`);
     }
@@ -180,7 +199,7 @@ export function layoutItemWorkflow(
     const stop = (as: "done" | "cancelled") => {
       state = as;
       holder = null;
-      end = { at: moves[0]?.at ?? "", userId: ME, note };
+      end = { at: moves[0]?.at ?? "", userId: ME, system: false, note };
     };
     switch (exception.kind) {
       case "give": {
@@ -216,6 +235,19 @@ export function layoutItemWorkflow(
     }
   };
 
+  const again = () => {
+    const first = !moves.some(({ action }) => action === "run_again");
+    record("run_again", ME);
+    enter(position);
+    if (first) {
+      fail(null);
+      return;
+    }
+    record("finished", null, { system: true, outcome: "copied" });
+    state = "done";
+    end = { at: moves[0]?.at ?? "", userId: null, system: true, note: null };
+  };
+
   const mine = () => holder === ME;
   const outcomes = () =>
     position === 3
@@ -234,8 +266,9 @@ export function layoutItemWorkflow(
       state === "running"
         ? {
             stepId: open,
-            kinds:
-              position > 1
+            kinds: failure
+              ? ["back", "skip", "cancel"]
+              : position > 1
                 ? ["give", "back", "skip", "cancel"]
                 : ["give", "skip", "cancel"],
           }
@@ -250,14 +283,16 @@ export function layoutItemWorkflow(
             position,
             type: steps[position - 1]?.type ?? "",
             holder: holder === null ? null : { userId: holder, active: true },
-            waits:
-              holder !== null
+            failure,
+            waits: failure
+              ? "failed"
+              : holder !== null
                 ? null
                 : position === 3
                   ? "not_chosen"
                   : "not_taken",
             actions: {
-              claim: holder === null && position !== 3,
+              claim: !failure && holder === null && position !== 3,
               release: mine(),
               assign: position === 3 ? [HASSAN, NOOR, ME] : null,
               finish: mine()
@@ -266,6 +301,7 @@ export function layoutItemWorkflow(
                     needsNote: position === 3 && outcome !== "approve",
                   }))
                 : [],
+              again: failure !== null,
             },
           }
         : null,
@@ -287,6 +323,7 @@ export function layoutItemWorkflow(
       r.releaseWorkflowStep,
       r.assignWorkflowStep,
       r.finishWorkflowStep,
+      r.runWorkflowStepAgain,
       r.makeWorkflowException,
     ];
     if (!changes.includes(route)) return undefined;
@@ -321,6 +358,8 @@ export function layoutItemWorkflow(
     } else if (route === r.assignWorkflowStep) {
       holder = body.userId ?? null;
       record("assigned", ME, { userId: holder });
+    } else if (route === r.runWorkflowStepAgain) {
+      again();
     } else if (route === r.makeWorkflowException) {
       except(input?.body as WorkflowExceptionInput);
     } else {

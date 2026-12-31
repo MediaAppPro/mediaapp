@@ -924,6 +924,7 @@ describe("notifications about a workflow", () => {
       ["item_returned", true],
       ["team_waiting", true],
       ["needs_manager", true],
+      ["step_failed", true],
       ["step_taken", true],
       ["ended", true],
     ]);

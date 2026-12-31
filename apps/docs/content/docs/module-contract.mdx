@@ -3,7 +3,7 @@ title: Module contract
 description: What a module is, what it may touch, and how modules cooperate without depending on each other.
 ---
 
-Status: **approved v0.8.** All decisions so far are recorded in section 17. Code samples show intent, not final signatures. What v0.7 and v0.8 add is not all built yet; the core changes are listed in issues #172 and #173.
+Status: **approved v0.9.** All decisions so far are recorded in section 17. Code samples show intent, not final signatures. What v0.7 to v0.9 add is not all built yet; the core changes are listed in issues #172 and #173.
 
 ## 1. Purpose
 
@@ -207,6 +207,7 @@ a cache client or another module directly.
 | `ctx.settings.get()`                  | Read this module's settings for the current organization                                                 |
 | `ctx.queue(name)`                     | Enqueue a job on one of the module's own queues                                                          |
 | `ctx.notify(type, input)`             | Notify users through the outbox; called inside a transaction                                             |
+| `ctx.workflows.report(report, tx?)`   | Report the outcome of a step of one of the module's own step types (section 14)                          |
 | `ctx.log`                             | Logger with module and request context                                                                   |
 | `ctx.org`, `ctx.user`                 | Current organization and user                                                                            |
 | `ctx.workspace`                       | Current workspace, or `undefined` (section 20)                                                           |
@@ -258,8 +259,8 @@ anything slow.
 - **A core function marked as transaction-safe may run inside a module's
   transaction,** when the module passes its transaction to it. The function
   then opens none of its own, and its changes succeed or fail together with
-  the module's. Creating an item is the first such function. A core function
-  without the mark is called outside a transaction.
+  the module's. Creating an item and reporting the outcome of a workflow
+  step (section 14) are such functions. A core function without the mark is called outside a transaction.
 - A data change and the outbox row for its event are written in the same
   transaction.
 
@@ -738,7 +739,8 @@ A module declares its step types in its own folder and offers them through
 - an id;
 - a name in English and Arabic;
 - its settings;
-- whether a person or the system performs it;
+- whether a person or the system performs it, and for the system the function
+  `run` that does it;
 - the outcomes it can report;
 - optionally, the module page that lists the items waiting at it.
 
@@ -746,8 +748,47 @@ The rules and settings of a step type live in the module that declares it.
 Core reads the declarations of enabled modules, shows them, and runs them.
 Core holds no rule that belongs to one module's step.
 
-Every step type can report "failed". Core then tells the people who manage the
-workflow, and the item shows it.
+### What a module calls and receives
+
+**A module calls** `ctx.workflows.report({ itemId, stepId, outcome, note, userId }, tx)`
+when a step of one of its own step types is finished:
+
+- `stepId` is the step as the item is at it. It is another one each time the item
+  reaches a step, so a report that comes twice or late never finishes another step.
+- `outcome` is one the step type declares, or `failed`. `note` is optional, up to
+  2000 characters, and required with `failed`: it is the reason people read.
+- The call is transaction-safe (section 6). Given `tx`, it commits or rolls back with
+  the module's own changes. Without it, it opens a transaction of its own.
+- Core refuses a module that is disabled, a step type the module does not declare, a
+  step the item is not at, one that has failed, and an unknown outcome. A refusal
+  changes nothing.
+
+**A step a person performs** is reported for the person who acts. In a request that
+is the signed-in user; an event handler or a job names them in `userId`. Core checks
+them as it does when they finish a step on the item page: they must hold the step
+and still be able to do it.
+
+**A step the system performs** is told to the module: core calls the step type's
+`run(ctx, step)`, where `step` has the `itemId`, the `stepId` and the `settings` of the
+step.
+
+- The call goes through the outbox, written in the transaction that brings the item to
+  the step. `run` has no user and no open transaction, and `ctx.workspace` is the item's
+  home workspace.
+- The module does its work and then reports, in `run` or later from a job of its own.
+  The report is nobody's: the history says that the system did the step.
+- `run` may be called more than once for the same `stepId`, so its work must bear that.
+  Only one report counts.
+- When `run` throws, core tries again. After the last attempt core itself marks the step
+  as failed, without a reason.
+- While the module is disabled, or the item is in the trash, the step waits. Core calls
+  `run` again once the module is enabled or the item is restored. Nothing is lost.
+
+**"failed"** can be reported for every step type, and only by its module: a person
+cannot choose it. The step shows as failed with the reason, and the item stays there.
+Core tells the managers of the item's home workspace. They can run the step again, which
+starts it as if the item had just reached it, or make an exception; a failed step cannot
+be given to someone, only run again first.
 
 ### Core's own step types
 
@@ -964,7 +1005,7 @@ per organization and changed in the admin panel.
 | D7  | Routes                                               | `/api/m/<module-id>` for module routes; fixed `/api/<capability>` routes owned by the contract                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | D8  | Jobs of a disabled module                            | Per-job policy: `expire`, `resume` or `hold`. Required on every job, no default. `resume` continues authorized work automatically; `hold` needs an explicit user decision                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | D9  | Provider selection                                   | Never two providers. Required capabilities have exactly one; optional ones have zero or one. No priorities, no per-organization choice                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| D10 | Transactions                                         | Short and explicit; no external I/O and no module-to-module capability calls inside. Core functions marked as transaction-safe, creating an item first, may run inside when the module passes its transaction                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| D10 | Transactions                                         | Short and explicit; no external I/O and no module-to-module capability calls inside. Core functions marked as transaction-safe, creating an item and reporting a step, may run inside when the module passes its transaction                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | D11 | Stale data after disabling                           | References resolved on read; derived data reconciled in `onEnable`. The module is usable during reconciliation, unreconciled data is read from source or shown as updating, and newer events win over reconciliation                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | D12 | Workflow concurrency                                 | Shared lock and versioned definitions; guarantee fixed now, built with the engine                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | D13 | Items                                                | In core, with the `items` capability and its events. The record is fixed: it gains one short description and nothing else, and core has no custom fields. A module's record may have no item. Modules attach data by `item_id` as a plain value, with no foreign key into core's items table. The trash changes nothing in modules; on removal for good each module deletes its own data on `items.item.deleted`, or in `onEnable` if it was disabled. Items made from a deleted item are not deleted                                                                                                                                                                                                                                              |

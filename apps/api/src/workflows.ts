@@ -169,6 +169,15 @@ export function registerWorkflows(
   });
 
   routes.route({
+    ...r.runWorkflowStepAgain,
+    ...trustedOrigin,
+    async handler(request) {
+      const { itemId, stepId } = request.params;
+      return (await runsOf(request)).again(itemId, stepId);
+    },
+  });
+
+  routes.route({
     ...r.makeWorkflowException,
     ...trustedOrigin,
     async handler(request) {

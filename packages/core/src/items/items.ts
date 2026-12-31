@@ -58,6 +58,7 @@ import {
   startRuns,
 } from "../workflows/runs.ts";
 import { tellOfDeparture } from "../workflows/notify.ts";
+import { tellModules } from "../workflows/system.ts";
 import { workflowFor } from "../workflows/type-settings.ts";
 import {
   type Changes,
@@ -1242,6 +1243,7 @@ export function itemsAdmin(ctx: ModuleContext) {
             kind: "item_restored",
             itemId,
           });
+          await tellModules(tx, orgId, sql`o.item_id = ${itemId}`);
           return itemIn(tx, orgId, after);
         }),
       );

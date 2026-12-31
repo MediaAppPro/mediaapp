@@ -89,6 +89,7 @@ description: تشغيل الوحدات لكل مؤسسة، وما تتلقاه �
 | `ctx.events.emit`      | ينشر حدثًا من أحداث الوحدة (انظر أدناه)                             |
 | `ctx.queue(name).add`  | يضع مهمة من مهام الوحدة نفسها في الطابور (انظر أدناه)              |
 | `ctx.capability(name)` | قدرة أخرى، أو `undefined` (انظر أدناه)                             |
+| `ctx.workflows.report` | يبلّغ عن نتيجة خطوة من خطوات الوحدة في سير العمل (انظر أدناه)       |
 | `ctx.reads(view)`      | اسم عرض تنشره وحدة أخرى، أو `null` (انظر أدناه)                    |
 
 تصرّح كل صلاحية بنطاقها `scope`، إما `organization` أو `workspace`، ويُرفض عند
@@ -301,12 +302,65 @@ export default defineModule({ id: "projects", workflowSteps: [freeStep] });
   عبر الواجهة البرمجية، فلا تجعله إلزاميًا. وتسمية الحقل هي الرسالة
   `<name>.settings.<field>`، مثل `projects.steps.free.settings.label`، وتسمية الخيار
   `<name>.settings.<field>.<option>`؛ ومن دونها يظهر الاسم كما هو.
+- **`run`** تنفّذ الخطوة التي فيها `performedBy: "system"`، وهي مطلوبة فيها. ولا تكون في
+  خطوة ينفّذها شخص.
 - **`outcomes`** بحروف صغيرة وشرطات سفلية (snake)، وواحدة منها على الأقل. ويمكن
   لكل نوع خطوة أن يبلّغ أيضًا بالنتيجة `failed`؛ فلا تدرجها. ونص زر النتيجة في صفحة
   العنصر هو الرسالة `<name>.outcomes.<outcome>`، مثل
   `projects.steps.free.outcomes.done`؛ ومن دونها تظهر النتيجة كما هي.
 - **`page`** اختياري: صفحة الوحدة التي تسرد العناصر المنتظرة عند الخطوة، تحت
   `/<id>`. وترتبط بها الخطوة في صفحة العنصر.
+
+### الإبلاغ عن نتيجة
+
+تنهي `ctx.workflows.report` خطوة من أحد أنواع خطوات الوحدة نفسها. وهي هنا مع تغيير الوحدة
+في معاملة واحدة:
+
+```ts
+await ctx.db.tx(async (tx) => {
+  await tx.update(edits).set({ done: true }).where(eq(edits.itemId, itemId));
+  await ctx.workflows.report({ itemId, stepId, outcome: "done", note }, tx);
+});
+```
+
+- من دون `tx` تفتح معاملة خاصة بها، واستدعاؤها عندئذ داخل `ctx.db.tx` يرمي خطأً.
+- يأتي `stepId` مع سير عمل العنصر (`step.id`)، أو من `run`.
+- الخطوة التي ينفّذها شخص يُبلَّغ عنها باسم مستخدم الطلب، ويجب أن تكون لديه. ويسمّي معالج
+  الحدث أو المهمة الشخصَ في `userId`.
+- تحتاج `outcome: "failed"` إلى `note` تبيّن السبب. وينتظر العنصر عند الخطوة حتى ينفّذها
+  مدير من جديد أو يتخطاها.
+- الرفض خطأ يحمل أحد [رموز](/ar/docs/workflows#مسارات-الواجهة-البرمجية) الخطوات. ويضاف
+  إليها `error.workflow.step_not_declared` لخطوة نوعها لوحدة أخرى، و`error.module.disabled`
+  لوحدة متوقفة.
+
+### خطوة ينفّذها النظام
+
+```ts
+const copyStep = defineWorkflowStep({
+  id: "copy",
+  name: "projects.steps.copy",
+  performedBy: "system",
+  settings: z.strictObject({ shelf: z.string().max(100) }),
+  outcomes: ["copied"],
+  async run(ctx, { itemId, stepId, settings }) {
+    const problem = await copyTo(String(settings.shelf), itemId);
+    await ctx.workflows.report(
+      problem
+        ? { itemId, stepId, outcome: "failed", note: problem }
+        : { itemId, stepId, outcome: "copied" },
+    );
+  },
+});
+```
+
+- تُستدعى `run` حين يصل عنصر إلى الخطوة. وتعمل كما تعمل المهمة: بلا مستخدم وبلا معاملة
+  مفتوحة، ومساحة العمل الأساسية للعنصر هي `ctx.workspace`.
+- للعمل الطويل، اجعل `run` تضع مهمة من مهام الوحدة في الطابور، وأبلغ منها.
+- قد تُستدعى أكثر من مرة للمعرّف `stepId` نفسه: فاجعل تكرار العمل آمنًا.
+- إذا رمت خطأً أُعيدت المحاولة، خمس مرات في المجموع. ثم تُعد الخطوة فاشلة، وتذكر الصفحة أن
+  الوحدة لم تذكر سببًا.
+- ما دامت الوحدة متوقفة أو العنصر في سلة المحذوفات، لا تُستدعى `run` ويُرفض الإبلاغ. وتُستدعى
+  من جديد حين تُشغَّل الوحدة أو يُستعاد العنصر.
 
 التصريح المعيب يوقف الواجهة البرمجية عند بدء التشغيل برسالة تسمّي الخطوة. وتستطيع
 المؤسسة استخدام خطوتي النواة، `core/create` و`core/approve`، وخطوات الوحدات التي

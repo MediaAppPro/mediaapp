@@ -160,6 +160,7 @@ const workflowStarts: Partial<Record<LayoutPage, WorkflowStart>> = {
   "item-workflow-exceptions": "mine",
   "item-workflow-give": "mine",
   "item-workflow-lift": "rejected",
+  "item-workflow-failed": "failed",
 };
 const workflowStart = workflowStarts[page];
 /** `?trouble=late` or `offline`: the viewer's first change fails. */
@@ -779,8 +780,9 @@ const inside: Partial<Record<LayoutPage, Inside>> = {
     api: "answer",
   },
   // Its workflow: a step to take; the dialogs that name who does a step, and
-  // that ask why an approval returns the item; one that was rejected; and a
-  // manager's exceptions, in their menu and two of their dialogs.
+  // that ask why an approval returns the item; one that was rejected; a
+  // manager's exceptions, in their menu and two of their dialogs; and a step
+  // of the system that failed.
   "item-workflow": {
     path: `/items/${item.id}`,
     bootstrap: owner(ALL),
@@ -812,6 +814,11 @@ const inside: Partial<Record<LayoutPage, Inside>> = {
     api: "answer",
   },
   "item-workflow-lift": {
+    path: `/items/${item.id}`,
+    bootstrap: owner(ALL),
+    api: "answer",
+  },
+  "item-workflow-failed": {
     path: `/items/${item.id}`,
     bootstrap: owner(ALL),
     api: "answer",

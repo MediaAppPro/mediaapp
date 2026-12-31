@@ -101,7 +101,7 @@ function checkNoTransaction(ctx: ModuleContext): void {
 }
 
 /**
- * The transaction a module passed to a call that may join it: the one
+ * The transaction a module passed to `call`, which may join it: the one
  * `ctx.db.tx` has open for this organization, whose settings core made.
  * Anything else, such as a finished transaction or another organization's,
  * is refused.
@@ -109,12 +109,13 @@ function checkNoTransaction(ctx: ModuleContext): void {
 export function joinedTransaction(
   ctx: ModuleContext,
   tx: object | undefined,
+  call = "items.create",
 ): Transaction | undefined {
   if (tx === undefined) return undefined;
   const open = currentTransaction(ctx.org.id);
   if (!open || open !== tx) {
     throw new Error(
-      "items.create joins only the transaction ctx.db.tx has open; pass the one it gave, while it is open",
+      `${call} joins only the transaction ctx.db.tx has open; pass the one it gave, while it is open`,
     );
   }
   return open;

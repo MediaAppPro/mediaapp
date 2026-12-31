@@ -1,9 +1,9 @@
 // Telling people about a running workflow (#173, "Notifications"): whose step
 // it is, who has to act, and how it ended. Each is one of core's own
 // notification types. They belong to the organization, as the item does; only
-// the one that asks for a manager is about the item's home workspace. All are
-// written through the outbox in the transaction of the move, and go with it
-// when it rolls back.
+// those that managers get are about the item's home workspace. All are written
+// through the outbox in the transaction of the move, and go with it when it
+// rolls back.
 import { type SQL, sql } from "drizzle-orm";
 import { WORKSPACE_PERMISSIONS } from "@mediaapp/shared";
 import type { Transaction } from "../db/client.ts";
@@ -157,11 +157,16 @@ function waitsFor(step: Standing): WaitsFor {
   }
 }
 
-/** Asks the managers of each item's home workspace to choose someone. */
+/**
+ * Tells the managers of each item's home workspace of its step: by default,
+ * that they have to choose someone for it.
+ */
 async function managersOf(
   tx: Transaction,
   orgId: string,
   steps: readonly Standing[],
+  type = "workflow_needs_manager",
+  params: Record<string, string> = {},
 ): Promise<CoreNotification[]> {
   const managers = new Map<string, string[]>();
   for (const { home_id } of steps) {
@@ -179,13 +184,13 @@ async function managersOf(
   return steps.flatMap((step) => {
     const to = managers.get(step.home_id) ?? [];
     const input = {
-      ...about(step, { step: step.position }),
+      ...about(step, { step: step.position, ...params }),
       workspace: step.home_id,
     };
     return Array.from(
       { length: Math.ceil(to.length / RECIPIENTS) },
       (_, part) => ({
-        type: "workflow_needs_manager",
+        type,
         input: {
           ...input,
           to: to.slice(part * RECIPIENTS, (part + 1) * RECIPIENTS),
@@ -203,7 +208,7 @@ async function managersOf(
 export async function tellOfSteps(
   tx: Transaction,
   orgId: string,
-  actorId: string,
+  actorId: string | null,
   runIds: readonly string[],
   returned?: string,
 ): Promise<void> {
@@ -247,6 +252,34 @@ export async function tellOfSteps(
   });
 }
 
+/**
+ * Tells the managers of the item's home workspace that the step a run is at
+ * has failed, with the reason its module gave. Nobody is left out as the one
+ * who caused it: a failure is nobody's move.
+ */
+export async function tellOfFailure(
+  tx: Transaction,
+  orgId: string,
+  runId: string,
+  note?: string,
+): Promise<void> {
+  await asWholeOrganization(tx, async () => {
+    const steps = await standings(tx, orgId, sql`r.id = ${runId}`);
+    await writeCoreNotifications(
+      tx,
+      orgId,
+      null,
+      await managersOf(
+        tx,
+        orgId,
+        steps,
+        "workflow_step_failed",
+        note === undefined ? {} : noted(note),
+      ),
+    );
+  });
+}
+
 /** What made people unable to do steps they could do before. */
 export type Departure =
   /** Someone left the organization, and with it these teams. */
@@ -258,8 +291,8 @@ export type Departure =
 
 /**
  * Asks the managers to choose someone for each step that nobody can do any
- * more because of a departure. Runs in the transaction of the departure,
- * after it.
+ * more because of a departure. A step that failed is left out: they were told
+ * of that. Runs in the transaction of the departure, after it.
  */
 export async function tellOfDeparture(
   tx: Transaction,
@@ -295,9 +328,9 @@ export async function tellOfDeparture(
     }
   };
   await asWholeOrganization(tx, async () => {
-    const steps = (await standings(tx, orgId, left())).filter(
-      (step) => waitsFor(step).kind === "manager",
-    );
+    const steps = (
+      await standings(tx, orgId, sql`o.state <> 'failed' and ${left()}`)
+    ).filter((step) => waitsFor(step).kind === "manager");
     await writeCoreNotifications(
       tx,
       orgId,
@@ -328,7 +361,7 @@ async function subjectOf(
 export async function tellOfTaking(
   tx: Transaction,
   orgId: string,
-  actorId: string,
+  actorId: string | null,
   runId: string,
   {
     userId,
@@ -360,7 +393,7 @@ export async function tellOfTaking(
 export async function tellOfEnd(
   tx: Transaction,
   orgId: string,
-  actorId: string,
+  actorId: string | null,
   runId: string,
   state: "done" | "rejected" | "cancelled",
   note?: string,

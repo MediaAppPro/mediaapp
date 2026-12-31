@@ -33,6 +33,7 @@ const copy = defineWorkflowStep({
   id: "copy",
   name: "studio.steps.copy",
   performedBy: "system",
+  run: () => undefined,
   outcomes: ["copied", "nothing_to_copy"],
 });
 const check = defineWorkflowStep({

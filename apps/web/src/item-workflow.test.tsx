@@ -75,7 +75,13 @@ const steps = [
   approval(3),
 ];
 
-const NOTHING = { claim: false, release: false, assign: null, finish: [] };
+const NOTHING = {
+  claim: false,
+  release: false,
+  assign: null,
+  finish: [],
+  again: false,
+};
 
 /** A workflow at its second step, which nobody has. */
 function runOf(
@@ -96,6 +102,7 @@ function runOf(
       type: "studio/shoot",
       holder: null,
       waits: "not_taken",
+      failure: null,
       actions: NOTHING,
       ...open,
     },
@@ -112,6 +119,7 @@ const move = (fields: Partial<WorkflowMoveEntry>): WorkflowMoveEntry => ({
   userId: null,
   fromUserId: null,
   to: null,
+  system: false,
   outcome: null,
   note: null,
   ...fields,
@@ -351,7 +359,7 @@ describe("the workflow on the item page", () => {
           state: "done",
           position: 3,
           step: null,
-          end: { at, userId: HASSAN, note: null },
+          end: { at, userId: HASSAN, system: false, note: null },
         },
       ),
     );
@@ -373,7 +381,12 @@ describe("the workflow on the item page", () => {
             state: "rejected",
             position: 3,
             step: null,
-            end: { at, userId: ME, note: "Shown elsewhere\nlast week" },
+            end: {
+              at,
+              userId: ME,
+              system: false,
+              note: "Shown elsewhere\nlast week",
+            },
           },
         ),
         [],
@@ -387,6 +400,71 @@ describe("the workflow on the item page", () => {
       expect(buttonsIn(rejected)).toEqual([]);
       // Latin digits in both languages.
       expect(textOf(rejected)).not.toMatch(/[٠-٩]/);
+    }
+  });
+
+  it("shows that a step failed and why, and runs it again for a manager", async () => {
+    for (const [locale, failed, none, system, again] of [
+      [
+        "en",
+        "Now|Failed|",
+        "Its module gave no reason.",
+        "The system",
+        "Start it again",
+      ],
+      ["ar", "الآن|فشلت|", "لم تذكر وحدتها سببًا.", "النظام", "بدؤها من جديد"],
+    ] as const) {
+      const at = (note: string | null, may: boolean) =>
+        shown(
+          runOf({
+            waits: "failed",
+            failure: { note },
+            actions: { ...NOTHING, again: may },
+          }),
+          [move({ action: "failed", actorId: null, system: true, note })],
+          locale,
+        );
+      const told = await at("The shelf is <full>", true);
+      expect(textOf(stepIn(told, 2))).toContain(failed);
+      expect(textOf(stepIn(told, 2))).toContain("The shelf is &lt;full&gt;");
+      expect(textOf(told)).not.toContain(none);
+      expect(textOf(told)).toContain(`|${system}| · `);
+      expect(buttonsIn(told)).toEqual([again]);
+      const silent = await at(null, false);
+      expect(textOf(stepIn(silent, 2))).toContain(none);
+      expect(silent).not.toContain("data-note");
+      expect(buttonsIn(silent)).toEqual([]);
+    }
+    expect(await shown(runOf())).not.toContain("data-failed");
+  });
+
+  it("says that the system is at work on its step, unless that waits", async () => {
+    const own = steps.map((step) => ({ ...step, performer: null }));
+    for (const [locale, words] of [
+      ["en", "The system is doing it now."],
+      ["ar", "ينفّذها النظام الآن."],
+    ] as const) {
+      const at = (waits: "module_off" | null) =>
+        shown(runOf({ waits, actions: NOTHING }, { steps: own }), [], locale);
+      expect(textOf(stepIn(await at(null), 2))).toContain(words);
+      expect(textOf(await at("module_off"))).not.toContain(words);
+    }
+    expect(await shown(runOf())).not.toContain("data-working");
+  });
+
+  it("says that a step of the system ended it", async () => {
+    const at = "2026-12-21T10:00:00.000Z";
+    const end = { at, userId: null, system: true, note: null };
+    for (const [locale, words] of [
+      ["en", "The workflow is done.|The system| · "],
+      ["ar", "اكتمل سير العمل.|النظام| · "],
+    ] as const) {
+      const html = await shown(
+        runOf({}, { state: "done", position: 3, step: null, end }),
+        [],
+        locale,
+      );
+      expect(textOf(html)).toContain(words);
     }
   });
 
@@ -428,6 +506,7 @@ describe("the workflow on the item page", () => {
           end: {
             at: "2026-12-21T10:00:00.000Z",
             userId: HASSAN,
+            system: false,
             note: "Dropped",
           },
         },
@@ -525,6 +604,23 @@ describe("the workflow on the item page", () => {
       [
         { action: "cancelled", note: "Dropped" },
         "|Exception|Cancelled the workflow at step 2, Shoot|Dropped|",
+      ],
+      [
+        { action: "failed", note: "No light" },
+        "Hassan| · Dec 20, 2026, 9:00 AM|Could not do step 2, Shoot|No light|",
+      ],
+      [
+        { action: "run_again", actorId: ME },
+        "You| · Dec 20, 2026, 9:00 AM|Started step 2, Shoot, again|",
+      ],
+      [
+        {
+          action: "finished",
+          actorId: null,
+          system: true,
+          outcome: "cut_short",
+        },
+        "The system| · Dec 20, 2026, 9:00 AM|Finished step 2, Shoot: Shot in part|",
       ],
       [{ actorId: null }, "A removed account|"],
     ];

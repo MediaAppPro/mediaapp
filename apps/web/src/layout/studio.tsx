@@ -63,6 +63,7 @@ const en = {
   "studio.steps.shoot.outcomes.done": "Everything is shot",
   "studio.steps.shoot.outcomes.cut_short": "Shot in part",
   "studio.steps.copy": "Copy to the archive",
+  "studio.steps.copy.outcomes.copied": "Copied",
   "studio.permission.task.read": "See the workspace's tasks and their steps",
   "studio.permission.task.assign":
     "Assign tasks to members of the workspace, and move their deadlines",
@@ -115,6 +116,7 @@ const ar: typeof en = {
   "studio.steps.shoot.outcomes.done": "صُوّر كل شيء",
   "studio.steps.shoot.outcomes.cut_short": "صُوّر جزء منه",
   "studio.steps.copy": "نسخ إلى الأرشيف",
+  "studio.steps.copy.outcomes.copied": "نُسخ",
   "studio.permission.task.read": "عرض مهام مساحة العمل وخطواتها",
   "studio.permission.task.assign":
     "إسناد المهام إلى أعضاء مساحة العمل وتغيير مواعيدها",

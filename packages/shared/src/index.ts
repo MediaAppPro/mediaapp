@@ -147,6 +147,7 @@ export {
   WORKFLOW_NOTE_MAX,
   WORKFLOW_STEP_ERRORS,
   WORKFLOW_WAITS,
+  workflowReport,
   workflowRunRoutes,
 } from "./schemas/workflow-runs.ts";
 export type {
@@ -157,6 +158,7 @@ export type {
   WorkflowExceptionKind,
   WorkflowMoveEntry,
   WorkflowMovePage,
+  WorkflowReport,
   WorkflowRun,
   WorkflowWait,
 } from "./schemas/workflow-runs.ts";

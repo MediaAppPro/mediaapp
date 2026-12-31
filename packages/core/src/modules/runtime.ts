@@ -31,6 +31,13 @@ import {
   deliverNotification,
 } from "../notifications/delivery.ts";
 import type { MembershipServices } from "../organizations/organizations.ts";
+import { availableWorkflowSteps } from "../workflows/catalog.ts";
+import { workflowRunsOf } from "../workflows/moves.ts";
+import {
+  type SystemStepJob,
+  WORKFLOW_STEP_JOB,
+  systemWork,
+} from "../workflows/system.ts";
 import { workspaceOfOrganization } from "../workspaces/access.ts";
 import { createModuleContext } from "./context.ts";
 import {
@@ -124,6 +131,12 @@ export const EMAIL_JOB_OPTIONS: JobsOptions = {
   attempts: EMAIL_ATTEMPTS,
   backoff: { type: "exponential", delay: EMAIL_FIRST_RETRY_MS },
 };
+
+/** Core's jobs that leave something to mark as failed. */
+const GIVEN_UP_JOBS: ReadonlySet<string> = new Set([
+  EMAIL_SEND_JOB,
+  WORKFLOW_STEP_JOB,
+]);
 
 /** Failed jobs read at a time when the runtime starts. */
 const FAILED_PAGE = 100;
@@ -317,6 +330,24 @@ export function createModuleRuntime({
     await hook(contextFor(moduleId, queued.orgId, { jobId: queued.id }));
   }
 
+  /** Has a module do a step of the system (module contract, section 14). */
+  async function runSystemStep(queued: QueuedJob): Promise<void> {
+    const { orgId, id: jobId } = queued;
+    const job = queued.data as SystemStepJob;
+    const work = await systemWork(services.db, registry, orgId, job);
+    if (!work) return;
+    await work.run(
+      contextFor(
+        job.moduleId,
+        orgId,
+        { jobId, stepId: job.stepId },
+        undefined,
+        await workspaceOf(orgId, work.workspaceId),
+      ),
+      work.step,
+    );
+  }
+
   /** Runs one of core's own jobs. */
   async function runCore(
     queued: QueuedJob,
@@ -332,6 +363,10 @@ export function createModuleRuntime({
     }
     if (queued.name === NOTIFICATION_DELIVERY_JOB) {
       await deliverNotification(services, registry, queued);
+      return;
+    }
+    if (queued.name === WORKFLOW_STEP_JOB) {
+      await runSystemStep(queued);
       return;
     }
     if (queued.name === EMAIL_SEND_JOB) {
@@ -409,15 +444,15 @@ export function createModuleRuntime({
   let stopped = false;
   let relaying: Promise<unknown> = Promise.resolve();
 
-  // Emails whose job the queue gave up on, by job id, until their delivery
-  // is marked failed. Usually `sendQueuedEmail` has done so already. Kept
-  // here because the database may be what the job could not reach; BullMQ
-  // keeps failed jobs too, so a restart finds them again.
+  // Emails and steps of the system whose job the queue gave up on, by job id,
+  // until they are marked failed. Usually `sendQueuedEmail` has done so for an
+  // email already. Kept here because the database may be what the job could not
+  // reach; BullMQ keeps failed jobs too, so a restart finds them again.
   const givenUp = new Map<string, QueuedJob>();
 
   function noteGivenUp(job: Job | undefined): void {
     // `finishedOn` is set only when no attempt is left.
-    if (job?.id && job.name === EMAIL_SEND_JOB && job.finishedOn) {
+    if (job?.id && GIVEN_UP_JOBS.has(job.name) && job.finishedOn) {
       givenUp.set(job.id, job.data as QueuedJob);
     }
   }
@@ -432,10 +467,20 @@ export function createModuleRuntime({
 
   async function settleGivenUp(): Promise<void> {
     for (const [id, queued] of givenUp) {
-      await failQueuedEmail(
-        { db: services.db, log: log.child({ jobId: id }) },
-        queued,
-      );
+      if (queued.name === WORKFLOW_STEP_JOB) {
+        const { orgId } = queued;
+        await workflowRunsOf(contextFor("core", orgId, { jobId: id }), () =>
+          availableWorkflowSteps(services, registry, orgId),
+        ).giveUp(queued.data as SystemStepJob);
+        // Read again after a restart, it could fail a step that its module has
+        // been told of anew since: once that was off, or the item was trashed.
+        await jobs.remove(id);
+      } else {
+        await failQueuedEmail(
+          { db: services.db, log: log.child({ jobId: id }) },
+          queued,
+        );
+      }
       givenUp.delete(id);
     }
   }
@@ -485,7 +530,7 @@ export function createModuleRuntime({
       }
       readGivenUp().catch((error: unknown) => {
         if (stopped) return;
-        log.error({ err: error }, "failed emails could not be read");
+        log.error({ err: error }, "failed jobs could not be read");
       });
       poll();
     },

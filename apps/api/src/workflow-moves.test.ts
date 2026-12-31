@@ -51,6 +51,7 @@ const studio = defineModule({
       id: "copy",
       name: "studio.steps.copy",
       performedBy: "system",
+      run: () => undefined,
       outcomes: ["copied"],
     }),
   ],
@@ -1444,6 +1445,7 @@ describe("doing the steps of a workflow", () => {
             userId: null,
             fromUserId: null,
             to: null,
+            system: false,
             outcome: "cut_short",
             note: "The tape ended",
           },
@@ -1455,6 +1457,7 @@ describe("doing the steps of a workflow", () => {
             userId: idOf("Ann"),
             fromUserId: null,
             to: null,
+            system: false,
             outcome: null,
             note: null,
           },
@@ -2178,9 +2181,9 @@ describe("doing the steps of a workflow", () => {
         ]) {
           expect(await run(orgA, actor, statement)).toBe("23514");
         }
-        // Into what no code writes yet, or into another organization.
+        // Into what a step cannot be, or into another organization.
         for (const statement of [
-          sql`update core.workflow_run_steps set state = 'failed', finished_at = now() where id = ${at.stepId}`,
+          sql`update core.workflow_run_steps set state = 'waiting', finished_at = now() where id = ${at.stepId}`,
           sql`update core.workflow_runs set org_id = ${orgB} where item_id = ${at.itemId}`,
         ]) {
           expect(["42501", "23514"]).toContain(
