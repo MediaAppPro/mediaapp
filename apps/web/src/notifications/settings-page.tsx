@@ -35,7 +35,7 @@ import {
 import { InboxIcon } from "lucide-react";
 import { useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { Api } from "../api.ts";
+import { type Api, ApiError } from "../api.ts";
 import { errorMessage } from "../explain.ts";
 import { loadPeople } from "../items/data.ts";
 import { Failure } from "../pages/entry.tsx";
@@ -69,6 +69,11 @@ export interface NotificationSettingsData {
   mutes: MuteSetting[];
   people: ReadonlyMap<string, string>;
 }
+
+/** What the person chooses on the page. */
+type Chosen = Pick<NotificationSettingsData, "types" | "emailFrequency">;
+/** One choice, applied to the others. */
+type Choose = (current: Chosen) => Chosen;
 
 /**
  * The types the app can show, the mutes, and the latest notifications, so
@@ -153,8 +158,8 @@ export function NotificationSettings(props: {
   data: NotificationSettingsData;
   api: Api;
   kinds: NotificationKinds;
-  /** Reads the settings again, after one was refused. */
-  reload: () => void;
+  /** Reads the settings again; resolves once the page has them. */
+  reload: () => Promise<void>;
 }) {
   const { t } = useTranslation();
   const locale = useLocale();
@@ -162,53 +167,73 @@ export function NotificationSettings(props: {
   const { channels } = props.data;
   const typesId = useId();
   const emailId = useId();
-  const [types, setTypes] = useState(props.data.types);
-  const [frequency, setFrequency] = useState(props.data.emailFrequency);
+  // What is saved, and the choices on their way, which the page shows on top
+  // of it: one that fails is dropped, and what is saved shows again.
+  const [saved, setSaved] = useState<Chosen>(props.data);
+  const [pending, setPending] = useState<readonly Choose[]>([]);
+  const { types, emailFrequency } = pending.reduce<Chosen>(
+    (current, choose) => choose(current),
+    saved,
+  );
   const [mutes, setMutes] = useState(props.data.mutes);
   const [failure, setFailure] = useState<unknown>(null);
   const [shown, setShown] = useState(props.data);
   if (shown !== props.data) {
     setShown(props.data);
-    setTypes(props.data.types);
-    setFrequency(props.data.emailFrequency);
+    setSaved(props.data);
     setMutes(props.data.mutes);
   }
 
   // One is saved after the other, so the last choice is the one that stays.
   const last = useRef<Promise<void>>(Promise.resolve());
-  const save = (call: () => Promise<unknown>) => {
+  const save = (choose: Choose, call: () => Promise<unknown>) => {
     setFailure(null);
+    setPending((current) => [...current, choose]);
+    const settled = () =>
+      setPending((current) => current.filter((one) => one !== choose));
     last.current = last.current.then(call).then(
-      () => undefined,
-      (error: unknown) => {
+      () => {
+        setSaved(choose);
+        settled();
+      },
+      async (error: unknown) => {
+        settled();
         setFailure(error);
         // The organization may have changed its rules since the page opened.
-        props.reload();
+        // The next choice waits, so what is read is never older than it.
+        if (
+          error instanceof ApiError &&
+          error.code.startsWith("error.notification.")
+        ) {
+          await props.reload();
+        }
       },
     );
   };
 
-  const setEnabled = (type: string, channel: string, enabled: boolean) => {
-    setTypes((current) =>
-      current.map((row) =>
-        row.type === type
-          ? {
-              ...row,
-              settings: {
-                ...row.settings,
-                [channel]: { enabled, fixed: false },
-              },
-            }
-          : row,
-      ),
-    );
-    save(() =>
-      api(notificationRoutes.setNotificationPreference, {
-        params: { type, channel },
-        body: { enabled },
+  const setEnabled = (type: string, channel: string, enabled: boolean) =>
+    save(
+      (current) => ({
+        ...current,
+        types: current.types.map((row) =>
+          // One that has become fixed is not the person's to choose.
+          row.type === type && !row.settings[channel]?.fixed
+            ? {
+                ...row,
+                settings: {
+                  ...row.settings,
+                  [channel]: { enabled, fixed: false },
+                },
+              }
+            : row,
+        ),
       }),
+      () =>
+        api(notificationRoutes.setNotificationPreference, {
+          params: { type, channel },
+          body: { enabled },
+        }),
     );
-  };
 
   const muteDay = (moment: string) =>
     dateTimeFormat(locale, { dateStyle: "medium" }).format(new Date(moment));
@@ -259,15 +284,16 @@ export function NotificationSettings(props: {
           </div>
           <SegmentedControl
             aria-labelledby={emailId}
-            value={frequency}
+            value={emailFrequency}
             onValueChange={(value) => {
-              const emailFrequency = value as EmailFrequency;
-              if (emailFrequency === frequency) return;
-              setFrequency(emailFrequency);
-              save(() =>
-                api(notificationRoutes.setEmailFrequency, {
-                  body: { emailFrequency },
-                }),
+              const chosen = value as EmailFrequency;
+              if (chosen === emailFrequency) return;
+              save(
+                (current) => ({ ...current, emailFrequency: chosen }),
+                () =>
+                  api(notificationRoutes.setEmailFrequency, {
+                    body: { emailFrequency: chosen },
+                  }),
               );
             }}
             // The labels do not fit side by side on a small screen, so
@@ -365,7 +391,7 @@ export function NotificationSettingsPage() {
       data={data}
       api={api}
       kinds={notificationKinds}
-      reload={() => void router.invalidate()}
+      reload={() => router.invalidate()}
     />
   );
 }

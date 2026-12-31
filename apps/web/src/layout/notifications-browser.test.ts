@@ -184,3 +184,46 @@ for (const [lng, text] of [
     });
   }
 }
+
+describe("a choice that is not saved", () => {
+  for (const [why, code] of [
+    ["lost", "network.unreachable"],
+    ["fixed", "notification.fixed"],
+  ] as const) {
+    it(`goes back, says why, and leaves the next one: ${why}`, async () => {
+      await opened(
+        `notification-settings&save=${why}`,
+        "en",
+        1280,
+        "[role=switch]",
+        async (page) => {
+          const own = page.locator("[role=switch]:not([aria-readonly=true])");
+          const states = () =>
+            own.evaluateAll((all) =>
+              all.map((one) => one.getAttribute("aria-checked") === "true"),
+            );
+          const before = await states();
+          // The second is pressed while the first is on its way.
+          await own.nth(0).click();
+          await own.nth(1).click();
+          const alert = page.getByRole("alert");
+          await alert.waitFor();
+          expect(await alert.textContent()).toContain(
+            (english as Record<string, string>)[`app.error.${code}`],
+          );
+          await page.waitForFunction(
+            (name) => performance.getEntriesByName(name).length === 2,
+            named(notificationRoutes.setNotificationPreference),
+          );
+          expect(await states()).toEqual(
+            before.map((on, at) => (at === 1 ? !on : on)),
+          );
+          // The page is still there.
+          expect(await page.locator("h1").textContent()).toBe(
+            english["app.notifications.settings.title"],
+          );
+        },
+      );
+    }, 60_000);
+  }
+});

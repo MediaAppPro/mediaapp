@@ -190,6 +190,9 @@ const moduleStates: ModuleState[] = [
   { id: "billing", enabled: false, parked: { expire: 2, resume: 5, hold: 0 } },
 ];
 
+/** Whether the choice that `?save=` makes fail has been made. */
+let failedOnce = false;
+
 /** The server, made up: it answers, never answers, or refuses. */
 function fakeApi(mode: "answer" | "wait" | "fail"): Api {
   return (async (route: unknown, input?: { query?: object; body?: object }) => {
@@ -470,10 +473,23 @@ function fakeApi(mode: "answer" | "wait" | "fail"): Api {
       return { count: 1 };
     }
     if (route === notificationRoutes.listNotificationTypes) {
+      if (failedOnce && params.get("save") === "lost") {
+        throw new ApiError(0, "error.network.unreachable");
+      }
       return notificationSettings;
     }
     if (route === notificationRoutes.setNotificationPreference) {
       const { body } = input as { body: { enabled: boolean } };
+      // `?save=lost` or `?save=fixed`: the first choice is not saved, and
+      // the server cannot be read either while the connection is lost.
+      const fails = params.get("save");
+      if (fails && !failedOnce) {
+        failedOnce = true;
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        throw fails === "lost"
+          ? new ApiError(0, "error.network.unreachable")
+          : new ApiError(409, "error.notification.fixed");
+      }
       return { enabled: body.enabled, fixed: false };
     }
     if (route === notificationRoutes.setEmailFrequency) {
