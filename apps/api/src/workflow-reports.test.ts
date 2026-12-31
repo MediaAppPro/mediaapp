@@ -906,6 +906,12 @@ describe("what a module reports about a workflow", () => {
       ]) {
         await rowsOf(statement, orgB);
       }
+      // Statistics that make PostgreSQL take the steps for a single row, as
+      // autovacuum leaves them: it passes over a table as small as the
+      // definitions' steps.
+      await database.client.pool.query(
+        "analyze core.workflow_run_steps, core.workflow_runs, core.items",
+      );
       await enable(orgB, "boards");
       expect(
         await rowsOf(
@@ -919,7 +925,9 @@ describe("what a module reports about a workflow", () => {
     } finally {
       // Later tests turn it off and on here too, and must not wait for these.
       await rowsOf(
-        sql`update core.items set trashed_at = now() where type_id = ${typeId}`,
+        sql`update core.workflow_run_steps
+               set state = 'cancelled', finished_at = now()
+             where org_id = ${orgB} and finished_at is null`,
         orgB,
       );
       await enable(orgB, "boards");
@@ -1011,6 +1019,7 @@ describe("what a module reports about a workflow", () => {
       });
       // Nobody's move, also when it is a person's request that reports it.
       await report("Ann", at, "copied");
+      await eventually(outboxEmpty);
       await refused("error.workflow.step_finished", () =>
         report(undefined, at, "copied"),
       );
@@ -1152,6 +1161,8 @@ describe("what a module reports about a workflow", () => {
       await enable(orgA, "boards", false);
       copy = copied;
       try {
+        // The relay takes the job of turning it off out of the outbox.
+        await eventually(outboxEmpty);
         await refused("error.module.disabled", () =>
           report(undefined, at, "copied"),
         );
