@@ -35,6 +35,7 @@ describe("workflowSteps", () => {
       id: "copy-files",
       name: "projects.steps.copy",
       performedBy: "system",
+      run: () => undefined,
       outcomes: ["done", "nothing_to_do"],
     });
     expect(problems([free, encode])).toEqual([]);
@@ -97,6 +98,17 @@ describe("workflowSteps", () => {
         `${at} must declare performedBy as "person" or "system"`,
       ]);
     }
+  });
+
+  it("requires a run function of the system's steps, and of no other", () => {
+    for (const run of [undefined, "copy"]) {
+      expect(changed({ performedBy: "system", run })).toEqual([
+        `${at} is performed by the system and has no run function`,
+      ]);
+    }
+    expect(changed({ run: () => undefined })).toEqual([
+      `${at} has a run function, which only a step performed by the system has`,
+    ]);
   });
 
   it("requires outcomes, each once and in lower-case snake", () => {

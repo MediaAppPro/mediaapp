@@ -33,6 +33,8 @@ import {
 import type { ModuleRegistry } from "./registry.ts";
 import { moduleSchemaName } from "./schema-name.ts";
 import { readModuleSettings } from "./settings.ts";
+import { availableWorkflowSteps } from "../workflows/catalog.ts";
+import { workflowRunsOf } from "../workflows/moves.ts";
 
 /** The threshold for the slow-transaction warning outside production. */
 export const SLOW_TRANSACTION_MS = 100;
@@ -241,6 +243,14 @@ export function createModuleContext(input: ModuleContextInput): ModuleContext {
         type,
         input,
       );
+    },
+    workflows: {
+      async report(report, tx) {
+        if (!manifest) throw new Error(`module "${moduleId}" is not installed`);
+        await workflowRunsOf(self, () =>
+          availableWorkflowSteps(services, registry, orgId),
+        ).report(manifest, report, tx);
+      },
     },
     async capability<T>(name: string): Promise<T | undefined> {
       const provider = registry.provider(name);

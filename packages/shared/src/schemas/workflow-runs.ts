@@ -38,6 +38,12 @@ export const WORKFLOW_STEP_ERRORS = {
   moveNotAllowed: "error.workflow.move_not_allowed",
   /** The workflow is not rejected at this step, or not any more. */
   notRejected: "error.workflow.not_rejected",
+  /** The step has failed, and waits for a manager. */
+  stepFailed: "error.workflow.step_failed",
+  /** The step has not failed, so it cannot be run again. */
+  notFailed: "error.workflow.step_not_failed",
+  /** The module that reports on a step does not declare its type. */
+  notDeclared: "error.workflow.step_not_declared",
 } as const;
 
 /** The longest note or reason a step is finished with. */
@@ -95,6 +101,8 @@ export type WorkflowRun = z.infer<typeof workflowRun>;
 export const WORKFLOW_WAITS = [
   /** The item is in the trash. */
   "trashed",
+  /** It failed, and a manager has to run it again or go past it. */
+  "failed",
   /** The module that has the step type is off, or no longer installed. */
   "module_off",
   /** Whoever holds it, or whose it always is, can no longer do it. */
@@ -141,6 +149,11 @@ export type ItemWorkflowStep = z.infer<typeof itemWorkflowStep>;
 export const itemWorkflowOpenStep = workflowRunStep.extend({
   /** Null while its holder does it, and for a step the system does. */
   waits: z.enum(WORKFLOW_WAITS).nullable(),
+  /**
+   * For a step that failed: the reason its module gave, null when the module
+   * gave none. Null for any other step.
+   */
+  failure: z.object({ note: z.string().nullable() }).nullable(),
   /** What this person may do with it now. */
   actions: z.object({
     claim: z.boolean(),
@@ -149,6 +162,8 @@ export const itemWorkflowOpenStep = workflowRunStep.extend({
     assign: z.array(id).nullable(),
     /** The outcomes they may finish it with. */
     finish: z.array(z.object({ outcome: z.string(), needsNote: z.boolean() })),
+    /** Run a step that failed again. */
+    again: z.boolean(),
   }),
 });
 export type ItemWorkflowOpenStep = z.infer<typeof itemWorkflowOpenStep>;
@@ -171,8 +186,10 @@ export const itemWorkflow = workflowRun.extend({
   end: z
     .object({
       at: timestamp,
-      /** Who ended it; null once the account is deleted. */
+      /** Who ended it; null for the system, and once the account is deleted. */
       userId: id.nullable(),
+      /** Whether a step of the system ended it, and no person. */
+      system: z.boolean(),
       note: z.string().nullable(),
     })
     .nullable(),
@@ -186,8 +203,9 @@ export const workflowMove = z.object({
   /** The step it is about. */
   position: z.number().int().positive(),
   /**
-   * `passed` is an approval that let the item through by itself. Those after
-   * it are a manager's exceptions.
+   * `passed` is an approval that let the item through by itself. `failed` is a
+   * step its module could not do, and `run_again` a manager starting it once
+   * more. Those after it are a manager's exceptions.
    */
   action: z.enum([
     "claimed",
@@ -195,6 +213,8 @@ export const workflowMove = z.object({
     "assigned",
     "finished",
     "passed",
+    "failed",
+    "run_again",
     "reassigned",
     "skipped",
     "moved_back",
@@ -202,10 +222,12 @@ export const workflowMove = z.object({
     "cancelled",
   ]),
   /**
-   * Who made it; null when the workflow itself did, and once the account is
-   * deleted.
+   * Who made it; null when the workflow itself or the system did, and once
+   * the account is deleted.
    */
   actorId: id.nullable(),
+  /** For `finished` and `failed`: whether it is a step the system does. */
+  system: z.boolean(),
   /** For `assigned` and `reassigned`: who was given the step. */
   userId: id.nullable(),
   /** For the same two: who had it before, if somebody did. */
@@ -217,7 +239,10 @@ export const workflowMove = z.object({
   to: z.number().int().positive().nullable(),
   /** For `finished`: the outcome. */
   outcome: z.string().nullable(),
-  /** The note written with an outcome, or the reason for an exception. */
+  /**
+   * The note written with an outcome, or the reason for an exception or a
+   * failure.
+   */
   note: z.string().nullable(),
 });
 export type WorkflowMoveEntry = z.infer<typeof workflowMove>;
@@ -256,6 +281,28 @@ export const workflowExceptionInput = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("cancel"), reason }),
 ]);
 export type WorkflowExceptionInput = z.infer<typeof workflowExceptionInput>;
+
+/** The longest name of an outcome. */
+const OUTCOME_MAX = 63;
+
+/**
+ * What a module tells core about a step of one of its own step types
+ * (`ctx.workflows.report`; module contract, section 14).
+ */
+export const workflowReport = z.strictObject({
+  itemId: id,
+  /** The step, as the item is at it. */
+  stepId: id,
+  /** One the step type declares, or `failed`, which needs the note. */
+  outcome: z.string().min(1).max(OUTCOME_MAX),
+  note: note.optional(),
+  /**
+   * For a step a person performs, reported by an event handler or a job: who
+   * does the step. A request reports for its own user.
+   */
+  userId: id.optional(),
+});
+export type WorkflowReport = z.input<typeof workflowReport>;
 
 const stepParams = itemParams.extend({ stepId: id });
 /** Each change answers with the workflow as it is after it. */
@@ -323,7 +370,7 @@ export const workflowRunRoutes = defineRoutes({
       params: stepParams,
       /** One of the outcomes the step type declares. */
       body: z.strictObject({
-        outcome: z.string().min(1).max(63),
+        outcome: z.string().min(1).max(OUTCOME_MAX),
         /**
          * Why, kept in the item's history. An approval needs it for every
          * outcome but `approve`.
@@ -332,6 +379,16 @@ export const workflowRunRoutes = defineRoutes({
       }),
       response,
     },
+  },
+
+  /**
+   * Starts a step that failed once more, for a manager of the item's home
+   * workspace. It waits as if the item had just reached it.
+   */
+  runWorkflowStepAgain: {
+    method: "POST",
+    url: `${STEP_URL}/again`,
+    schema: { params: stepParams, response },
   },
 
   /**

@@ -1875,7 +1875,8 @@ export const workflowRuns = coreSchema
  * back. `skipped` is an approval that passed by itself after an approval with
  * changes, or a step a manager let the item go past. A manager moved the item
  * back from a `returned` one, and cancelled the workflow at a `cancelled` one.
- * `failed` is not written yet.
+ * `failed` could not be done, as its module said: unfinished while the item
+ * waits there for a manager, and finished once it is run again, as a new row.
  */
 export const WORKFLOW_RUN_STEP_STATES = [
   "waiting",
@@ -1951,7 +1952,7 @@ export const workflowRunSteps = coreSchema
       ),
       check(
         "workflow_run_steps_finished",
-        sql`(${table.finishedAt} is null) = (${table.state} in ('waiting', 'claimed'))`,
+        sql`${table.state} = 'failed' or (${table.finishedAt} is null) = (${table.state} in ('waiting', 'claimed'))`,
       ),
       check(
         "workflow_run_steps_outcome",
@@ -1968,7 +1969,7 @@ export const workflowRunSteps = coreSchema
       pgPolicy("workflow_run_steps_update", {
         for: "update",
         using: sql`${seenWithItem(table)} and ${table.finishedAt} is null`,
-        withCheck: sql`${table.orgId} = ${currentOrg} and ${table.state} in ('waiting', 'claimed', 'done', 'skipped', 'returned', 'cancelled')`,
+        withCheck: sql`${table.orgId} = ${currentOrg} and ${table.state} in ('waiting', 'claimed', 'done', 'skipped', 'returned', 'cancelled', 'failed')`,
       }),
     ],
   )
@@ -1979,8 +1980,18 @@ export type WorkflowMove =
   | { action: "claimed" | "released" }
   /** `from` is who held it before, when somebody did. */
   | { action: "assigned"; details: { userId: string; from?: string } }
-  /** `note` is what the person wrote, required for some outcomes. */
-  | { action: "finished"; details: { outcome: string; note?: string } }
+  /**
+   * `note` is what the person or the module wrote, required for some outcomes.
+   * `system` is there for a step the system does.
+   */
+  | {
+      action: "finished";
+      details: { outcome: string; note?: string; system?: true };
+    }
+  /** `note` is the module's reason; none when the module gave up without one. */
+  | { action: "failed"; details: { note?: string; system?: true } }
+  /** A manager started a failed step once more. */
+  | { action: "run_again" }
   /** An approval that was given already, with changes, let the item through. */
   | { action: "passed" }
   /**
@@ -2023,7 +2034,8 @@ export const workflowHistory = coreSchema
         .generatedAlwaysAsIdentity(),
       /**
        * The person who made the move; null when the workflow itself gave the
-       * step to someone or passed it, and once that account is deleted.
+       * step to someone or passed it, when the system did the step, and once
+       * that account is deleted.
        */
       actorId: uuid("actor_id").references(() => user.id, {
         onDelete: "set null",

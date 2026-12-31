@@ -33,6 +33,7 @@ const CORE_KINDS: Readonly<Record<string, NotificationKind>> = {
   workflow_item_returned: itemPage,
   workflow_team_waiting: itemPage,
   workflow_needs_manager: itemPage,
+  workflow_step_failed: itemPage,
   workflow_step_taken: itemPage,
   workflow_ended: itemPage,
 };

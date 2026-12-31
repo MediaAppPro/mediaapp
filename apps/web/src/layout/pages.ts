@@ -61,6 +61,7 @@ export const LAYOUT_PAGES = [
   "item-workflow-exceptions",
   "item-workflow-give",
   "item-workflow-lift",
+  "item-workflow-failed",
   "programmes",
   "programme",
   "trash",

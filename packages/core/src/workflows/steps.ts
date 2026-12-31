@@ -2,12 +2,29 @@ import {
   type StepSettingsSchema,
   stepSettingsProblems,
 } from "@mediaapp/shared";
+import type { ModuleContext } from "../modules/manifest.ts";
+
+/** A step of the system that an item is at, as its module is told of it. */
+export interface SystemStep {
+  readonly itemId: string;
+  /** What `ctx.workflows.report` names. Another one each time it is reached. */
+  readonly stepId: string;
+  /** What was filled in for the step in the workflow the item is on. */
+  readonly settings: Readonly<Record<string, unknown>>;
+}
 
 /**
- * A step type a module offers to the workflow engine (module contract,
- * section 14). Its full name is `<module-id>/<id>`.
+ * Does a step of the system. It runs as a job does, with no user and no
+ * transaction open, and reports the outcome with `ctx.workflows.report`,
+ * itself or later from a job of the module. It may be called more than once
+ * for the same `stepId`. If it keeps throwing, core reports `failed`.
  */
-export interface WorkflowStepType {
+export type SystemStepHandler = (
+  ctx: ModuleContext,
+  step: SystemStep,
+) => unknown;
+
+interface StepTypeFields {
   /** Lower-case kebab, unique in the module, never changes. */
   readonly id: string;
   /**
@@ -16,8 +33,6 @@ export interface WorkflowStepType {
    * languages.
    */
   readonly name: string;
-  /** Who does the step. */
-  readonly performedBy: "person" | "system";
   /**
    * What is filled in for each step of this type in a workflow: a
    * `z.strictObject` of plain JSON values. Omit it when there is nothing to
@@ -32,6 +47,17 @@ export interface WorkflowStepType {
   /** The module's page that lists the items waiting at it, under `/<module-id>`. */
   readonly page?: string;
 }
+
+/**
+ * A step type a module offers to the workflow engine (module contract,
+ * section 14). Its full name is `<module-id>/<id>`. `performedBy` says who
+ * does the step; one of the system also has the handler that does it.
+ */
+export type WorkflowStepType = StepTypeFields &
+  (
+    | { readonly performedBy: "person"; readonly run?: undefined }
+    | { readonly performedBy: "system"; readonly run: SystemStepHandler }
+  );
 
 /** The outcome every step type can report besides its own. */
 export const FAILED_OUTCOME = "failed";
@@ -74,6 +100,7 @@ const FIELDS: readonly string[] = [
   "id",
   "name",
   "performedBy",
+  "run",
   "settings",
   "outcomes",
   "page",
@@ -139,7 +166,7 @@ export function workflowStepProblems(
     if (seen.has(stepId)) problems.push(`${where} is declared twice`);
     seen.add(stepId);
 
-    const { name, performedBy, settings, outcomes, page } = declared;
+    const { name, performedBy, run, settings, outcomes, page } = declared;
     if (
       typeof name !== "string" ||
       !name.startsWith(`${namePrefix}.`) ||
@@ -152,6 +179,14 @@ export function workflowStepProblems(
     if (performedBy !== "person" && performedBy !== "system") {
       problems.push(
         `${where} must declare performedBy as "person" or "system"`,
+      );
+    } else if (performedBy === "system" && typeof run !== "function") {
+      problems.push(
+        `${where} is performed by the system and has no run function`,
+      );
+    } else if (performedBy === "person" && run !== undefined) {
+      problems.push(
+        `${where} has a run function, which only a step performed by the system has`,
       );
     }
     problems.push(...outcomeProblems(where, outcomes));

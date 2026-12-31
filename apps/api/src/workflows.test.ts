@@ -46,6 +46,7 @@ const studio = defineModule({
       id: "copy",
       name: "studio.steps.copy",
       performedBy: "system",
+      run: () => undefined,
       outcomes: ["done"],
     }),
   ],

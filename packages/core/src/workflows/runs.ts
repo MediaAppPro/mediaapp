@@ -14,6 +14,7 @@ import {
 import { CoreError } from "../errors.ts";
 import { inTeam } from "./holders.ts";
 import { tellOfSteps } from "./notify.ts";
+import { tellModules } from "./system.ts";
 import { type WorkflowSubject, workflowFor } from "./type-settings.ts";
 
 /** The outcome `core/create` reports. */
@@ -171,10 +172,12 @@ export async function startRuns(
  *
  * - a step that is always one person's, to them, or to the person named for
  *   the item's programme;
- * - any other step the item was at before, to whoever finished it last.
+ * - any other step the item was at before, to whoever finished it last, or
+ *   had it when it failed.
  *
  * Someone who cannot do the step now, having left the organization or the
- * step's team, is not given it.
+ * step's team, is not given it. The module of a step the system does is told
+ * of it.
  */
 export async function enterSteps(
   tx: Transaction,
@@ -205,7 +208,7 @@ export async function enterSteps(
           left join lateral (
             select o.assignee_id from core.workflow_run_steps o
              where o.org_id = r.org_id and o.run_id = r.id
-               and o.position = r.position and o.state = 'done'
+               and o.position = r.position and o.state in ('done', 'failed')
              order by o.entered_at desc limit 1
           ) last on true
           left join core.membership m
@@ -234,4 +237,11 @@ export async function enterSteps(
         ],
   );
   if (given.length > 0) await tx.insert(workflowHistory).values(given);
+  if (given.length < rows.length) {
+    await tellModules(
+      tx,
+      orgId,
+      sql`o.run_id = any(${sql.param(runIds)}::uuid[])`,
+    );
+  }
 }

@@ -1,9 +1,15 @@
 import { randomUUID } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
-import { type Database, withOrgContext } from "../db/client.ts";
+import {
+  type Database,
+  type Transaction,
+  withOrgContext,
+} from "../db/client.ts";
 import { organizationModule } from "../db/schema.ts";
 import { CoreError } from "../errors.ts";
 import type { MembershipServices } from "../organizations/organizations.ts";
+import { asWholeOrganization } from "../workspaces/workspaces.ts";
+import { tellModules } from "../workflows/system.ts";
 import { requeueParkedJobs } from "./jobs.ts";
 import { writeJob } from "./outbox.ts";
 import type { ModuleRegistry } from "./registry.ts";
@@ -52,6 +58,24 @@ export async function enabledSince(
   );
   if (!row?.enabled) return undefined;
   return row.enabledAt ?? new Date(0);
+}
+
+/**
+ * Whether the module is on for the organization, read in `tx`. With `lock`,
+ * it stays as it is until `tx` ends, and a change under way is waited for.
+ */
+export async function moduleEnabledIn(
+  tx: Transaction,
+  orgId: string,
+  moduleId: string,
+  { lock = false }: { lock?: boolean } = {},
+): Promise<boolean> {
+  const { rows } = await tx.execute<{ enabled: boolean }>(
+    sql`select enabled from core.organization_module
+         where org_id = ${orgId} and module_id = ${moduleId}
+         ${lock ? sql`for share` : sql``}`,
+  );
+  return rows[0]?.enabled === true;
 }
 
 /**
@@ -113,7 +137,8 @@ export const MODULE_DISABLED_JOB = "core.module-disabled";
  * Turns an installed module on or off for an organization (module contract,
  * section 7). Disabling keeps the module's data. In the same transaction:
  * - enabling records when it happened (see `jobDecision`) and queues the
- *   module's parked `resume` and unexpired `expire` jobs again;
+ *   module's parked `resume` and unexpired `expire` jobs again, and tells
+ *   the module of the workflow steps that wait for it (section 14);
  * - a real change queues a job that runs the module's `onEnable` or
  *   `onDisable`.
  *
@@ -154,6 +179,15 @@ export async function setModuleEnabled(
       .for("update");
     const changed = current?.enabled !== enabled;
     if (enabled) await requeueParkedJobs(tx, orgId, moduleId);
+    if (changed && enabled) {
+      await asWholeOrganization(tx, () =>
+        tellModules(
+          tx,
+          orgId,
+          sql`split_part(s.step_type, '/', 1) = ${moduleId}`,
+        ),
+      );
+    }
     if (changed) {
       await writeJob(tx, {
         id: randomUUID(),

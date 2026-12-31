@@ -133,7 +133,7 @@ function holderText(
   return t("app.items.workflow.held", { name: isolate(name) });
 }
 
-/** What somebody wrote, as they wrote it. */
+/** What somebody or a step's module wrote, as it was written. */
 function Note({ text }: { text: string }) {
   return (
     <p
@@ -169,6 +169,10 @@ function moveText(
       : id === names.viewerId
         ? t("app.items.history.you")
         : (names.people.get(id) ?? t("app.items.history.member"));
+  /** Who did a step, or could not: a person, or the system. */
+  const doer = move.system
+    ? t("app.items.workflow.system")
+    : person(move.actorId);
   const goal = placeOf(t, steps, move.to ?? move.position);
   const places = { ...place, toNumber: goal.number, toName: goal.name };
   switch (move.action) {
@@ -223,18 +227,20 @@ function moveText(
       const outcome = move.outcome ?? "";
       if (step?.type === APPROVE || step?.type === CREATE) {
         return {
-          who: person(move.actorId),
+          who: doer,
           what: t(`app.items.workflow.moved.${outcome}`, place),
         };
       }
       return {
-        who: person(move.actorId),
+        who: doer,
         what: t("app.items.workflow.moved.finished", {
           ...place,
           outcome: isolate(step ? outcomeName(t, step, outcome) : outcome),
         }),
       };
     }
+    case "failed":
+      return { who: doer, what: t("app.items.workflow.moved.failed", place) };
     default:
       return {
         who: person(move.actorId),
@@ -763,12 +769,13 @@ function OpenStep(props: {
   busy: boolean;
   onClaim: () => void;
   onRelease: () => void;
+  onAgain: () => void;
   /** Opens the dialog, from the button that was pressed. */
   onAsk: (asked: Asked, from: HTMLElement) => void;
 }) {
   const { t } = useTranslation();
   const { step, open, names, busy } = props;
-  const { claim, release, assign, finish } = open.actions;
+  const { claim, release, assign, finish, again } = open.actions;
   const at = { stepId: open.id, position: open.position };
   const others = (assign ?? []).filter(
     (userId) => !(open.holder?.active && open.holder.userId === userId),
@@ -784,14 +791,30 @@ function OpenStep(props: {
         <p data-waits={open.waits} className="text-sm break-words">
           {t(`app.items.workflow.waits.${open.waits}`)}
         </p>
+      ) : step.performer === null ? (
+        <p data-working className="text-sm break-words">
+          {t("app.items.workflow.working")}
+        </p>
       ) : null}
+      {open.failure === null ? null : open.failure.note === null ? (
+        <p className="text-sm text-muted-foreground">
+          {t("app.items.workflow.failure.none")}
+        </p>
+      ) : (
+        <Note text={open.failure.note} />
+      )}
       {assign?.length === 0 ? (
         <p className="text-sm text-muted-foreground">
           {t("app.items.workflow.assign.nobody")}
         </p>
       ) : null}
-      {claim || release || others.length > 0 || finish.length > 0 ? (
+      {claim || release || again || others.length > 0 || finish.length > 0 ? (
         <div data-workflow-actions className="flex flex-wrap gap-2 pbs-1">
+          {again ? (
+            <Button disabled={busy} data-again onClick={props.onAgain}>
+              {t("app.items.workflow.again")}
+            </Button>
+          ) : null}
           {claim ? (
             <Button disabled={busy} data-claim onClick={props.onClaim}>
               {t("app.items.workflow.claim")}
@@ -957,12 +980,14 @@ export function ItemWorkflow(props: {
             </p>
             <p data-ended-by className="text-sm text-muted-foreground">
               <bdi>
-                {run.end.userId === null
-                  ? t("app.items.workflow.removed_account")
-                  : run.end.userId === names.viewerId
-                    ? t("app.items.history.you")
-                    : (names.people.get(run.end.userId) ??
-                      t("app.items.history.member"))}
+                {run.end.system
+                  ? t("app.items.workflow.system")
+                  : run.end.userId === null
+                    ? t("app.items.workflow.removed_account")
+                    : run.end.userId === names.viewerId
+                      ? t("app.items.history.you")
+                      : (names.people.get(run.end.userId) ??
+                        t("app.items.history.member"))}
               </bdi>
               {t("app.items.list.separator")}
               {formatMoment(locale, run.end.at)}
@@ -1010,9 +1035,16 @@ export function ItemWorkflow(props: {
                   </span>
                   <StepTitle page={step.page}>{name}</StepTitle>
                   {current ? (
-                    <Badge variant="accent">
-                      {t("app.items.workflow.now")}
-                    </Badge>
+                    <>
+                      <Badge variant="accent">
+                        {t("app.items.workflow.now")}
+                      </Badge>
+                      {open?.failure ? (
+                        <Badge data-failed>
+                          {t("app.items.workflow.failed")}
+                        </Badge>
+                      ) : null}
+                    </>
                   ) : run.state === "rejected" && at === "here" ? (
                     <Badge>{t("app.items.workflow.rejected")}</Badge>
                   ) : at === "skipped" ? (
@@ -1042,6 +1074,13 @@ export function ItemWorkflow(props: {
                     onRelease={() =>
                       void change(() =>
                         api(workflowRunRoutes.releaseWorkflowStep, {
+                          params: params(open.id),
+                        }),
+                      )
+                    }
+                    onAgain={() =>
+                      void change(() =>
+                        api(workflowRunRoutes.runWorkflowStepAgain, {
                           params: params(open.id),
                         }),
                       )

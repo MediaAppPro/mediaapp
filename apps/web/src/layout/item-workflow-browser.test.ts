@@ -456,6 +456,39 @@ describe("the workflow on the item page", () => {
     }, 180_000);
   }
 
+  for (const [lng, width] of [
+    ["en", 1280],
+    ["ar", 390],
+  ] as const) {
+    it(`runs a failed step again with the keyboard alone, in ${lng}`, async () => {
+      const text = messages[lng] ?? {};
+      const none = text["app.items.workflow.failure.none"] ?? "";
+      const query = `page=item-workflow-failed&lng=${lng}`;
+      await opened(query, width, async (page) => {
+        const step = page.locator('[data-workflow-step="4"]');
+        expect(await step.locator("[data-failed]").count()).toBe(1);
+        expect(plain(await step.locator("[data-note]").textContent())).toMatch(
+          /^The shelf “North” is full/,
+        );
+        await reach(page, "[data-again]");
+        await press(page);
+        // It fails once more, now without a reason.
+        await step.getByText(none).waitFor();
+        await arrived(page, 4);
+        expect(await step.locator("[data-note]").count()).toBe(0);
+        await reach(page, "[data-again]");
+        await press(page);
+        await page.locator("[data-workflow=done]").waitFor();
+        expect(
+          plain(await page.locator("[data-ended-by] bdi").textContent()),
+        ).toBe(text["app.items.workflow.system"]);
+        await page.waitForFunction(() =>
+          document.activeElement?.matches("[data-workflow-here]"),
+        );
+      });
+    }, 60_000);
+  }
+
   it("keeps the keyboard at the step when the server is not reached", async () => {
     await opened("page=item-workflow&trouble=offline", 1280, async (page) => {
       await reach(page, "[data-claim]");

@@ -29,4 +29,8 @@ export type {
 } from "./modules/manifest.ts";
 export { moduleContext } from "./modules/context.ts";
 export { defineWorkflowStep } from "./workflows/steps.ts";
-export type { WorkflowStepType } from "./workflows/steps.ts";
+export type {
+  SystemStep,
+  SystemStepHandler,
+  WorkflowStepType,
+} from "./workflows/steps.ts";

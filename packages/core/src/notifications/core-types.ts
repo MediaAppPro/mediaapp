@@ -19,6 +19,9 @@ import { CORE_ID } from "../modules/core-permissions.ts";
  *   with the note of whoever returned it in `params.note`;
  * - `workflow_team_waiting`: a step waits for the recipient's team;
  * - `workflow_needs_manager`: nobody does a step until a manager chooses;
+ * - `workflow_step_failed`: a step could not be done, with the reason in
+ *   `params.note`, unless its module gave none; a manager runs it again or
+ *   goes past it;
  * - `workflow_step_taken`: an exception took the recipient's step, with its
  *   reason in `params.note`;
  * - `workflow_ended`: the workflow of an item they created is done, rejected
@@ -26,7 +29,8 @@ import { CORE_ID } from "../modules/core-permissions.ts";
  *
  * They belong to the organization, as items do: every member can open every
  * item, so whoever can act is told, whatever the item's home workspace. Only
- * `workflow_needs_manager` is about that workspace, whose managers choose.
+ * `workflow_needs_manager` and `workflow_step_failed` are about that workspace,
+ * whose managers act.
  */
 export const CORE_NOTIFICATIONS: Readonly<
   Record<string, NotificationTypeDeclaration>
@@ -36,6 +40,7 @@ export const CORE_NOTIFICATIONS: Readonly<
   workflow_item_returned: { default: "on", scope: "organization" },
   workflow_team_waiting: { default: "on", scope: "organization" },
   workflow_needs_manager: { default: "on", scope: "workspace" },
+  workflow_step_failed: { default: "on", scope: "workspace" },
   workflow_step_taken: { default: "on", scope: "organization" },
   workflow_ended: { default: "on", scope: "organization" },
 };

@@ -92,6 +92,7 @@ from `@mediaapp/core`:
 | `ctx.events.emit`      | Publishes one of the module's events (see below)                     |
 | `ctx.queue(name).add`  | Queues one of the module's own jobs (see below)                      |
 | `ctx.capability(name)` | Another capability, or `undefined` (see below)                       |
+| `ctx.workflows.report` | Reports the outcome of a workflow step of the module (see below)     |
 | `ctx.reads(view)`      | The name of another module's published view, or `null` (see below)   |
 
 Every permission declares its `scope`, `organization` or `workspace`; a
@@ -318,12 +319,66 @@ export default defineModule({ id: "projects", workflowSteps: [freeStep] });
   `<name>.settings.<field>`, such as `projects.steps.free.settings.label`, and an
   option's is `<name>.settings.<field>.<option>`; without one, the bare name is
   shown.
+- **`run`** does the step, for one with `performedBy: "system"`, which must have it. A
+  step a person performs has none.
 - **`outcomes`** are lower-case snake, at least one. Every step type can also
   report `failed`; do not list it. An outcome's button on the item page has the
   message `<name>.outcomes.<outcome>`, such as `projects.steps.free.outcomes.done`;
   without one, the bare outcome is shown.
 - **`page`** is optional: the module's page that lists the items waiting at the
   step, under `/<id>`. The item page links to it from the step.
+
+### Reporting an outcome
+
+`ctx.workflows.report` finishes a step of one of the module's own types. Here with the
+module's own change, in one transaction:
+
+```ts
+await ctx.db.tx(async (tx) => {
+  await tx.update(edits).set({ done: true }).where(eq(edits.itemId, itemId));
+  await ctx.workflows.report({ itemId, stepId, outcome: "done", note }, tx);
+});
+```
+
+- Without `tx` it opens a transaction of its own, and calling it that way inside
+  `ctx.db.tx` throws.
+- `stepId` comes with the item's workflow (`step.id`), or from `run`.
+- A step a person performs is reported for the user of the request, who must hold it.
+  An event handler or a job names the person in `userId`.
+- `outcome: "failed"` needs a `note` that says why. The item waits at the step until a
+  manager runs it again or goes past it.
+- A refusal is an error with one of the [codes](/docs/workflows#api-routes) of a step.
+  Besides those, a step of another module's type is `error.workflow.step_not_declared`,
+  and a module that is off gets `error.module.disabled`.
+
+### A step the system performs
+
+```ts
+const copyStep = defineWorkflowStep({
+  id: "copy",
+  name: "projects.steps.copy",
+  performedBy: "system",
+  settings: z.strictObject({ shelf: z.string().max(100) }),
+  outcomes: ["copied"],
+  async run(ctx, { itemId, stepId, settings }) {
+    const problem = await copyTo(String(settings.shelf), itemId);
+    await ctx.workflows.report(
+      problem
+        ? { itemId, stepId, outcome: "failed", note: problem }
+        : { itemId, stepId, outcome: "copied" },
+    );
+  },
+});
+```
+
+- `run` is called when an item reaches the step. It works as a job does: with no user
+  and no transaction open, and with the item's home workspace as `ctx.workspace`.
+- For long work, let `run` queue a job of the module, and report from that.
+- It may be called more than once for the same `stepId`: make the work safe to repeat.
+- When it throws, it is tried again, five times in all. Then the step has failed, and
+  the page says that the module gave no reason.
+- While the module is off or the item is in the trash, `run` is not called and a report is
+  refused. It is called again once the module is on or the item is restored.
 
 A malformed declaration stops the API at startup, with a message that names the
 step. An organization can use core's own steps, `core/create` and `core/approve`,

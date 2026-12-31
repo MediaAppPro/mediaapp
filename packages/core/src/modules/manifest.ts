@@ -11,6 +11,7 @@ import {
   STARTING_WORKSPACE_ROLES,
   type SettingsSchema,
   TEAMS_CAPABILITY,
+  type WorkflowReport,
   settingsSchemaProblems,
 } from "@mediaapp/shared";
 import type { Transaction } from "../db/client.ts";
@@ -140,6 +141,17 @@ export interface ModuleContext {
    * turned the type off or muted the `groupKey`. Returns the source id.
    */
   notify(type: string, input: NotifyInput): Promise<string>;
+  readonly workflows: {
+    /**
+     * Tells core that a step of one of this module's own step types is
+     * finished, with one of the type's outcomes, or `failed` with the reason
+     * in `note` (section 14). A step a person performs is reported for the
+     * user, who must hold it; an event handler or a job names them in
+     * `userId`. Transaction-safe: inside `ctx.db.tx` give it `tx`, and it
+     * commits or rolls back with the module's own changes.
+     */
+    report(report: WorkflowReport, tx?: object): Promise<void>;
+  };
   readonly settings: {
     /**
      * This module's settings for the organization: defaults applied, secrets

@@ -393,6 +393,13 @@
       "when": 1798650282864,
       "tag": "0055_workflow_exceptions_rls",
       "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "7",
+      "when": 1798711028746,
+      "tag": "0056_workflow_failed_steps",
+      "breakpoints": true
     }
   ]
 }

@@ -214,6 +214,7 @@ function fakeApi(notifications: Notification[], calls: unknown[][] = []): Api {
             "item_returned",
             "team_waiting",
             "needs_manager",
+            "step_failed",
             "step_taken",
             "ended",
           ].map((type) => ({
@@ -529,6 +530,7 @@ describe("notifications about a workflow", () => {
     about(8, "ended", { state: "cancelled", note }),
     // How a newer server may say it ended.
     about(9, "ended", { state: "archived" }),
+    about(10, "step_failed", { step: 6, note }),
   ];
   const lines: Record<Locale, string[]> = {
     en: [
@@ -541,6 +543,7 @@ describe("notifications about a workflow", () => {
       "Zainab Mostafavi rejected “Lighting plan”",
       "Zainab Mostafavi cancelled the workflow of “Lighting plan”",
       "The workflow of “Lighting plan” ended",
+      "Step 6 failed in “Lighting plan”, and waits for you",
     ],
     ar: [
       "الخطوة 2 في «Lighting plan» لديك الآن",
@@ -552,6 +555,7 @@ describe("notifications about a workflow", () => {
       "رفض Zainab Mostafavi «Lighting plan»",
       "ألغى Zainab Mostafavi سير عمل «Lighting plan»",
       "انتهى سير عمل «Lighting plan»",
+      "فشلت الخطوة 6 في «Lighting plan»، وهي تنتظرك",
     ],
   };
 
@@ -562,10 +566,10 @@ describe("notifications about a workflow", () => {
       );
       for (const line of lines[locale]) expect(html).toContain(`>${line}<`);
       // Under the line, so that a long title does not hide it.
-      expect(html.match(/data-slot="note"/g)).toHaveLength(4);
+      expect(html.match(/data-slot="note"/g)).toHaveLength(5);
       expect(
         html.match(/>The &lt;b&gt;sound&lt;\/b&gt; is low<\/bdi>/g),
-      ).toHaveLength(4);
+      ).toHaveLength(5);
     });
   }
 
@@ -834,12 +838,13 @@ describe("the notification settings", () => {
       "An item came back to you in its workflow",
       "A workflow step waits for your team",
       "A workflow step waits for a manager to choose who does it",
+      "A workflow step failed, and waits for a manager",
       "A workflow step was taken from you",
       "The workflow of an item you created ended",
     ]) {
       expect(html).toContain(`>${label}<`);
     }
-    expect(html.match(/data-slot="switch"/g)).toHaveLength(8);
+    expect(html.match(/data-slot="switch"/g)).toHaveLength(9);
     // Every type can be turned off: none of the switches is disabled.
     expect(html).not.toContain(' data-disabled=""');
     expect(html).not.toContain('aria-disabled="true"');
