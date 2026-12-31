@@ -11,7 +11,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { I18nextProvider, useTranslation } from "react-i18next";
 import { type Api, ApiError } from "./api.ts";
 import type { ErrorIds, ErrorSink } from "./error-forwarder.ts";
-import { errorMessage } from "./explain.ts";
+import { errorMessage, notDownloaded } from "./explain.ts";
 import { loadModuleMessages } from "./i18n.ts";
 import { directionOf } from "./locale.ts";
 import { EntryPage } from "./pages/entry.tsx";
@@ -78,16 +78,21 @@ export function App(props: { i18n: i18n; router: AppRouter }) {
 }
 
 /**
- * Shown when the app could not find out who is signed in. When the server's
- * answer, or its silence, is known, it says that; otherwise it does not
- * guess at the reason.
+ * Shown when the app could not find out who is signed in, or could not open.
+ * When the server's answer, or its silence, is known, it says that, and when
+ * a part of the app did not arrive it names the connection; otherwise it
+ * does not guess at the reason.
  */
 function LoadFailed(props: { error?: unknown; onRetry: () => void }) {
   const { t } = useTranslation();
   const description =
     props.error instanceof ApiError
       ? t("app.load_failed.reason", { reason: errorMessage(t, props.error) })
-      : t("app.load_failed");
+      : t(
+          notDownloaded(props.error)
+            ? "app.load_failed.download"
+            : "app.load_failed",
+        );
   return (
     <EntryPage title={t("app.name")} description={description}>
       <Button variant="secondary" onClick={props.onRetry}>

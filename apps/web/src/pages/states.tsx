@@ -5,7 +5,7 @@ import { Button } from "@mediaapp/ui";
 import { useRouter } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { ApiError } from "../api.ts";
-import { errorMessage } from "../explain.ts";
+import { errorMessage, notDownloaded } from "../explain.ts";
 import { Failure } from "./entry.tsx";
 
 /**
@@ -36,7 +36,13 @@ export function Failed({ error }: { error: unknown }) {
   return (
     <>
       <Failure>
-        {answered ? errorMessage(t, error) : t("app.page_failed")}
+        {answered
+          ? errorMessage(t, error)
+          : t(
+              notDownloaded(error)
+                ? "app.page_failed.download"
+                : "app.page_failed",
+            )}
       </Failure>
       <div>
         <Button

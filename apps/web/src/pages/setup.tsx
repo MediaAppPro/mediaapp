@@ -256,6 +256,14 @@ export function Setup(props: {
                 type="submit"
                 disabled={submitting}
                 aria-busy={submitting}
+                // Pressed with the short name empty, it leaves the focus in
+                // the form: leaving the field would fill the suggestion in,
+                // and send a short name the person took out and never saw.
+                onMouseDown={(event) => {
+                  if (form.getFieldValue("organization.slug") === "") {
+                    event.preventDefault();
+                  }
+                }}
               >
                 {t(submitting ? "app.setup.submitting" : "app.setup.submit")}
               </Button>
