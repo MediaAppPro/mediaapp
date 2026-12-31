@@ -36,9 +36,11 @@ import {
   CornerLeftUpIcon,
   type LucideIcon,
   MaximizeIcon,
+  MinimizeIcon,
   PlusIcon,
   ZoomInIcon,
   ZoomOutIcon,
+  createLucideIcon,
 } from "lucide-react";
 import {
   type KeyboardEvent,
@@ -288,6 +290,18 @@ function ReturnLine(props: EdgeProps<ReturnEdge>) {
 const nodeTypes = { step: StepBox };
 const edgeTypes = { return: ReturnLine };
 
+/**
+ * As wide as there is room for: an arrow from edge to edge. The library's own
+ * icons with four corners all say full screen.
+ */
+const FitIcon = createLucideIcon("fit", [
+  ["path", { d: "M3 5v14", key: "start" }],
+  ["path", { d: "M21 5v14", key: "end" }],
+  ["path", { d: "M7 12h10", key: "across" }],
+  ["path", { d: "m10 9-3 3 3 3", key: "to-start" }],
+  ["path", { d: "m14 9 3 3-3 3", key: "to-end" }],
+]);
+
 /** What a line says is in the boxes: their order, and where one returns to. */
 const LINE = {
   domAttributes: { "aria-hidden": true },
@@ -336,15 +350,18 @@ export default function WorkflowCanvas(props: {
   onAdd: (type: string, after: string) => void;
   /** The heading of the form of the step just added. */
   added: () => HTMLElement | null;
+  /** Whether the canvas and the form fill the screen. */
+  fullScreen: boolean;
+  onFullScreen: () => void;
 }) {
   const { t } = useTranslation();
-  const { steps, data, problems, chosen } = props;
+  const { steps, data, problems, chosen, fullScreen } = props;
   const rtl = useDirection() === "rtl";
   const id = useId();
   const root = useRef<HTMLDivElement>(null);
   const flow = useRef<ReactFlowInstance<StepNode> | null>(null);
-  /** How wide the canvas was when it was last looked at. */
-  const across = useRef(0);
+  /** How large the canvas was when it was last looked at. */
+  const was = useRef({ width: 0, height: 0 });
   /** Whether a mouse or a finger is what gives the focus now. */
   const pressed = useRef(false);
   // As the library measured them: a box that changes keeps its lines.
@@ -436,17 +453,19 @@ export default function WorkflowCanvas(props: {
   };
 
   /**
-   * The library holds the left edge when the width changes; what is read
-   * from the right holds the right one.
+   * The library holds the top left corner when the size changes. What is
+   * read from the right holds the right edge, and the middle stays in the
+   * middle.
    */
   const settle = () => {
-    const { width } = size();
-    const change = width - across.current;
-    across.current = width;
-    if (!rtl || change === 0 || !flow.current) return;
+    const now = size();
+    const x = rtl ? now.width - was.current.width : 0;
+    const y = (now.height - was.current.height) / 2;
+    was.current = now;
+    if ((x === 0 && y === 0) || !flow.current) return;
     root.current?.removeAttribute("data-glide");
     const view = flow.current.getViewport();
-    void flow.current.setViewport({ ...view, x: view.x + change });
+    void flow.current.setViewport({ ...view, x: view.x + x, y: view.y + y });
   };
 
   /** Moves a step into view, or the button after it. */
@@ -484,7 +503,7 @@ export default function WorkflowCanvas(props: {
   const chosenX = layout.boxes.find(({ key }) => key === chosen)?.x;
   useEffect(() => {
     if (chosen !== null) latest.current.show(chosen, "box");
-  }, [chosen, chosenX]);
+  }, [chosen, chosenX, fullScreen]);
   useEffect(() => {
     const observer = new ResizeObserver(() => latest.current.settle());
     if (root.current) observer.observe(root.current);
@@ -516,12 +535,19 @@ export default function WorkflowCanvas(props: {
   const controls: [string, LucideIcon, () => void][] = [
     ["in", ZoomInIcon, () => zoom("zoomIn")],
     ["out", ZoomOutIcon, () => zoom("zoomOut")],
-    ["fit", MaximizeIcon, () => go(whole())],
+    ["fit", FitIcon, () => go(whole())],
+    fullScreen
+      ? ["leave", MinimizeIcon, props.onFullScreen]
+      : ["full", MaximizeIcon, props.onFullScreen],
   ];
 
   return (
-    <div className="flex flex-col gap-2">
-      <Card className="block-120 max-block-[70dvh] p-0">
+    <div
+      className={`flex flex-col gap-2 ${fullScreen ? "min-block-0 flex-1" : ""}`}
+    >
+      <Card
+        className={`p-0 ${fullScreen ? "min-block-0 flex-1" : "block-120 max-block-[70dvh]"}`}
+      >
         <EditingContext value={editing}>
           <ReactFlow
             // The other direction is another drawing, seen from its start.
@@ -557,8 +583,8 @@ export default function WorkflowCanvas(props: {
             onInit={(instance) => {
               flow.current = instance;
               const view = whole();
-              const { width } = size();
-              across.current = width;
+              was.current = size();
+              const { width } = was.current;
               // Text and buttons start at their own size, never smaller.
               void instance.setViewport(
                 view.zoom === 1
@@ -609,10 +635,12 @@ export default function WorkflowCanvas(props: {
               dir={rtl ? "rtl" : "ltr"}
               className="flex rounded-full bg-card shadow-lift inset-shadow-rim in-data-[surface=shell]:bg-well"
             >
-              {controls.map(([name, Icon, act]) => {
+              {controls.map(([name, Icon, act], index) => {
                 const label = t(`app.workflow.canvas.${name}`);
                 return (
-                  <Tooltip key={name}>
+                  // By its place: the last stays the same button, with the
+                  // focus on it, when it turns into the way back.
+                  <Tooltip key={index}>
                     <TooltipTrigger
                       render={
                         <Button

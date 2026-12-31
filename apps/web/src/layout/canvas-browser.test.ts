@@ -19,6 +19,11 @@ import {
 } from "./canvas.ts";
 import { focusedText, plain, reach } from "./keyboard.ts";
 
+const TITLE = `${BOX} [data-step-title]`;
+const FORM = "section[data-step-form]";
+const MENU = '[data-slot="dropdown-menu-content"]';
+const FULL = "[data-full-screen]";
+
 const root = fileURLToPath(new URL("../..", import.meta.url));
 const messages: Record<string, Record<string, string>> = {
   en: english,
@@ -420,5 +425,172 @@ describe("the canvas of a workflow definition", () => {
         await page.route(/workflow-canvas\.tsx/, (route) => route.abort());
       },
     );
+  }, 60_000);
+
+  for (const lng of ["en", "ar"] as const) {
+    for (const way of ["mouse", "keyboard"] as const) {
+      it(`shows everything and fills the screen, with the ${way}, in ${lng}`, async () => {
+        const say = lng === "ar" ? arabic : english;
+        await opened("workflow-canvas-long", { lng }, async (page) => {
+          const button = (name: "fit" | "full" | "leave") =>
+            page.getByRole("button", {
+              name: say[`app.workflow.canvas.${name}`],
+              exact: true,
+            });
+          const press = async (name: "fit" | "full" | "leave") => {
+            if (way === "mouse") await button(name).click();
+            else {
+              await reach(page, `[data-canvas-control=${name}]`);
+              await page.keyboard.press("Enter");
+            }
+          };
+          const covers = () =>
+            page.evaluate((selector) => {
+              const area = document.querySelector(selector);
+              if (!area) return false;
+              const { x, y, width, height } = area.getBoundingClientRect();
+              return (
+                x === 0 &&
+                y === 0 &&
+                width === innerWidth &&
+                height === innerHeight
+              );
+            }, FULL);
+          const allIn = async () => {
+            const { boxes, canvas } = await places(page);
+            return boxes.every((box) => inside(box, canvas));
+          };
+
+          // Two buttons that do not look alike.
+          const drawing = (name: "fit" | "full") =>
+            button(name).locator("svg").innerHTML();
+          expect(await drawing("fit")).not.toBe(await drawing("full"));
+
+          expect(await allIn()).toBe(false);
+          await press("fit");
+          expect(await allIn()).toBe(true);
+          expect(await covers()).toBe(false);
+
+          const before = (await places(page)).canvas;
+          await press("full");
+          await page.locator(FULL).waitFor();
+          expect(await covers()).toBe(true);
+          const wide = (await places(page)).canvas;
+          expect(wide.width).toBeGreaterThan(before.width);
+          expect(wide.height).toBeGreaterThan(before.height);
+          // The same button, now the way back, with the focus on it.
+          expect(
+            await button("leave").evaluate(
+              (element) => element === document.activeElement,
+            ),
+          ).toBe(true);
+
+          // The form opens beside it, on the screen too.
+          await press("fit");
+          if (way === "mouse") await page.locator(TITLE).nth(1).click();
+          else {
+            await reach(page, `${BOX} [data-step-title]`, "Shift+Tab");
+            await page.keyboard.press("Enter");
+          }
+          await page.locator(`${FULL} ${FORM}`).waitFor();
+
+          // Nothing outside is reached, in either direction, past both ends.
+          for (const key of ["Tab", "Shift+Tab"]) {
+            const seen = new Set<string>();
+            for (let presses = 0; presses < 45; presses++) {
+              await page.keyboard.press(key);
+              seen.add(
+                await page.evaluate(
+                  ([full, form]) => {
+                    const at = document.activeElement;
+                    if (!at?.closest(full)) return `outside: ${at?.outerHTML}`;
+                    return at.closest(form) ? "form" : "canvas";
+                  },
+                  [FULL, FORM] as const,
+                ),
+              );
+            }
+            expect([...seen].sort()).toEqual(["canvas", "form"]);
+          }
+
+          // Escape leaves it, from inside the form too. The form stays open.
+          await page.locator(`${FORM} [data-close]`).focus();
+          await page.keyboard.press("Escape");
+          await page.locator(FULL).waitFor({ state: "detached" });
+          expect(await page.locator(FORM).count()).toBe(1);
+          expect((await places(page)).canvas.height).toBe(before.height);
+          expect(await page.evaluate(() => document.fullscreenElement)).toBe(
+            null,
+          );
+          // The rest of the page is there again.
+          await reach(page, "[data-save]");
+
+          // The button leaves it as well.
+          await press("full");
+          await page.locator(FULL).waitFor();
+          await press("leave");
+          await page.locator(FULL).waitFor({ state: "detached" });
+          await page.locator("[data-save]").click({ trial: true });
+        });
+      }, 60_000);
+    }
+  }
+
+  it("fills the window where the browser has no full screen, and leaves with the browser", async () => {
+    await opened("workflow-canvas", {}, async (page) => {
+      await page.locator("[data-canvas-control=full]").click();
+      await page.waitForFunction(() => document.fullscreenElement !== null);
+      // The browser's own way out: its Escape never reaches the page.
+      await page.evaluate(() => document.exitFullscreen());
+      await page.locator(FULL).waitFor({ state: "detached" });
+
+      await page.evaluate(() => {
+        Object.defineProperty(document.documentElement, "requestFullscreen", {
+          value: undefined,
+        });
+      });
+      await page.locator("[data-canvas-control=full]").click();
+      await page.locator(FULL).waitFor();
+      expect(await page.locator(FULL).boundingBox()).toEqual({
+        x: 0,
+        y: 0,
+        width: 1280,
+        height: 844,
+      });
+      // Here Escape is the page's: what is open above the area closes first.
+      await page.locator("[data-add-step]").first().focus();
+      await page.keyboard.press("Enter");
+      await page.locator(`${MENU} [role^=menuitem]`).first().waitFor();
+      await page.keyboard.press("Escape");
+      await page.locator(MENU).waitFor({ state: "detached" });
+      expect(await page.locator(FULL).count()).toBe(1);
+      await page.keyboard.press("Escape");
+      await page.locator(FULL).waitFor({ state: "detached" });
+    });
+  }, 60_000);
+
+  it("keeps the navigation out of reach when the window grows on the way to full screen", async () => {
+    await opened("workflow-canvas", { width: 1000 }, async (page) => {
+      const reachable = () =>
+        page.evaluate(
+          () =>
+            [...document.querySelectorAll("nav, nav a, nav button")].filter(
+              (element) =>
+                element.checkVisibility() && !element.closest("[inert]"),
+            ).length,
+        );
+      await page.locator("[data-canvas-control=full]").click();
+      await page.locator(FULL).waitFor();
+      expect(await reachable()).toBe(0);
+      await page.setViewportSize({ width: 1600, height: 844 });
+      await page.waitForFunction(
+        () => document.querySelector("main[data-surface=shell]") === null,
+      );
+      expect(await page.locator(FULL).count()).toBe(1);
+      expect(await reachable()).toBe(0);
+      await page.keyboard.press("Escape");
+      await page.locator(FULL).waitFor({ state: "detached" });
+      expect(await reachable()).toBeGreaterThan(0);
+    });
   }, 60_000);
 });
