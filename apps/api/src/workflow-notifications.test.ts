@@ -883,7 +883,7 @@ describe("notifications about a workflow", () => {
       done(
         "Ann",
         "PUT",
-        "/api/notifications/types/core.workflow_team_waiting",
+        "/api/notifications/types/core.workflow_team_waiting/channels/inbox",
         { enabled },
       );
     await setting(false);
@@ -916,9 +916,14 @@ describe("notifications about a workflow", () => {
       "/api/notifications/types",
     );
     expect(
-      (listed as { type: string; enabled: boolean }[])
+      (
+        listed as {
+          type: string;
+          settings: { inbox: { enabled: boolean } };
+        }[]
+      )
         .filter(({ type }) => type.startsWith("core.workflow_"))
-        .map(({ type, enabled }) => [type.slice(14), enabled]),
+        .map(({ type, settings }) => [type.slice(14), settings.inbox.enabled]),
     ).toEqual([
       ["step_given", true],
       ["item_returned", true],

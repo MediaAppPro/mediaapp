@@ -187,20 +187,26 @@ export {
   addNotificationMute,
   countUnreadNotifications,
   listNotificationMutes,
-  listNotificationTypes,
   listNotifications,
   markAllNotificationsRead,
   markNotificationsRead,
   removeNotificationMute,
-  setNotificationPreference,
 } from "./notifications/inbox.ts";
 export type {
   InboxPage,
   InboxQuery,
   NotificationMute,
-  NotificationTypeSetting,
   Recipient,
 } from "./notifications/inbox.ts";
+export {
+  listNotificationRules,
+  listNotificationSettings,
+  setEmailFrequency,
+  setNotificationPreference,
+  setNotificationRule,
+} from "./notifications/settings.ts";
+export { NOTIFICATION_CHANNELS } from "./notifications/channels.ts";
+export type { NotificationChannel } from "./notifications/channels.ts";
 export { CORE_NOTIFICATIONS } from "./notifications/core-types.ts";
 export {
   addTeamMembers,

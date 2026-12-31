@@ -71,6 +71,7 @@ const ADMIN_PAGES = [
   "/settings/roles",
   "/settings/workflows",
   "/settings/modules",
+  "/settings/notifications",
   "/settings/access-history",
   "/settings/email",
 ];

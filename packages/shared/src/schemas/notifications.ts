@@ -1,5 +1,7 @@
 // The in-app inbox: what a module sends with `ctx.notify`, and the routes a
-// signed-in user reads notifications, preferences and mutes with (#92).
+// signed-in user reads notifications, preferences and mutes with (#92); and
+// the channels a notification can take, with what the organization and each
+// person choose for them (#202).
 import * as z from "zod";
 import { id, timestamp } from "./common.ts";
 import { moduleId } from "./modules.ts";
@@ -141,14 +143,54 @@ export const notificationCursor = z
 export const NOTIFICATION_PAGE_MAX = 100;
 
 const count = z.number().int().nonnegative();
-const preference = z.enum(["on", "off"]);
 
-/** A type the user can turn on or off, with their current setting. */
-const notificationTypeSetting = z.object({
-  type: notificationType,
-  moduleId,
-  default: preference,
+/**
+ * A way a notification reaches people: `inbox`, `email`. The server says
+ * which there are, and a page draws a column for each it is given, so this
+ * is not an enum: a channel added later needs no change here.
+ */
+export const notificationChannel = z
+  .string()
+  .max(32)
+  .regex(/^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/);
+
+/**
+ * What the organization decides for one type in one channel (#202):
+ *
+ * - `on`: on by default, and a person may turn it off;
+ * - `optional`: off by default, and a person may turn it on;
+ * - `required`: always on, and a person cannot change it;
+ * - `off`: sent to nobody, and a person cannot change it.
+ */
+export const NOTIFICATION_RULES = [
+  "on",
+  "optional",
+  "required",
+  "off",
+] as const;
+export const notificationRule = z.enum(NOTIFICATION_RULES);
+export type NotificationRule = z.infer<typeof notificationRule>;
+
+/** How email reaches a person: one for each notification, or a summary. */
+export const EMAIL_FREQUENCIES = ["each", "daily", "weekly"] as const;
+export const emailFrequency = z.enum(EMAIL_FREQUENCIES);
+export type EmailFrequency = z.infer<typeof emailFrequency>;
+
+/** One type in one channel, as it is for the signed-in user. */
+const channelSetting = z.object({
   enabled: z.boolean(),
+  /** The organization decided it: the user cannot change it. */
+  fixed: z.boolean(),
+});
+export type ChannelSetting = z.infer<typeof channelSetting>;
+
+/** The channels there are, in the order of their columns. */
+const channels = z.array(notificationChannel);
+
+/** A type and a channel, as the routes that set one name them. */
+const typeInChannel = z.strictObject({
+  type: notificationType,
+  channel: notificationChannel,
 });
 
 const mute = z.object({ groupKey: z.string(), createdAt: timestamp });
@@ -214,23 +256,76 @@ export const notificationRoutes = defineRoutes({
     schema: { response: { 200: z.object({ count }) } },
   },
 
+  // What the user receives, and how email reaches them.
   listNotificationTypes: {
     method: "GET",
     url: "/api/notifications/types",
     schema: {
       response: {
-        200: z.object({ types: z.array(notificationTypeSetting) }),
+        200: z.object({
+          channels,
+          types: z.array(
+            z.object({
+              type: notificationType,
+              moduleId,
+              /** By channel: every one of `channels`. */
+              settings: z.record(notificationChannel, channelSetting),
+            }),
+          ),
+          emailFrequency,
+        }),
       },
     },
   },
 
+  // Refused with `error.notification.fixed` where the organization decided.
   setNotificationPreference: {
     method: "PUT",
-    url: "/api/notifications/types/:type",
+    url: "/api/notifications/types/:type/channels/:channel",
     schema: {
-      params: z.strictObject({ type: notificationType }),
+      params: typeInChannel,
       body: z.strictObject({ enabled: z.boolean() }),
-      response: { 200: notificationTypeSetting },
+      response: { 200: channelSetting },
+    },
+  },
+
+  setEmailFrequency: {
+    method: "PUT",
+    url: "/api/notifications/email-frequency",
+    schema: {
+      body: z.strictObject({ emailFrequency }),
+      response: { 200: z.object({ emailFrequency }) },
+    },
+  },
+
+  // The organization's rules, for its owners and admins.
+  listNotificationRules: {
+    method: "GET",
+    url: "/api/organizations/current/notification-rules",
+    schema: {
+      response: {
+        200: z.object({
+          channels,
+          types: z.array(
+            z.object({
+              type: notificationType,
+              moduleId,
+              /** By channel: every one of `channels`. */
+              rules: z.record(notificationChannel, notificationRule),
+            }),
+          ),
+        }),
+      },
+    },
+  },
+
+  setNotificationRule: {
+    method: "PUT",
+    url: "/api/organizations/current/notification-rules/:type/channels/:channel",
+    schema: {
+      params: typeInChannel,
+      body: z.strictObject({ rule: notificationRule }),
+      response: { 200: z.object({ rule: notificationRule }) },
     },
   },
 

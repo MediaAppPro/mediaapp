@@ -12,6 +12,7 @@ import {
   WORKFLOW_PERMISSIONS,
   WORKSPACE_PERMISSIONS,
   LOCALES,
+  type NotificationRule,
   type SessionUser,
   accountRoutes,
   emailRoutes,
@@ -62,7 +63,8 @@ import {
 } from "./items.ts";
 import {
   mutes,
-  notificationTypes,
+  notificationRules,
+  notificationSettings,
   notifications,
   notificationsIn,
 } from "./notifications.ts";
@@ -187,6 +189,9 @@ const moduleStates: ModuleState[] = [
   { id: "notes", enabled: true, parked: { expire: 0, resume: 0, hold: 0 } },
   { id: "billing", enabled: false, parked: { expire: 2, resume: 5, hold: 0 } },
 ];
+
+/** Whether the choice that `?save=` makes fail has been made. */
+let failedOnce = false;
 
 /** The server, made up: it answers, never answers, or refuses. */
 function fakeApi(mode: "answer" | "wait" | "fail"): Api {
@@ -468,13 +473,44 @@ function fakeApi(mode: "answer" | "wait" | "fail"): Api {
       return { count: 1 };
     }
     if (route === notificationRoutes.listNotificationTypes) {
-      return { types: notificationTypes };
+      if (failedOnce && params.get("save") === "lost") {
+        throw new ApiError(0, "error.network.unreachable");
+      }
+      return notificationSettings;
     }
     if (route === notificationRoutes.setNotificationPreference) {
-      const type = (input as { params?: { type?: string } }).params?.type;
-      const enabled = (input as { body?: { enabled?: boolean } }).body?.enabled;
-      const found = notificationTypes.find((one) => one.type === type);
-      return { ...found, enabled };
+      const { body } = input as { body: { enabled: boolean } };
+      // `?save=lost` or `?save=fixed`: the first choice is not saved, and
+      // the server cannot be read either while the connection is lost.
+      const fails = params.get("save");
+      if (fails && !failedOnce) {
+        failedOnce = true;
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        throw fails === "lost"
+          ? new ApiError(0, "error.network.unreachable")
+          : new ApiError(409, "error.notification.fixed");
+      }
+      return { enabled: body.enabled, fixed: false };
+    }
+    if (route === notificationRoutes.setEmailFrequency) {
+      return (input as { body: unknown }).body;
+    }
+    if (route === notificationRoutes.listNotificationRules) {
+      return notificationRules;
+    }
+    if (route === notificationRoutes.setNotificationRule) {
+      if (page === "notification-rules-refused") {
+        throw new ApiError(403, "error.permission.denied");
+      }
+      const { params, body } = input as {
+        params: { type: string; channel: "inbox" | "email" };
+        body: { rule: NotificationRule };
+      };
+      const row = notificationRules.types.find(
+        ({ type }) => type === params.type,
+      );
+      if (row) row.rules = { ...row.rules, [params.channel]: body.rule };
+      return body;
     }
     if (route === notificationRoutes.listMutes) return { mutes };
     if (route === notificationRoutes.addMute) {
@@ -919,8 +955,20 @@ const inside: Partial<Record<LayoutPage, Inside>> = {
   // With several workspaces: each notification's, or "Another workspace".
   "inbox-workspaces": { path: "/inbox", bootstrap: several, api: "answer" },
   "inbox-panel-workspaces": { path: "/", bootstrap: several, api: "answer" },
+  // Some of them decided by the organization, so fixed.
   "notification-settings": {
     path: "/account/notifications",
+    bootstrap: owner(ALL),
+    api: "answer",
+  },
+  "notification-rules": {
+    path: "/settings/notifications",
+    bootstrap: owner(ALL),
+    api: "answer",
+  },
+  // A rule the server refused, with the reason under it (see below).
+  "notification-rules-refused": {
+    path: "/settings/notifications",
     bootstrap: owner(ALL),
     api: "answer",
   },
@@ -1070,6 +1118,12 @@ if (root && app) {
             '[data-slot="dropdown-menu-radio-item"]',
           )[1] ?? null,
       ),
+    );
+  }
+  if (page === "notification-rules-refused") {
+    // The first type's rule for the inbox, from required to on.
+    press("[data-choice=notification-rule]", () =>
+      press("[data-slot=dropdown-menu-radio-item]"),
     );
   }
   if (page === "items-type-refused") {

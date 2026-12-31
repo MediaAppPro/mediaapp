@@ -64,6 +64,10 @@ export function settingsTabs(
       ...(viewer.primaryOwner
         ? [{ to: "/settings/modules", label: t("app.modules.title") }]
         : []),
+      {
+        to: "/settings/notifications",
+        label: t("app.notifications.rules.title"),
+      },
       { to: "/settings/access-history", label: t("app.access.title") },
       ...(viewer.emailSettings
         ? [{ to: "/settings/email", label: t("app.email.title") }]

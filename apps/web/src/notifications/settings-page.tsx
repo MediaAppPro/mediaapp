@@ -1,9 +1,15 @@
 // The signed-in user's notification settings, `/account/notifications`
-// (#92, "Preferences"): the types of every enabled module, grouped by
-// module, each with a switch, and what they muted, each with "Remove".
-// Every type can be turned off. The settings are the user's own, in this
-// organization.
-import { type Notification, notificationRoutes } from "@mediaapp/shared";
+// (#92, #202): the types of every enabled module, each with a switch per
+// channel; how email reaches them; and what they muted, each with "Remove".
+// What the organization decided is shown as fixed, with a line that says so.
+// The settings are the user's own, in this organization.
+import {
+  type ChannelSetting,
+  EMAIL_FREQUENCIES,
+  type EmailFrequency,
+  type Notification,
+  notificationRoutes,
+} from "@mediaapp/shared";
 import {
   Button,
   EmptyState,
@@ -13,6 +19,8 @@ import {
   ItemGroup,
   ItemTitle,
   PageHeader,
+  SegmentedControl,
+  SegmentedControlItem,
   Switch,
   buttonVariants,
   dateTimeFormat,
@@ -22,35 +30,28 @@ import {
   type ErrorComponentProps,
   Link,
   getRouteApi,
+  useRouter,
 } from "@tanstack/react-router";
 import { InboxIcon } from "lucide-react";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { Api } from "../api.ts";
+import { type Api, ApiError } from "../api.ts";
 import { errorMessage } from "../explain.ts";
 import { loadPeople } from "../items/data.ts";
 import { Failure } from "../pages/entry.tsx";
 import { Failed, Loading } from "../pages/states.tsx";
 import { actorName, notificationText } from "./data.ts";
-import {
-  type NotificationKinds,
-  kindOf,
-  messagesOf,
-  shownNotifications,
-} from "./kinds.ts";
+import { type NotificationKinds, shownNotifications } from "./kinds.ts";
+import { NotificationTable, type TypeRow, knownTypes } from "./table.tsx";
 
 const route = getRouteApi("/account/notifications");
 
 /** How many of the latest notifications name what was muted. */
 const NAMING_LIMIT = 100;
 
-/** A type the user can turn off or on, as the page lists it. */
-interface TypeSetting {
-  type: string;
-  moduleId: string;
-  /** The type within its module, for its label. */
-  name: string;
-  enabled: boolean;
+/** A type with what is set for the user in each channel, by its id. */
+interface TypeSetting extends TypeRow {
+  settings: Readonly<Record<string, ChannelSetting>>;
 }
 
 /** A muted object, with the line of the latest notification about it. */
@@ -62,10 +63,17 @@ interface MuteSetting {
 }
 
 export interface NotificationSettingsData {
+  channels: string[];
+  emailFrequency: EmailFrequency;
   types: TypeSetting[];
   mutes: MuteSetting[];
   people: ReadonlyMap<string, string>;
 }
+
+/** What the person chooses on the page. */
+type Chosen = Pick<NotificationSettingsData, "types" | "emailFrequency">;
+/** One choice, applied to the others. */
+type Choose = (current: Chosen) => Chosen;
 
 /**
  * The types the app can show, the mutes, and the latest notifications, so
@@ -75,7 +83,7 @@ export async function loadNotificationSettings(
   api: Api,
   kinds: NotificationKinds,
 ): Promise<NotificationSettingsData> {
-  const [types, mutes, latest, people] = await Promise.all([
+  const [settings, mutes, latest, people] = await Promise.all([
     api(notificationRoutes.listNotificationTypes),
     api(notificationRoutes.listMutes),
     api(notificationRoutes.listNotifications, {
@@ -88,19 +96,9 @@ export async function loadNotificationSettings(
     loadPeople(api),
   ]);
   return {
-    types: types.types.flatMap((setting) => {
-      const known = kindOf(kinds, setting);
-      return known
-        ? [
-            {
-              type: setting.type,
-              moduleId: setting.moduleId,
-              name: known.type,
-              enabled: setting.enabled,
-            },
-          ]
-        : [];
-    }),
+    channels: settings.channels,
+    emailFrequency: settings.emailFrequency,
+    types: knownTypes(kinds, settings.types),
     mutes: mutes.mutes.map((mute) => {
       const about = latest.find((n) => n.groupKey === mute.groupKey);
       return { ...mute, ...(about ? { latest: about } : {}) };
@@ -124,28 +122,35 @@ function Header() {
   );
 }
 
-/** A type's row: its label and its switch. */
-function TypeRow(props: {
-  setting: TypeSetting;
+/** One type in one channel: a switch, or a fixed one that says why. */
+function SettingCell(props: {
+  name: string;
+  setting: ChannelSetting;
   onChange: (enabled: boolean) => void;
 }) {
   const { t } = useTranslation();
-  const label = useId();
-  const { moduleId, name } = props.setting;
-  const { ns, prefix } = messagesOf(moduleId);
+  const reason = useId();
+  const { enabled, fixed } = props.setting;
+  // In the list of a small screen, the switches stand at the end.
   return (
-    <Item role="listitem">
-      <ItemContent>
-        <ItemTitle id={label} className="font-normal whitespace-normal">
-          {t(`${prefix}.notifications.${name}.label`, { ns })}
-        </ItemTitle>
-      </ItemContent>
+    <div className="flex min-inline-0 items-center gap-3 max-lg:flex-row-reverse">
       <Switch
-        aria-labelledby={label}
-        checked={props.setting.enabled}
+        aria-label={props.name}
+        {...(fixed ? { "aria-describedby": reason } : {})}
+        checked={enabled}
+        readOnly={fixed}
         onCheckedChange={props.onChange}
       />
-    </Item>
+      {fixed ? (
+        <p id={reason} className="text-xs text-muted-foreground">
+          {t(
+            enabled
+              ? "app.notifications.settings.fixed.on"
+              : "app.notifications.settings.fixed.off",
+          )}
+        </p>
+      ) : null}
+    </div>
   );
 }
 
@@ -153,29 +158,83 @@ export function NotificationSettings(props: {
   data: NotificationSettingsData;
   api: Api;
   kinds: NotificationKinds;
+  /** Reads the settings again; resolves once the page has them. */
+  reload: () => Promise<void>;
 }) {
   const { t } = useTranslation();
   const locale = useLocale();
   const { api, kinds } = props;
-  const [types, setTypes] = useState(props.data.types);
+  const { channels } = props.data;
+  const typesId = useId();
+  const emailId = useId();
+  // What is saved, and the choices on their way, which the page shows on top
+  // of it: one that fails is dropped, and what is saved shows again.
+  const [saved, setSaved] = useState<Chosen>(props.data);
+  const [pending, setPending] = useState<readonly Choose[]>([]);
+  const { types, emailFrequency } = pending.reduce<Chosen>(
+    (current, choose) => choose(current),
+    saved,
+  );
   const [mutes, setMutes] = useState(props.data.mutes);
   const [failure, setFailure] = useState<unknown>(null);
   const [shown, setShown] = useState(props.data);
   if (shown !== props.data) {
     setShown(props.data);
-    setTypes(props.data.types);
+    setSaved(props.data);
     setMutes(props.data.mutes);
   }
 
-  const setEnabled = (type: string, enabled: boolean) =>
-    setTypes((current) =>
-      current.map((setting) =>
-        setting.type === type ? { ...setting, enabled } : setting,
-      ),
+  // One is saved after the other, so the last choice is the one that stays.
+  const last = useRef<Promise<void>>(Promise.resolve());
+  const save = (choose: Choose, call: () => Promise<unknown>) => {
+    setFailure(null);
+    setPending((current) => [...current, choose]);
+    const settled = () =>
+      setPending((current) => current.filter((one) => one !== choose));
+    last.current = last.current.then(call).then(
+      () => {
+        setSaved(choose);
+        settled();
+      },
+      async (error: unknown) => {
+        settled();
+        setFailure(error);
+        // The organization may have changed its rules since the page opened.
+        // The next choice waits, so what is read is never older than it.
+        if (
+          error instanceof ApiError &&
+          error.code.startsWith("error.notification.")
+        ) {
+          await props.reload();
+        }
+      },
+    );
+  };
+
+  const setEnabled = (type: string, channel: string, enabled: boolean) =>
+    save(
+      (current) => ({
+        ...current,
+        types: current.types.map((row) =>
+          // One that has become fixed is not the person's to choose.
+          row.type === type && !row.settings[channel]?.fixed
+            ? {
+                ...row,
+                settings: {
+                  ...row.settings,
+                  [channel]: { enabled, fixed: false },
+                },
+              }
+            : row,
+        ),
+      }),
+      () =>
+        api(notificationRoutes.setNotificationPreference, {
+          params: { type, channel },
+          body: { enabled },
+        }),
     );
 
-  // Grouped by module, in the order the server lists them.
-  const modules = [...new Set(types.map((setting) => setting.moduleId))];
   const muteDay = (moment: string) =>
     dateTimeFormat(locale, { dateStyle: "medium" }).format(new Date(moment));
 
@@ -183,53 +242,72 @@ export function NotificationSettings(props: {
     <>
       <Header />
       {failure === null ? null : <Failure>{errorMessage(t, failure)}</Failure>}
-      <section className="flex flex-col gap-3">
-        <h2 className="text-base font-semibold">
+      <section aria-labelledby={typesId} className="flex flex-col gap-3">
+        <h2 id={typesId} className="text-base font-semibold">
           {t("app.notifications.settings.types")}
         </h2>
-        {modules.length === 0 ? (
+        {types.length === 0 ? (
           <EmptyState
             title={t("app.notifications.settings.types.empty.title")}
             description={t("app.notifications.settings.types.empty")}
           />
         ) : (
-          modules.map((moduleId) => {
-            const { ns, prefix } = messagesOf(moduleId);
-            const name = t(`${prefix}.name`, { ns, defaultValue: moduleId });
-            return (
-              <div key={moduleId} className="flex flex-col gap-2">
-                <h3 className="ps-1 text-sm font-semibold text-muted-foreground">
-                  {name}
-                </h3>
-                <ItemGroup role="list" aria-label={name}>
-                  {types
-                    .filter((setting) => setting.moduleId === moduleId)
-                    .map((setting) => (
-                      <TypeRow
-                        key={setting.type}
-                        setting={setting}
-                        onChange={(enabled) => {
-                          setFailure(null);
-                          setEnabled(setting.type, enabled);
-                          api(notificationRoutes.setNotificationPreference, {
-                            params: { type: setting.type },
-                            body: { enabled },
-                          }).then(
-                            (saved) => setEnabled(saved.type, saved.enabled),
-                            (error: unknown) => {
-                              setEnabled(setting.type, !enabled);
-                              setFailure(error);
-                            },
-                          );
-                        }}
-                      />
-                    ))}
-                </ItemGroup>
-              </div>
-            );
-          })
+          <NotificationTable
+            labelledBy={typesId}
+            channels={channels}
+            rows={types}
+            cell={(row, channel, name) => {
+              const setting = row.settings[channel];
+              return setting ? (
+                <SettingCell
+                  name={name}
+                  setting={setting}
+                  onChange={(enabled) => setEnabled(row.type, channel, enabled)}
+                />
+              ) : null;
+            }}
+          />
         )}
       </section>
+      {channels.includes("email") ? (
+        <section className="flex flex-col gap-3">
+          <div className="flex flex-col gap-0.5">
+            <h2 id={emailId} className="text-base font-semibold">
+              {t("app.notifications.email.title")}
+            </h2>
+            <p className="text-sm text-muted-foreground">
+              {t("app.notifications.email.description")}
+            </p>
+            <p className="text-sm text-muted-foreground">
+              {t("app.notifications.email.not_sent_yet")}
+            </p>
+          </div>
+          <SegmentedControl
+            aria-labelledby={emailId}
+            value={emailFrequency}
+            onValueChange={(value) => {
+              const chosen = value as EmailFrequency;
+              if (chosen === emailFrequency) return;
+              save(
+                (current) => ({ ...current, emailFrequency: chosen }),
+                () =>
+                  api(notificationRoutes.setEmailFrequency, {
+                    body: { emailFrequency: chosen },
+                  }),
+              );
+            }}
+            // The labels do not fit side by side on a small screen, so
+            // there they are stacked.
+            className="max-sm:grid-flow-row max-sm:rounded-3xl"
+          >
+            {EMAIL_FREQUENCIES.map((option) => (
+              <SegmentedControlItem key={option} value={option}>
+                {t(`app.notifications.email.${option}`)}
+              </SegmentedControlItem>
+            ))}
+          </SegmentedControl>
+        </section>
+      ) : null}
       <section className="flex flex-col gap-3">
         <div className="flex flex-col gap-0.5">
           <h2 className="text-base font-semibold">
@@ -306,9 +384,15 @@ export function NotificationSettings(props: {
 export function NotificationSettingsPage() {
   const data = route.useLoaderData();
   const { api, notificationKinds } = route.useRouteContext();
+  const router = useRouter();
   if (!api) return null;
   return (
-    <NotificationSettings data={data} api={api} kinds={notificationKinds} />
+    <NotificationSettings
+      data={data}
+      api={api}
+      kinds={notificationKinds}
+      reload={() => router.invalidate()}
+    />
   );
 }
 

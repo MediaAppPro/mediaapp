@@ -21,7 +21,13 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
-import type { AccessSubject, Locale, Role } from "@mediaapp/shared";
+import {
+  type AccessSubject,
+  EMAIL_FREQUENCIES,
+  type Locale,
+  NOTIFICATION_RULES,
+  type Role,
+} from "@mediaapp/shared";
 import { user } from "./auth-schema.ts";
 
 export * from "./auth-schema.ts";
@@ -521,9 +527,82 @@ export const notifications = coreSchema
   )
   .enableRLS();
 
+/** A channel's name, as in `NOTIFICATION_CHANNELS`; the list is in code. */
+const channelName = (channel: AnyPgColumn) =>
+  sql`${channel} ~ '^[a-z][a-z0-9_]*$' and length(${channel}) <= 32`;
+
 /**
- * A user's choice for one notification type in one organization. No row
- * means the type's default.
+ * What an organization decides for one notification type in one channel
+ * (#202). No row means what the channel starts at. Every member's settings
+ * and the delivery job read it; only owners, admins and core write it.
+ */
+export const notificationRules = coreSchema
+  .table(
+    "notification_rules",
+    {
+      orgId: uuid("org_id")
+        .notNull()
+        .references(() => organization.orgId, { onDelete: "cascade" }),
+      /** The full key, `<module-id>.<type>`. */
+      type: text("type").notNull(),
+      channel: text("channel").notNull(),
+      rule: text("rule", { enum: NOTIFICATION_RULES }).notNull(),
+      updatedAt: timestamp("updated_at", { withTimezone: true })
+        .notNull()
+        .defaultNow(),
+    },
+    (table) => [
+      primaryKey({ columns: [table.orgId, table.type, table.channel] }),
+      check("notification_rules_type", sql`length(${table.type}) <= 128`),
+      check("notification_rules_channel", channelName(table.channel)),
+      check(
+        "notification_rules_rule",
+        sql`${table.rule} in ('on', 'optional', 'required', 'off')`,
+      ),
+      ...accessRulePolicies("notification_rules", table.orgId),
+    ],
+  )
+  .enableRLS();
+
+/**
+ * How email reaches a user in one organization (#202): one for each
+ * notification, or a summary a day or a week. No row means each.
+ */
+export const notificationEmailChoices = coreSchema
+  .table(
+    "notification_email_choices",
+    {
+      orgId: uuid("org_id")
+        .notNull()
+        .references(() => organization.orgId, { onDelete: "cascade" }),
+      userId: uuid("user_id")
+        .notNull()
+        .references(() => user.id, { onDelete: "cascade" }),
+      frequency: text("frequency", { enum: EMAIL_FREQUENCIES }).notNull(),
+      updatedAt: timestamp("updated_at", { withTimezone: true })
+        .notNull()
+        .defaultNow(),
+    },
+    (table) => [
+      primaryKey({ columns: [table.orgId, table.userId] }),
+      check(
+        "notification_email_choices_frequency",
+        sql`${table.frequency} in ('each', 'daily', 'weekly')`,
+      ),
+      pgPolicy("notification_email_choices_own", {
+        for: "all",
+        using: ownRow(table),
+        withCheck: ownRow(table),
+      }),
+    ],
+  )
+  .enableRLS();
+
+/**
+ * A user's choice for one notification type in one channel, in one
+ * organization. No row means what the organization's rule starts at. It
+ * counts only while that rule allows a choice, and is kept while it does
+ * not (#202).
  */
 export const notificationPreferences = coreSchema
   .table(
@@ -537,14 +616,18 @@ export const notificationPreferences = coreSchema
         .references(() => user.id, { onDelete: "cascade" }),
       /** The full key, `<module-id>.<type>`. */
       type: text("type").notNull(),
+      channel: text("channel").notNull(),
       enabled: boolean("enabled").notNull(),
       updatedAt: timestamp("updated_at", { withTimezone: true })
         .notNull()
         .defaultNow(),
     },
     (table) => [
-      primaryKey({ columns: [table.orgId, table.userId, table.type] }),
+      primaryKey({
+        columns: [table.orgId, table.userId, table.type, table.channel],
+      }),
       check("notification_preferences_type", sql`length(${table.type}) <= 128`),
+      check("notification_preferences_channel", channelName(table.channel)),
       pgPolicy("notification_preferences_own", {
         for: "all",
         using: ownRow(table),

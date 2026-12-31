@@ -8,6 +8,7 @@ import {
   ITEM_PERMISSIONS,
   type Locale,
   type Notification,
+  type NotificationRule,
   accountRoutes,
   notificationRoutes,
 } from "@mediaapp/shared";
@@ -178,8 +179,52 @@ describe("the bottom bar", () => {
   });
 });
 
+/** Each type's module, name, and rules for the inbox and email. */
+const TYPES: [string, string, NotificationRule, NotificationRule][] = [
+  ["notes", "note_shared", "on", "required"],
+  ["notes", "note_due", "optional", "off"],
+  ...[
+    "step_given",
+    "item_returned",
+    "team_waiting",
+    "needs_manager",
+    "step_failed",
+    "step_taken",
+    "ended",
+  ].map((type): (typeof TYPES)[number] => [
+    "core",
+    `workflow_${type}`,
+    "on",
+    "optional",
+  ]),
+  // A type the web app has no words for is not offered.
+  ["notes", "note_archived", "on", "on"],
+];
+
+/** The table of `TYPES`; `pager` adds a channel the app has no name for. */
+const tableOf = <Cell,>(
+  pager: boolean,
+  field: string,
+  cell: (rule: NotificationRule) => Cell,
+) => ({
+  channels: ["inbox", "email", ...(pager ? ["pager"] : [])],
+  types: TYPES.map(([moduleId, name, inbox, email]) => ({
+    type: `${moduleId}.${name}`,
+    moduleId,
+    [field]: {
+      inbox: cell(inbox),
+      email: cell(email),
+      ...(pager ? { pager: cell("optional") } : {}),
+    },
+  })),
+});
+
 /** A made-up server for the notification routes. */
-function fakeApi(notifications: Notification[], calls: unknown[][] = []): Api {
+function fakeApi(
+  notifications: Notification[],
+  calls: unknown[][] = [],
+  pager = false,
+): Api {
   return (async (route: unknown, input?: unknown) => {
     calls.push([route, input]);
     if (route === notificationRoutes.listNotifications) {
@@ -196,42 +241,15 @@ function fakeApi(notifications: Notification[], calls: unknown[][] = []): Api {
     if (route === notificationRoutes.markRead) return { count: 1 };
     if (route === notificationRoutes.listNotificationTypes) {
       return {
-        types: [
-          {
-            type: "notes.note_shared",
-            moduleId: "notes",
-            default: "on",
-            enabled: true,
-          },
-          {
-            type: "notes.note_due",
-            moduleId: "notes",
-            default: "on",
-            enabled: false,
-          },
-          ...[
-            "step_given",
-            "item_returned",
-            "team_waiting",
-            "needs_manager",
-            "step_failed",
-            "step_taken",
-            "ended",
-          ].map((type) => ({
-            type: `core.workflow_${type}`,
-            moduleId: "core",
-            default: "on",
-            enabled: true,
-          })),
-          // A type the web app has no words for is not offered.
-          {
-            type: "notes.note_archived",
-            moduleId: "notes",
-            default: "off",
-            enabled: false,
-          },
-        ],
+        ...tableOf(pager, "settings", (rule) => ({
+          enabled: rule === "on" || rule === "required",
+          fixed: rule === "required" || rule === "off",
+        })),
+        emailFrequency: "daily",
       };
+    }
+    if (route === notificationRoutes.listNotificationRules) {
+      return tableOf(pager, "rules", (rule) => rule);
     }
     if (route === notificationRoutes.listMutes) {
       return {
@@ -254,6 +272,9 @@ async function renderAt(
     bootstrap?: Bootstrap;
     locale?: Locale;
     notifications?: Notification[];
+    calls?: unknown[][];
+    /** Whether the server names a third channel. */
+    pager?: boolean;
   } = {},
 ) {
   const bootstrap = options.bootstrap ?? member;
@@ -263,7 +284,7 @@ async function renderAt(
     modules: installed,
     bootstrap,
     user: { id: ME, name: "Sara", email: "sara@example.test" },
-    api: fakeApi(options.notifications ?? []),
+    api: fakeApi(options.notifications ?? [], options.calls, options.pager),
     history: createMemoryHistory({ initialEntries: [path] }),
   });
   await router.load();
@@ -840,18 +861,18 @@ describe("answers that come late", () => {
 });
 
 describe("the notification settings", () => {
-  it("lists the known types by module, with a switch each, and the mutes", async () => {
+  it("lists the known types by module, with a switch per channel, and the mutes", async () => {
     const html = await renderAt("/account/notifications", {
       notifications: [
         notificationOf(1, { params: { title: "Lighting plan" } }),
       ],
     });
     expect(html).toContain(">Notification settings<");
-    expect(html).toMatch(/<h3[^>]*>Notes<\/h3>/);
+    expect(html).toMatch(/<th[^>]* scope="rowgroup"[^>]*>Notes<\/th>/);
     expect(html).toContain(">A note is shared with me<");
     expect(html).toContain(">A note of mine is due<");
     expect(html).not.toContain("note_archived");
-    expect(html).toMatch(/<h3[^>]*>General<\/h3>/);
+    expect(html).toMatch(/<th[^>]* scope="rowgroup"[^>]*>General<\/th>/);
     for (const label of [
       "A workflow step is yours",
       "An item came back to you in its workflow",
@@ -863,16 +884,167 @@ describe("the notification settings", () => {
     ]) {
       expect(html).toContain(`>${label}<`);
     }
-    expect(html.match(/data-slot="switch"/g)).toHaveLength(9);
-    // Every type can be turned off: none of the switches is disabled.
-    expect(html).not.toContain(' data-disabled=""');
-    expect(html).not.toContain('aria-disabled="true"');
+    expect(columns(html)).toEqual(["Notification", "Inbox", "Email"]);
+    expect(html.match(/data-slot="switch"/g)).toHaveLength(18);
     // A mute is named by the latest notification about it.
     expect(plain(html)).toContain(
       "Zainab Mostafavi shared the note “Lighting plan” with you",
     );
     expect(html).toContain(">Something you are no longer notified about<");
     expect(html.match(/>Remove</g)).toHaveLength(2);
+  });
+
+  /** The switch of one type in one channel, by its name. */
+  const switchOf = (html: string, name: string) =>
+    [...html.matchAll(/<(?:span|button)[^>]*data-slot="switch"[^>]*>/g)]
+      .map(([tag]) => tag)
+      .find((tag) => tag.includes(`aria-label="${name}"`)) ?? "";
+  /** What describes a control, by the id it names. */
+  const reasonOf = (html: string, tag: string) => {
+    const described = /aria-describedby="([^"]+)"/.exec(tag)?.[1];
+    return described === undefined
+      ? null
+      : new RegExp(`<p id="${described}"[^>]*>([^<]*)</p>`).exec(html)?.[1];
+  };
+
+  for (const { locale, shared, due, on, off } of [
+    {
+      locale: "en" as const,
+      shared: [
+        "A note is shared with me, Inbox",
+        "A note is shared with me, Email",
+      ],
+      due: ["A note of mine is due, Inbox", "A note of mine is due, Email"],
+      on: "Always on. Your organization decided this.",
+      off: "Always off. Your organization decided this.",
+    },
+    {
+      locale: "ar" as const,
+      shared: [
+        "مشاركة ملاحظة معي، صفحة الإشعارات",
+        "مشاركة ملاحظة معي، البريد الإلكتروني",
+      ],
+      due: [
+        "حلول موعد ملاحظة لي، صفحة الإشعارات",
+        "حلول موعد ملاحظة لي، البريد الإلكتروني",
+      ],
+      on: "يعمل دائمًا. قررت مؤسستك ذلك.",
+      off: "متوقف دائمًا. قررت مؤسستك ذلك.",
+    },
+  ]) {
+    it(`show what the organization decided as fixed, with a line, in ${locale}`, async () => {
+      const html = plain(await renderAt("/account/notifications", { locale }));
+      const state = (name: string) => {
+        const tag = switchOf(html, name);
+        return {
+          on: /aria-checked="(true|false)"/.exec(tag)?.[1],
+          fixed: tag.includes('aria-readonly="true"'),
+          reason: reasonOf(html, tag),
+        };
+      };
+      expect([...shared, ...due].map(state)).toEqual([
+        { on: "true", fixed: false, reason: null },
+        { on: "true", fixed: true, reason: on },
+        { on: "false", fixed: false, reason: null },
+        { on: "false", fixed: true, reason: off },
+      ]);
+      expect(html.match(/aria-readonly="true"/g)).toHaveLength(2);
+    });
+  }
+
+  it("offer how email reaches the person, as they chose it", async () => {
+    const html = await renderAt("/account/notifications");
+    expect(html).toContain(">How email reaches you<");
+    const options = [
+      ...html.matchAll(
+        /<[^>]*data-slot="segmented-control-item"[^>]*>([^<]*)/g,
+      ),
+    ].map(([tag, label]) => [label, tag.includes('aria-checked="true"')]);
+    expect(options).toEqual([
+      ["An email for each", false],
+      ["One summary a day", true],
+      ["One summary a week", false],
+    ]);
+    expect(html).toContain("Notifications are not sent by email yet.");
+  });
+
+  it("have a column for a channel that is added", async () => {
+    const html = await renderAt("/account/notifications", { pager: true });
+    // The app has no name for it, so it is shown by its id.
+    expect(columns(html)).toEqual(["Notification", "Inbox", "Email", "pager"]);
+    expect(html.match(/data-slot="switch"/g)).toHaveLength(27);
+    expect(switchOf(plain(html), "A note is shared with me, pager")).not.toBe(
+      "",
+    );
+  });
+});
+
+/** The headings of the table's columns. */
+const columns = (html: string) =>
+  [...html.matchAll(/<th[^>]* scope="col"[^>]*>([^<]*)<\/th>/g)].map(
+    ([, name]) => name,
+  );
+
+describe("the organization's notification rules", () => {
+  const admin: Bootstrap = { ...member, role: "admin" };
+  const PATH = "/settings/notifications";
+  /** What each control says: its type, its channel and its value. */
+  const controls = (html: string) =>
+    [
+      ...plain(html).matchAll(
+        /<button[^>]*data-choice="notification-rule"[^>]*>/g,
+      ),
+    ].map(([tag]) => /aria-label="([^"]*)"/.exec(tag)?.[1]);
+
+  it("are a choice of four per type and channel, for owners and admins", async () => {
+    for (const role of ["owner", "admin"] as const) {
+      const html = await renderAt(PATH, { bootstrap: { ...admin, role } });
+      expect(html).toMatch(/<h1[^>]*>Notifications<\/h1>/);
+      expect(columns(html)).toEqual(["Notification", "Inbox", "Email"]);
+      expect(controls(html)).toHaveLength(18);
+      expect(controls(html).slice(0, 4)).toEqual([
+        "A note is shared with me, Inbox: On",
+        "A note is shared with me, Email: Required",
+        "A note of mine is due, Inbox: Optional",
+        "A note of mine is due, Email: Off",
+      ]);
+      expect(html).not.toContain("note_archived");
+      // What each of the four means is said on the page.
+      for (const rule of ["On", "Optional", "Required", "Off"]) {
+        expect(html).toMatch(new RegExp(`<dt[^>]*>${rule}</dt>`));
+      }
+    }
+  });
+
+  it("are in Arabic too", async () => {
+    const html = await renderAt(PATH, { bootstrap: admin, locale: "ar" });
+    expect(columns(html)).toEqual([
+      "الإشعار",
+      "صفحة الإشعارات",
+      "البريد الإلكتروني",
+    ]);
+    expect(controls(html).slice(0, 4)).toEqual([
+      "مشاركة ملاحظة معي، صفحة الإشعارات: يعمل",
+      "مشاركة ملاحظة معي، البريد الإلكتروني: إلزامي",
+      "حلول موعد ملاحظة لي، صفحة الإشعارات: اختياري",
+      "حلول موعد ملاحظة لي، البريد الإلكتروني: متوقف",
+    ]);
+  });
+
+  it("have a column for a channel that is added", async () => {
+    const html = await renderAt(PATH, { bootstrap: admin, pager: true });
+    expect(columns(html)).toEqual(["Notification", "Inbox", "Email", "pager"]);
+    expect(controls(html)).toHaveLength(27);
+    expect(controls(html)[2]).toBe("A note is shared with me, pager: Optional");
+  });
+
+  it("are not found for a member, and not asked for", async () => {
+    const calls: unknown[][] = [];
+    const html = await renderAt(PATH, { calls });
+    expect(html).toContain(">Page not found<");
+    expect(calls.map(([route]) => route)).not.toContain(
+      notificationRoutes.listNotificationRules,
+    );
   });
 });
 

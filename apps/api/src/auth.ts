@@ -8,6 +8,7 @@ import {
   type EmailService,
   type ErrorReporter,
   type ModuleWorkspace,
+  type NotificationChannel,
   type Role,
   acceptInvitation,
   changeMemberRole,
@@ -60,6 +61,8 @@ export interface AuthServices {
   buildId?: string;
   /** Spaces out each owner's test emails. Defaults to one kept in Valkey. */
   testEmailCooldown?: Cooldown;
+  /** The channels of notifications. Defaults to `NOTIFICATION_CHANNELS`. */
+  notificationChannels?: readonly NotificationChannel[];
   onCacheError?: (operation: string, error: unknown) => void;
   /**
    * Warn when a module's transaction is still open after this many
