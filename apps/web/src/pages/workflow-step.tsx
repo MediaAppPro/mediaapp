@@ -26,6 +26,8 @@ import {
 import type { TFunction } from "i18next";
 import {
   ArrowDownIcon,
+  ArrowLeftIcon,
+  ArrowRightIcon,
   ArrowUpIcon,
   PlusIcon,
   Trash2Icon,
@@ -452,10 +454,12 @@ export function StepCard(props: {
   onChange: (step: DraftStep, changed: (part: StepPart) => boolean) => void;
   onMove: (by: -1 | 1) => void;
   onRemove: () => void;
+  /** Beside the canvas, where one step's is open at a time. */
+  onClose?: () => void;
 }) {
   const { t } = useTranslation();
   const id = useId();
-  const { steps, index, data } = props;
+  const { steps, index, data, onClose } = props;
   const step = steps[index];
   if (!step) return null;
   const { performer } = step;
@@ -508,8 +512,27 @@ export function StepCard(props: {
       : "app.workflow.performer",
   );
 
+  // The canvas runs in the reading direction, the list down the page.
+  const [Before, After, before, after] = onClose
+    ? ([ArrowLeftIcon, ArrowRightIcon, "earlier", "later"] as const)
+    : ([ArrowUpIcon, ArrowDownIcon, "up", "down"] as const);
+  const turned = onClose ? "rtl:-scale-x-100" : undefined;
+  const Root = onClose ? "section" : "li";
   return (
-    <li data-step={step.key} aria-labelledby={`${id}-title`}>
+    <Root
+      {...(onClose ? {} : { "data-step": step.key })}
+      data-step-form={step.key}
+      aria-labelledby={`${id}-title`}
+      onKeyDown={(event) => {
+        // A menu of the form is outside of it, and closes itself.
+        if (
+          event.key === "Escape" &&
+          event.currentTarget.contains(event.target as Node)
+        ) {
+          onClose?.();
+        }
+      }}
+    >
       <Card>
         <CardHeader>
           <CardTitle
@@ -524,39 +547,52 @@ export function StepCard(props: {
               name: stepName(t, data.stepTypes, step.type),
             })}
           </CardTitle>
-          {index === 0 ? null : (
-            <div className="flex items-center">
+          <div className="flex items-center">
+            {index === 0 ? null : (
+              <>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  data-move="up"
+                  disabled={index === 1}
+                  aria-label={t(`app.workflow.step.${before}`, { number })}
+                  onClick={() => props.onMove(-1)}
+                >
+                  <Before aria-hidden="true" className={turned} />
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  data-move="down"
+                  disabled={index === steps.length - 1}
+                  aria-label={t(`app.workflow.step.${after}`, { number })}
+                  onClick={() => props.onMove(1)}
+                >
+                  <After aria-hidden="true" className={turned} />
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  data-remove
+                  aria-label={t("app.workflow.step.remove", { number })}
+                  onClick={props.onRemove}
+                >
+                  <Trash2Icon aria-hidden="true" />
+                </Button>
+              </>
+            )}
+            {onClose ? (
               <Button
                 variant="ghost"
                 size="icon"
-                data-move="up"
-                disabled={index === 1}
-                aria-label={t("app.workflow.step.up", { number })}
-                onClick={() => props.onMove(-1)}
+                data-close
+                aria-label={t("app.workflow.step.close")}
+                onClick={onClose}
               >
-                <ArrowUpIcon aria-hidden="true" />
+                <XIcon aria-hidden="true" />
               </Button>
-              <Button
-                variant="ghost"
-                size="icon"
-                data-move="down"
-                disabled={index === steps.length - 1}
-                aria-label={t("app.workflow.step.down", { number })}
-                onClick={() => props.onMove(1)}
-              >
-                <ArrowDownIcon aria-hidden="true" />
-              </Button>
-              <Button
-                variant="ghost"
-                size="icon"
-                data-remove
-                aria-label={t("app.workflow.step.remove", { number })}
-                onClick={props.onRemove}
-              >
-                <Trash2Icon aria-hidden="true" />
-              </Button>
-            </div>
-          )}
+            ) : null}
+          </div>
         </CardHeader>
         <Problems id={`${id}-step`} problems={ofStep} />
         {stepType?.settings.map((field) => (
@@ -676,6 +712,6 @@ export function StepCard(props: {
           </div>
         ) : null}
       </Card>
-    </li>
+    </Root>
   );
 }

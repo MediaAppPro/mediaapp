@@ -35,6 +35,8 @@ export const LAYOUT_PAGES = [
   "workflow-problems",
   "workflow-canvas",
   "workflow-canvas-long",
+  "workflow-canvas-step",
+  "workflow-canvas-new",
   "workflow-canvas-problems",
   "workflow-saved-by-other",
   "loading",

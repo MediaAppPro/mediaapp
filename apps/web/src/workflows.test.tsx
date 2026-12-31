@@ -36,6 +36,7 @@ import {
   CREATE,
   type DraftStep,
   draftOf,
+  insertStep,
   moveStep,
   newStep,
   problemsIn,
@@ -231,6 +232,22 @@ describe("the draft of a definition", () => {
     expect(
       input([{ ...(copy as DraftStep), performer } as DraftStep])[0]?.performer,
     ).toBeNull();
+  });
+
+  it("adds a step at the end, or after another", () => {
+    const steps = draft("core/create", "core/approve");
+    const added = newStep(stepTypes, "studio/copy");
+    const kinds = (of: readonly DraftStep[]) => of.map(({ type }) => type);
+    expect(kinds(insertStep(steps, added))).toEqual([
+      "core/create",
+      "core/approve",
+      "studio/copy",
+    ]);
+    expect(kinds(insertStep(steps, added, steps[0]?.key))).toEqual([
+      "core/create",
+      "studio/copy",
+      "core/approve",
+    ]);
   });
 
   it("moves steps, but never before the first, and the return follows", () => {

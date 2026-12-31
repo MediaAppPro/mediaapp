@@ -19,6 +19,8 @@ const READY: Partial<Record<LayoutPage, string>> = {
   // Its code arrives after the page.
   "workflow-canvas": "[data-canvas] [data-step]",
   "workflow-canvas-long": "[data-canvas] [data-step]",
+  "workflow-canvas-step": "section[data-step-form]",
+  "workflow-canvas-new": "[data-canvas] [data-step]",
   "workflow-canvas-problems": "[data-canvas] [data-problem]",
 };
 

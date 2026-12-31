@@ -2,6 +2,8 @@
 // of every length and in both directions.
 import { WORKFLOW_STEPS_MAX } from "@mediaapp/shared";
 import {
+  ADD_GAP,
+  ADD_SIZE,
   BOX_WIDTH,
   layoutSteps,
   outermostZoom,
@@ -32,8 +34,9 @@ describe("the canvas of a workflow", () => {
       );
       expect(returns).toEqual([]);
       expect(area).toEqual({
+        x: 0,
         y: 0,
-        width: (boxes.at(-1)?.x ?? 0) + BOX_WIDTH,
+        width: (boxes.at(-1)?.x ?? 0) + BOX_WIDTH + ADD_GAP + ADD_SIZE,
       });
     }
   });
@@ -45,13 +48,16 @@ describe("the canvas of a workflow", () => {
     expect(right.boxes).toEqual(
       left.boxes.map(({ key, x }) => ({
         key,
-        x: left.area.width - x - BOX_WIDTH,
+        x: 0 - x - BOX_WIDTH,
       })),
     );
     expect(right.arrives).toBe(BOX_WIDTH - left.arrives);
     expect(right.leaves).toBe(BOX_WIDTH - left.leaves);
     expect(right.returns).toEqual(left.returns);
-    expect(right.area).toEqual(left.area);
+    expect(right.area).toEqual({ ...left.area, x: 0 - left.area.width });
+    // One more step at the end moves none of the others.
+    const more = layoutSteps([...of, ...steps(7).slice(6)], true);
+    expect(more.boxes.slice(0, 6)).toEqual(right.boxes);
   });
 
   it("keeps returns apart, the shortest nearest to the boxes", () => {

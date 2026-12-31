@@ -17,12 +17,6 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuTrigger,
   PageHeader,
   SegmentedControl,
   SegmentedControlItem,
@@ -52,7 +46,6 @@ import { errorMessage } from "../explain.ts";
 import { Choice, NONE } from "../items/choice.tsx";
 import { entryName, offered } from "../items/data.ts";
 import { PanelBoundary } from "../items/panels.tsx";
-import { describeModule } from "../module-admin.ts";
 import {
   CREATE,
   type DraftStep,
@@ -60,13 +53,13 @@ import {
   type StepProblems,
   type WorkflowPageData,
   draftOf,
+  insertStep,
   moveStep,
   newStep,
   problemsIn,
   removeStep,
   saveWorkflow,
   setWorkflowActive,
-  stepText,
   toInput,
   withoutParts,
   workflowName,
@@ -79,6 +72,7 @@ import {
 import { Failure } from "./entry.tsx";
 import { SettingsHeader } from "./settings-nav.tsx";
 import { Failed, Loading } from "./states.tsx";
+import { StepPalette, StepsFull } from "./workflow-palette.tsx";
 import { StepCard } from "./workflow-step.tsx";
 
 // Its library is a good part of the app's size: it comes when it is opened.
@@ -118,7 +112,7 @@ interface Target {
   programmeId: string | null;
 }
 
-/** The step types to add, core's and then each module's. */
+/** Adds a step after the last. */
 function AddStep(props: {
   stepTypes: readonly WorkflowStepTypeInfo[];
   full: boolean;
@@ -128,51 +122,20 @@ function AddStep(props: {
 }) {
   const { t } = useTranslation();
   const fullId = useId();
-  // Every definition starts with its one "create".
-  const groups = Map.groupBy(
-    props.stepTypes.filter(({ type }) => type !== CREATE),
-    ({ moduleId }) => moduleId,
-  );
   return (
     <div className="flex flex-col items-start gap-2">
-      <DropdownMenu>
-        <DropdownMenuTrigger
-          disabled={props.full}
-          render={<Button variant="secondary" data-add-step />}
-          {...(props.full ? { "aria-describedby": fullId } : {})}
-        >
-          <PlusIcon aria-hidden="true" />
-          {t("app.workflow.steps.add")}
-        </DropdownMenuTrigger>
-        <DropdownMenuContent
-          align="start"
-          className="max-block-96 min-inline-56"
-          finalFocus={() => props.added() ?? true}
-        >
-          {[...groups].map(([moduleId, stepTypes]) => (
-            <DropdownMenuGroup key={moduleId}>
-              <DropdownMenuLabel>
-                {moduleId === "core"
-                  ? t("app.workflow.steps.core")
-                  : describeModule(t, moduleId).name}
-              </DropdownMenuLabel>
-              {stepTypes.map((stepType) => (
-                <DropdownMenuItem
-                  key={stepType.type}
-                  onClick={() => props.onAdd(stepType.type)}
-                >
-                  <span className="truncate">{stepText(t, stepType)}</span>
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuGroup>
-          ))}
-        </DropdownMenuContent>
-      </DropdownMenu>
-      {props.full ? (
-        <p id={fullId} className="text-xs text-muted-foreground">
-          {t("app.workflow.steps.full", { maximum: WORKFLOW_STEPS_MAX })}
-        </p>
-      ) : null}
+      <StepPalette
+        stepTypes={props.stepTypes}
+        disabled={props.full}
+        describedBy={props.full ? fullId : undefined}
+        trigger={<Button variant="secondary" data-add-step />}
+        onAdd={props.onAdd}
+        added={props.added}
+      >
+        <PlusIcon aria-hidden="true" />
+        {t("app.workflow.steps.add")}
+      </StepPalette>
+      {props.full ? <StepsFull id={fullId} /> : null}
     </div>
   );
 }
@@ -235,10 +198,19 @@ export function WorkflowEditor(props: {
     focus.current = null;
   });
 
-  const stepElement = (key: string | undefined) =>
-    list.current?.querySelector<HTMLElement>(`[data-step="${key}"]`);
+  /** The step chosen on the canvas, whose form is open. */
+  const [chosen, setChosen] = useState<string | null>(null);
+
+  /** A step where it is seen: its card in the list, its box on the canvas. */
   const titleOf = (key: string | undefined) =>
-    stepElement(key)?.querySelector<HTMLElement>("[data-step-title]") ?? null;
+    list.current?.querySelector<HTMLElement>(
+      `[data-step="${key}"] [data-step-title]`,
+    ) ?? null;
+  /** Its form: the card in the list, and what is open beside the canvas. */
+  const formOf = (key: string | null) =>
+    list.current?.querySelector<HTMLElement>(`[data-step-form="${key}"]`);
+  const formTitle = (key: string | null) =>
+    formOf(key)?.querySelector<HTMLElement>("[data-step-title]") ?? null;
 
   const refused = (error: unknown, keys: readonly string[]) => {
     const found = problemsIn(error, keys);
@@ -339,6 +311,81 @@ export function WorkflowEditor(props: {
           ),
         now,
       ),
+    );
+  };
+
+  const add = (type: string, after?: string) => {
+    const step = newStep(stepTypes, type);
+    added.current = step.key;
+    setSteps((now) => insertStep(now, step, after));
+    if (view === "canvas") setChosen(step.key);
+    setStatus("");
+  };
+  const addedTitle = () => {
+    const title = formTitle(added.current);
+    added.current = null;
+    return title;
+  };
+  const choose = (key: string) => {
+    if (key === chosen) formTitle(key)?.focus();
+    else {
+      setChosen(key);
+      focus.current = () => formTitle(key)?.focus();
+    }
+  };
+  const chosenAt = steps.findIndex(({ key }) => key === chosen);
+
+  /** A step's form: the same in the list and beside the canvas. */
+  const card = (index: number, beside = false) => {
+    const { key } = steps[index] as DraftStep;
+    return (
+      <StepCard
+        key={key}
+        steps={steps}
+        index={index}
+        data={data}
+        ofProgramme={(saved ?? target).programmeId !== null}
+        problems={problems.get(key) ?? []}
+        onChange={(next, changed) => {
+          setSteps((now) =>
+            now.map((one) => (one.key === next.key ? next : one)),
+          );
+          setProblems((now) => withoutParts(now, key, changed));
+          setStatus("");
+        }}
+        onMove={(by) => {
+          reordered(
+            moveStep(steps, key, by),
+            t("app.workflow.step.moved", { number: index + 1 + by }),
+          );
+          // The button moved with its step; at an end it is off.
+          focus.current = () => {
+            const button = (way: string) =>
+              formOf(key)?.querySelector<HTMLButtonElement>(
+                `[data-move="${way}"]:not(:disabled)`,
+              );
+            (by === -1
+              ? (button("up") ?? button("down"))
+              : (button("down") ?? button("up"))
+            )?.focus();
+          };
+        }}
+        onRemove={() => {
+          const next = removeStep(steps, key);
+          reordered(next, t("app.workflow.step.removed"));
+          setChosen(null);
+          const beside = next[Math.min(index, next.length - 1)]?.key;
+          focus.current = () => titleOf(beside)?.focus();
+        }}
+        {...(beside
+          ? {
+              onClose: () => {
+                setChosen(null);
+                focus.current = () => titleOf(key)?.focus();
+              },
+            }
+          : {})}
+      />
     );
   };
 
@@ -487,59 +534,35 @@ export function WorkflowEditor(props: {
         </div>
         <div ref={list}>
           {view === "canvas" ? (
-            <PanelBoundary
-              fallback={
-                <p role="alert" className="text-sm text-muted-foreground">
-                  {t("app.items.panel.failed")}
-                </p>
-              }
+            <div
+              className={`grid grid-cols-1 items-start gap-3 ${chosenAt < 0 ? "" : "xl:grid-cols-3"}`}
             >
-              <Suspense fallback={<Loading />}>
-                <WorkflowCanvas steps={steps} data={data} problems={problems} />
-              </Suspense>
-            </PanelBoundary>
+              <div className="min-inline-0 xl:col-span-2">
+                <PanelBoundary
+                  fallback={
+                    <p role="alert" className="text-sm text-muted-foreground">
+                      {t("app.items.panel.failed")}
+                    </p>
+                  }
+                >
+                  <Suspense fallback={<Loading />}>
+                    <WorkflowCanvas
+                      steps={steps}
+                      data={data}
+                      problems={problems}
+                      chosen={chosen}
+                      onChoose={choose}
+                      onAdd={add}
+                      added={addedTitle}
+                    />
+                  </Suspense>
+                </PanelBoundary>
+              </div>
+              {chosenAt < 0 ? null : card(chosenAt, true)}
+            </div>
           ) : (
             <ol role="list" className="flex flex-col gap-3">
-              {steps.map((step, index) => (
-                <StepCard
-                  key={step.key}
-                  steps={steps}
-                  index={index}
-                  data={data}
-                  ofProgramme={(saved ?? target).programmeId !== null}
-                  problems={problems.get(step.key) ?? []}
-                  onChange={(next, changed) => {
-                    setSteps((now) =>
-                      now.map((one) => (one.key === next.key ? next : one)),
-                    );
-                    setProblems((now) => withoutParts(now, step.key, changed));
-                    setStatus("");
-                  }}
-                  onMove={(by) => {
-                    reordered(
-                      moveStep(steps, step.key, by),
-                      t("app.workflow.step.moved", { number: index + 1 + by }),
-                    );
-                    // The button moved with its step; at an end it is off.
-                    focus.current = () => {
-                      const button = (way: string) =>
-                        stepElement(step.key)?.querySelector<HTMLButtonElement>(
-                          `[data-move="${way}"]:not(:disabled)`,
-                        );
-                      (by === -1
-                        ? (button("up") ?? button("down"))
-                        : (button("down") ?? button("up"))
-                      )?.focus();
-                    };
-                  }}
-                  onRemove={() => {
-                    const next = removeStep(steps, step.key);
-                    reordered(next, t("app.workflow.step.removed"));
-                    const beside = next[Math.min(index, next.length - 1)]?.key;
-                    focus.current = () => titleOf(beside)?.focus();
-                  }}
-                />
-              ))}
+              {steps.map((_, index) => card(index))}
             </ol>
           )}
         </div>
@@ -547,17 +570,8 @@ export function WorkflowEditor(props: {
           <AddStep
             stepTypes={stepTypes}
             full={steps.length >= WORKFLOW_STEPS_MAX}
-            onAdd={(type) => {
-              const step = newStep(stepTypes, type);
-              added.current = step.key;
-              setSteps((now) => [...now, step]);
-              setStatus("");
-            }}
-            added={() => {
-              const title = titleOf(added.current ?? undefined);
-              added.current = null;
-              return title;
-            }}
+            onAdd={add}
+            added={addedTitle}
           />
         )}
       </section>
