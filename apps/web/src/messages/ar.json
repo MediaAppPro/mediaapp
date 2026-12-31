@@ -1014,6 +1014,8 @@
   "app.workflow.canvas.in": "تكبير",
   "app.workflow.canvas.out": "تصغير",
   "app.workflow.canvas.fit": "عرض كل شيء",
+  "app.workflow.canvas.full": "ملء الشاشة",
+  "app.workflow.canvas.leave": "الخروج من ملء الشاشة",
   "app.workflow.canvas.add": "إضافة خطوة بعد الخطوة {{number}}",
   "app.workflow.canvas.returns": "يرجع إلى {{step}}",
   "app.workflow.steps": "الخطوات",

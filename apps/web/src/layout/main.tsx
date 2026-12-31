@@ -746,6 +746,12 @@ const inside: Partial<Record<LayoutPage, Inside>> = {
     bootstrap: owner(ALL),
     api: "answer",
   },
+  // The same, in full screen.
+  "workflow-canvas-full": {
+    path: `/settings/workflows/${workflow.id}`,
+    bootstrap: owner(ALL),
+    api: "answer",
+  },
   "workflow-canvas-new": {
     path: "/settings/workflows/new",
     bootstrap: owner(ALL),
@@ -1023,12 +1029,15 @@ if (root && app) {
   if (page === "workflow-problems" || page === "workflow-canvas-problems") {
     press("[data-workflow-switch]");
   }
-  if (page === "workflow-canvas-step") {
+  if (page === "workflow-canvas-step" || page === "workflow-canvas-full") {
     press(
       () =>
         document.querySelectorAll<HTMLElement>(
           "[data-canvas] [data-step-title]",
         )[1] ?? null,
+      () => {
+        if (page.endsWith("full")) press("[data-canvas-control=full]");
+      },
     );
   }
   if (page === "workspace-type-refused") {

@@ -43,6 +43,7 @@ import {
 import { useTranslation } from "react-i18next";
 import { type Api, ApiError } from "../api.ts";
 import { errorMessage } from "../explain.ts";
+import { useFullScreen } from "../full-screen.ts";
 import { Choice, NONE } from "../items/choice.tsx";
 import { entryName, offered } from "../items/data.ts";
 import { PanelBoundary } from "../items/panels.tsx";
@@ -163,6 +164,9 @@ export function WorkflowEditor(props: {
   const [WorkflowCanvas, setCanvas] = useState(() => canvas);
   /** Around the steps, in either view. */
   const list = useRef<HTMLDivElement>(null);
+  /** Around the canvas and the form beside it. */
+  const area = useRef<HTMLDivElement>(null);
+  const fullScreen = useFullScreen(area);
   const targetRow = useRef<HTMLDivElement>(null);
   const focus = useRef<(() => void) | null>(null);
   const added = useRef<string | null>(null);
@@ -535,9 +539,18 @@ export function WorkflowEditor(props: {
         <div ref={list}>
           {view === "canvas" ? (
             <div
-              className={`grid grid-cols-1 items-start gap-3 ${chosenAt < 0 ? "" : "xl:grid-cols-3"}`}
+              ref={area}
+              data-full-screen={fullScreen.on || undefined}
+              className={`grid grid-cols-1 gap-3 ${chosenAt < 0 ? "" : "xl:grid-cols-3"} ${
+                fullScreen.on
+                  ? `fixed inset-0 z-50 bg-card p-3 in-data-[surface=shell]:bg-background xl:grid-rows-1 ${chosenAt < 0 ? "grid-rows-1" : "grid-rows-2"}`
+                  : "items-start"
+              }`}
             >
-              <div className="min-inline-0 xl:col-span-2">
+              {fullScreen.on ? (
+                <span className="absolute" {...fullScreen.guard("start")} />
+              ) : null}
+              <div className="flex min-inline-0 flex-col xl:col-span-2">
                 <PanelBoundary
                   fallback={
                     <p role="alert" className="text-sm text-muted-foreground">
@@ -554,11 +567,30 @@ export function WorkflowEditor(props: {
                       onChoose={choose}
                       onAdd={add}
                       added={addedTitle}
+                      fullScreen={fullScreen.on}
+                      onFullScreen={fullScreen.toggle}
                     />
                   </Suspense>
                 </PanelBoundary>
               </div>
-              {chosenAt < 0 ? null : card(chosenAt, true)}
+              {chosenAt < 0 ? null : (
+                <div
+                  className={
+                    fullScreen.on
+                      ? "min-block-0 overflow-y-auto overscroll-contain rounded-2xl"
+                      : "min-inline-0"
+                  }
+                >
+                  {card(chosenAt, true)}
+                </div>
+              )}
+              {/* Here, so that it is said in full screen too. */}
+              <p role="status" className="sr-only">
+                {announcement}
+              </p>
+              {fullScreen.on ? (
+                <span className="absolute" {...fullScreen.guard("end")} />
+              ) : null}
             </div>
           ) : (
             <ol role="list" className="flex flex-col gap-3">
@@ -575,9 +607,11 @@ export function WorkflowEditor(props: {
           />
         )}
       </section>
-      <p role="status" className="sr-only">
-        {announcement}
-      </p>
+      {view === "canvas" ? null : (
+        <p role="status" className="sr-only">
+          {announcement}
+        </p>
+      )}
       <div className="flex flex-wrap items-center gap-3">
         <Button aria-busy={busy} data-save onClick={() => void save()}>
           {t("app.workflow.save")}

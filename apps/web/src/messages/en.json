@@ -911,6 +911,8 @@
   "app.workflow.canvas.in": "Zoom in",
   "app.workflow.canvas.out": "Zoom out",
   "app.workflow.canvas.fit": "Show everything",
+  "app.workflow.canvas.full": "Full screen",
+  "app.workflow.canvas.leave": "Leave full screen",
   "app.workflow.canvas.add": "Add a step after step {{number}}",
   "app.workflow.canvas.returns": "Returns to {{step}}",
   "app.workflow.steps": "Steps",

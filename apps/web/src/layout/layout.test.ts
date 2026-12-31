@@ -20,6 +20,7 @@ const READY: Partial<Record<LayoutPage, string>> = {
   "workflow-canvas": "[data-canvas] [data-step]",
   "workflow-canvas-long": "[data-canvas] [data-step]",
   "workflow-canvas-step": "section[data-step-form]",
+  "workflow-canvas-full": "[data-full-screen] section[data-step-form]",
   "workflow-canvas-new": "[data-canvas] [data-step]",
   "workflow-canvas-problems": "[data-canvas] [data-problem]",
 };
