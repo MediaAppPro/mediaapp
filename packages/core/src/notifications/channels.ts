@@ -16,11 +16,17 @@ export const INBOX_CHANNEL: NotificationChannel = {
   startsAt: (declaration) => (declaration.default === "on" ? "on" : "optional"),
 };
 
-/** In the order of their columns. Nothing is sent by email yet. */
+/** The channel whose emails the delivery job queues. */
+export const EMAIL_CHANNEL: NotificationChannel = {
+  id: "email",
+  // Nobody gets email until they, or their organization, choose it.
+  startsAt: () => "optional",
+};
+
+/** In the order of their columns. */
 export const NOTIFICATION_CHANNELS: readonly NotificationChannel[] = [
   INBOX_CHANNEL,
-  // Nobody gets email until they, or their organization, choose it.
-  { id: "email", startsAt: () => "optional" },
+  EMAIL_CHANNEL,
 ];
 
 /** Whether the organization decided it, so that a person has no choice. */

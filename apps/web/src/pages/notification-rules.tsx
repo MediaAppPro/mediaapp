@@ -35,10 +35,8 @@ export async function loadNotificationRules(
   api: Api,
   kinds: NotificationKinds,
 ): Promise<NotificationRulesData> {
-  const { channels, types } = await api(
-    notificationRoutes.listNotificationRules,
-  );
-  return { channels, types: knownTypes(kinds, types) };
+  const rules = await api(notificationRoutes.listNotificationRules);
+  return { ...rules, types: knownTypes(kinds, rules.types) };
 }
 
 function Header() {
@@ -156,9 +154,9 @@ export function NotificationRulesView(props: {
               </div>
             ))}
           </dl>
-          {channels.includes("email") ? (
+          {channels.includes("email") && !props.data.emailConfigured ? (
             <p className="text-sm text-muted-foreground">
-              {t("app.notifications.email.not_sent_yet")}
+              {t("app.notifications.email.not_configured")}
             </p>
           ) : null}
         </div>

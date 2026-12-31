@@ -226,6 +226,7 @@ function fakeApi(
   notifications: Notification[],
   calls: unknown[][] = [],
   pager = false,
+  emailConfigured = true,
 ): Api {
   return (async (route: unknown, input?: unknown) => {
     calls.push([route, input]);
@@ -247,11 +248,12 @@ function fakeApi(
           enabled: rule === "on" || rule === "required",
           fixed: rule === "required" || rule === "off",
         })),
-        emailFrequency: "daily",
+        emailFrequency: "each",
+        emailConfigured,
       };
     }
     if (route === notificationRoutes.listNotificationRules) {
-      return tableOf(pager, "rules", (rule) => rule);
+      return { ...tableOf(pager, "rules", (rule) => rule), emailConfigured };
     }
     if (route === notificationRoutes.listMutes) {
       return {
@@ -277,6 +279,8 @@ async function renderAt(
     calls?: unknown[][];
     /** Whether the server names a third channel. */
     pager?: boolean;
+    /** Whether the install can send email; it can unless told otherwise. */
+    emailConfigured?: boolean;
   } = {},
 ) {
   const bootstrap = options.bootstrap ?? member;
@@ -286,7 +290,12 @@ async function renderAt(
     modules: installed,
     bootstrap,
     user: { id: ME, name: "Sara", email: "sara@example.test" },
-    api: fakeApi(options.notifications ?? [], options.calls, options.pager),
+    api: fakeApi(
+      options.notifications ?? [],
+      options.calls,
+      options.pager,
+      options.emailConfigured,
+    ),
     history: createMemoryHistory({ initialEntries: [path] }),
   });
   await router.load();
@@ -929,20 +938,29 @@ describe("the notification settings", () => {
     });
   }
 
-  it("offer how email reaches the person, as they chose it", async () => {
+  it("show the summaries, which cannot be chosen yet, with a line", async () => {
     const html = await renderAt("/account/notifications");
     expect(html).toContain(">How email reaches you<");
     const options = [
       ...html.matchAll(
         /<[^>]*data-slot="segmented-control-item"[^>]*>([^<]*)/g,
       ),
-    ].map(([tag, label]) => [label, tag.includes('aria-checked="true"')]);
-    expect(options).toEqual([
-      ["An email for each", false],
-      ["One summary a day", true],
-      ["One summary a week", false],
+    ].map(([tag, label]) => [
+      label,
+      tag.includes('aria-checked="true"'),
+      tag.includes('aria-disabled="true"'),
     ]);
-    expect(html).toContain("Notifications are not sent by email yet.");
+    expect(options).toEqual([
+      ["An email for each", true, false],
+      ["One summary a day", false, true],
+      ["One summary a week", false, true],
+    ]);
+    const coming =
+      /<p id="([^"]+)"[^>]*>Daily and weekly summaries are coming/.exec(
+        html,
+      )?.[1];
+    expect(coming).toBeDefined();
+    expect(html).toContain(`aria-describedby="${coming ?? ""}"`);
   });
 
   it("have a column for a channel that is added", async () => {
@@ -954,6 +972,26 @@ describe("the notification settings", () => {
       "",
     );
   });
+});
+
+describe("an install without email", () => {
+  const admin: Bootstrap = { ...member, role: "admin" };
+  for (const [locale, line] of [
+    ["en", "Email is not set up for this install"],
+    ["ar", "البريد الإلكتروني غير مُعَدّ في هذه النسخة"],
+  ] as const) {
+    it(`is said on both settings pages, and only there and then, in ${locale}`, async () => {
+      for (const path of ["/account/notifications", "/settings/notifications"])
+        for (const emailConfigured of [true, false]) {
+          const html = await renderAt(path, {
+            bootstrap: admin,
+            locale,
+            emailConfigured,
+          });
+          expect(html.includes(line)).toBe(!emailConfigured);
+        }
+    });
+  }
 });
 
 /** The headings of the table's columns. */

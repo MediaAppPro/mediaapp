@@ -1,23 +1,32 @@
 import { randomUUID } from "node:crypto";
 import { type NotificationTarget, notifyInput } from "@mediaapp/shared";
-import { sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
+import { DrizzleQueryError } from "drizzle-orm/errors";
 import {
   type Database,
   type Transaction,
   withOrgContext,
 } from "../db/client.ts";
 import { isModuleEnabled } from "../modules/enabled.ts";
+import type { EmailService } from "../email/test-email.ts";
 import type { NotificationTypeDeclaration } from "../modules/manifest.ts";
 import { type QueuedJob, writeJobs } from "../modules/outbox.ts";
 import type { ModuleRegistry } from "../modules/registry.ts";
 import { CORE_ID } from "../modules/core-permissions.ts";
 import type { MembershipServices } from "../organizations/organizations.ts";
 import { usersWhoCanOpen } from "../workspaces/access.ts";
-import { INBOX_CHANNEL, isFixed, isOnByDefault } from "./channels.ts";
+import {
+  EMAIL_CHANNEL,
+  INBOX_CHANNEL,
+  type NotificationChannel,
+  isFixed,
+  isOnByDefault,
+} from "./channels.ts";
 import { CORE_NOTIFICATIONS, notificationTypesOf } from "./core-types.ts";
+import { queueNotificationEmails } from "./email.ts";
 import { notificationRuleFor } from "./settings.ts";
 
-/** Core's job that turns one `ctx.notify` into rows of the inbox. */
+/** Core's job that turns one `ctx.notify` into rows of the inbox and emails. */
 export const NOTIFICATION_DELIVERY_JOB = "core.notification-delivery";
 
 /** What `ctx.notify` writes to the outbox for the delivery job. */
@@ -181,18 +190,38 @@ function deliveryOf(
  * preferences and mutes. The organization's rules need no setting: whoever
  * acts in the organization reads them.
  */
-function asDelivery<T>(
+async function asDelivery<T>(
   db: Database,
   orgId: string,
   work: (tx: Transaction) => Promise<T>,
 ): Promise<T> {
-  return db.transaction(async (tx) => {
+  const delivering = db.transaction(async (tx) => {
     await tx.execute(sql`select set_config('app.org_id', ${orgId}, true)`);
     await tx.execute(
       sql`select set_config('app.notification_delivery', 'on', true)`,
     );
     return work(tx);
   });
+  try {
+    return await delivering;
+  } catch (error) {
+    throw withoutValues(error);
+  }
+}
+
+/**
+ * A failed query's error quotes its values, which here are addresses and what
+ * people wrote. A failed job's error is logged, reported and kept with the
+ * job, so only what names the fault is left: PostgreSQL's code and
+ * constraint, or the code of a lost connection.
+ */
+function withoutValues(error: unknown): unknown {
+  if (!(error instanceof DrizzleQueryError)) return error;
+  const { code, constraint } = (error.cause ?? {}) as Record<string, unknown>;
+  const fault = [code, constraint].filter((part) => typeof part === "string");
+  return new Error(
+    `a query of the notification delivery failed: ${fault.join(" ") || "unknown"}`,
+  );
 }
 
 /**
@@ -221,22 +250,63 @@ async function membersOfTeams(
 }
 
 /**
+ * Who among `recipients` the channel reaches, as a condition on
+ * `core.membership m`; undefined when the organization has it off. The
+ * organization's rule comes first (#202): one that is required reaches each
+ * of them, whatever they chose or muted. `tx` is a delivery's.
+ */
+async function reachedIn(
+  tx: Transaction,
+  orgId: string,
+  { type, groupKey }: NotificationDelivery,
+  declaration: NotificationTypeDeclaration,
+  recipients: readonly string[],
+  channel: NotificationChannel,
+): Promise<SQL | undefined> {
+  const rule = await notificationRuleFor(tx, orgId, type, declaration, channel);
+  if (rule === "off") return undefined;
+  const listed = sql`m.org_id = ${orgId}
+        and m.user_id = any(${sql.param([...recipients])}::uuid[])`;
+  if (isFixed(rule)) return listed;
+  const wanted = sql`${listed}
+        and coalesce(
+          (select p.enabled from core.notification_preferences p
+           where p.org_id = m.org_id and p.user_id = m.user_id
+             and p.type = ${type}
+             and p.channel = ${channel.id}),
+          ${isOnByDefault(rule)})`;
+  if (!groupKey) return wanted;
+  return sql`${wanted}
+        and not exists (
+          select 1 from core.notification_mutes u
+          where u.org_id = m.org_id and u.user_id = m.user_id
+            and u.group_key = ${groupKey})`;
+}
+
+export interface DeliveryServices extends MembershipServices {
+  /** The install's email. Without a transport, nothing is sent by email. */
+  email?: EmailService | undefined;
+  /** Seals what a queued email says. No email is queued without it. */
+  encryptionKey?: Buffer | undefined;
+}
+
+/**
  * The delivery job (#92). Writes nothing if the sending module is not
  * installed or is disabled for the organization, or no longer declares the
  * type. Otherwise writes one row per recipient, named directly or a member
  * of a notified team when it runs (#103), who is a member, is not the
  * actor, has the type on in the inbox and has not muted the group key; for
  * a workspace-scoped type, only to those who can open its workspace, with
- * the workspace's id on the row (#105). The organization's rule comes first
- * (#202): a type that is off goes to nobody, and one that is required goes
- * to each of them, whatever they chose or muted. A recipient who already has a row
- * for the source gets nothing more, so a repeated delivery adds nothing
- * for them; it would still reach someone who joined a notified team since
- * the first run (#65).
- * Returns how many rows it wrote.
+ * the workspace's id on the row (#105). In the same transaction it queues an
+ * email for each of the same people whom the email channel reaches (#202),
+ * while the install has email set up. A recipient who already has a row or
+ * an email for the source gets nothing more, so a repeated delivery adds
+ * nothing for them; it would still reach someone who joined a notified team
+ * since the first run (#65).
+ * Returns how many rows it wrote to the inbox.
  */
 export async function deliverNotification(
-  services: MembershipServices,
+  services: DeliveryServices,
   registry: ModuleRegistry,
   job: Pick<QueuedJob, "orgId" | "data">,
 ): Promise<number> {
@@ -267,32 +337,27 @@ export async function deliverNotification(
       : await usersWhoCanOpen(services.db, orgId, others, workspaceId);
   if (recipients.length === 0) return 0;
 
-  // The only unique key a new row can repeat is (user_id, source_id). Naming
-  // it would make PostgreSQL apply the recipient's read policy to the row.
   return asDelivery(services.db, orgId, async (tx) => {
-    const rule = await notificationRuleFor(
-      tx,
-      orgId,
-      delivery.type,
-      declaration,
-      INBOX_CHANNEL,
-    );
-    if (rule === "off") return 0;
-    const wanted = isFixed(rule)
-      ? sql``
-      : sql`and coalesce(
-          (select p.enabled from core.notification_preferences p
-           where p.org_id = m.org_id and p.user_id = m.user_id
-             and p.type = ${delivery.type}
-             and p.channel = ${INBOX_CHANNEL.id}),
-          ${isOnByDefault(rule)})`;
-    const unmuted =
-      isFixed(rule) || !delivery.groupKey
-        ? sql``
-        : sql`and not exists (
-            select 1 from core.notification_mutes u
-            where u.org_id = m.org_id and u.user_id = m.user_id
-              and u.group_key = ${delivery.groupKey})`;
+    const reached = (channel: NotificationChannel) =>
+      reachedIn(tx, orgId, delivery, declaration, recipients, channel);
+
+    if (services.email?.transport && services.encryptionKey) {
+      const byEmail = await reached(EMAIL_CHANNEL);
+      if (byEmail) {
+        await queueNotificationEmails(
+          tx,
+          services.encryptionKey,
+          orgId,
+          delivery,
+          byEmail,
+        );
+      }
+    }
+
+    const inInbox = await reached(INBOX_CHANNEL);
+    if (!inInbox) return 0;
+    // The only unique key a new row can repeat is (user_id, source_id). Naming
+    // it would make PostgreSQL apply the recipient's read policy to the row.
     const result = await tx.execute(sql`
       insert into core.notifications
         (org_id, user_id, type, module_id, actor_id, params, target, group_key,
@@ -304,10 +369,7 @@ export async function deliverNotification(
              ${delivery.target ? JSON.stringify(delivery.target) : null}::jsonb,
              ${delivery.groupKey}, ${workspaceId}::uuid, ${delivery.sourceId}::uuid
       from core.membership m
-      where m.org_id = ${orgId}
-        and m.user_id = any(${sql.param(recipients)}::uuid[])
-        ${wanted}
-        ${unmuted}
+      where ${inInbox}
       on conflict do nothing`);
     return result.rowCount ?? 0;
   });

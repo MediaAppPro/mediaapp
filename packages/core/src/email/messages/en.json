@@ -8,5 +8,9 @@
     "expiry_other": "The invitation works once and expires after {{count}} days.",
     "fallback": "If the button does not work, open this address in your browser:",
     "ignore": "If you did not expect this invitation, you can ignore this email."
+  },
+  "notification": {
+    "action": "Open in MediaApp",
+    "settings": "Your notification settings in {{organization}}"
   }
 }

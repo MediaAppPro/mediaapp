@@ -62,6 +62,7 @@ export type {
 export { readEmailConfig } from "./email/config.ts";
 export { INVITATION_EMAIL } from "./email/invitation.ts";
 export { coreEmailKinds } from "./email/kinds.ts";
+export { NOTIFICATION_EMAIL } from "./email/notification.ts";
 export {
   EMAIL_ATTEMPTS,
   EMAIL_FIRST_RETRY_MS,
@@ -182,7 +183,10 @@ export {
   NOTIFICATION_DELIVERY_JOB,
   deliverNotification,
 } from "./notifications/delivery.ts";
-export type { NotificationDelivery } from "./notifications/delivery.ts";
+export type {
+  DeliveryServices,
+  NotificationDelivery,
+} from "./notifications/delivery.ts";
 export {
   addNotificationMute,
   countUnreadNotifications,

@@ -176,6 +176,14 @@ export const EMAIL_FREQUENCIES = ["each", "daily", "weekly"] as const;
 export const emailFrequency = z.enum(EMAIL_FREQUENCIES);
 export type EmailFrequency = z.infer<typeof emailFrequency>;
 
+/** Those a person can choose now: summaries are not sent yet (#202). */
+export const OFFERED_EMAIL_FREQUENCIES = ["each"] as const;
+const offeredEmailFrequency = z.enum(OFFERED_EMAIL_FREQUENCIES);
+export type OfferedEmailFrequency = z.infer<typeof offeredEmailFrequency>;
+
+/** Whether the install can send email at all; without it, nobody gets any. */
+const emailConfigured = z.boolean();
+
 /** One type in one channel, as it is for the signed-in user. */
 const channelSetting = z.object({
   enabled: z.boolean(),
@@ -272,7 +280,8 @@ export const notificationRoutes = defineRoutes({
               settings: z.record(notificationChannel, channelSetting),
             }),
           ),
-          emailFrequency,
+          emailFrequency: offeredEmailFrequency,
+          emailConfigured,
         }),
       },
     },
@@ -293,8 +302,8 @@ export const notificationRoutes = defineRoutes({
     method: "PUT",
     url: "/api/notifications/email-frequency",
     schema: {
-      body: z.strictObject({ emailFrequency }),
-      response: { 200: z.object({ emailFrequency }) },
+      body: z.strictObject({ emailFrequency: offeredEmailFrequency }),
+      response: { 200: z.object({ emailFrequency: offeredEmailFrequency }) },
     },
   },
 
@@ -314,6 +323,7 @@ export const notificationRoutes = defineRoutes({
               rules: z.record(notificationChannel, notificationRule),
             }),
           ),
+          emailConfigured,
         }),
       },
     },

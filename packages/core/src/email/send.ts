@@ -1,8 +1,9 @@
 // The sending job (#104). The change that wants an email writes a delivery
 // row and a `core.email-send` job to the outbox in its own transaction. The
 // job sends with no transaction open, and a second short transaction records
-// how it went. A secret the email needs, such as an invitation token, travels
-// in the job sealed, never in plain text.
+// how it went. What the email needs and nobody else may read, such as an
+// invitation token or what a notification is about, travels in the job
+// sealed, never in plain text.
 import { randomUUID } from "node:crypto";
 import type { ErrorCode, Locale } from "@mediaapp/shared";
 import { and, eq, sql } from "drizzle-orm";
@@ -13,7 +14,7 @@ import {
 } from "../db/client.ts";
 import { emailDelivery } from "../db/schema.ts";
 import type { ModuleLogger } from "../modules/manifest.ts";
-import { type QueuedJob, writeJob } from "../modules/outbox.ts";
+import { type QueuedJob, writeJobs } from "../modules/outbox.ts";
 import { seal, unseal } from "../seal.ts";
 import { isPlainAddress } from "./config.ts";
 import type { EmailService } from "./test-email.ts";
@@ -80,7 +81,10 @@ export interface EmailKind {
     locale: Locale;
     /** What the email is about, such as an invitation's id. */
     ref?: string;
-    /** The secret queued with it, such as an invitation token. */
+    /**
+     * What was queued sealed with it, such as an invitation token or what a
+     * notification is about.
+     */
     secret?: string;
   }): EmailContent | Promise<EmailContent>;
 }
@@ -99,6 +103,11 @@ export interface EmailSendData {
 }
 
 export interface EmailToQueue {
+  /**
+   * The delivery's id. Given one that is queued already, nothing more is
+   * queued. Defaults to a new one.
+   */
+  id?: string;
   orgId: string;
   type: string;
   /** One plain address. */
@@ -118,16 +127,63 @@ export async function queueEmail(
   encryptionKey: Buffer,
   email: EmailToQueue,
 ): Promise<string> {
-  if (!isPlainAddress(email.to)) {
+  const id = email.id ?? randomUUID();
+  await queueEmails(tx, encryptionKey, [{ ...email, id }]);
+  return id;
+}
+
+/** How many emails one statement writes. */
+const EMAILS_AT_ONCE = 1_000;
+
+/**
+ * `queueEmail` for several, in few statements. Returns the ids of those it
+ * queued: all but the ones that were queued before.
+ */
+export async function queueEmails(
+  tx: Transaction,
+  encryptionKey: Buffer,
+  emails: readonly EmailToQueue[],
+): Promise<string[]> {
+  if (!emails.every(({ to }) => isPlainAddress(to))) {
     throw new Error("queueEmail sends to one plain address only");
   }
-  const deliveryId = randomUUID();
-  await tx.insert(emailDelivery).values({
-    id: deliveryId,
-    orgId: email.orgId,
-    type: email.type,
-    recipient: email.to,
-  });
+  const queued: string[] = [];
+  for (let from = 0; from < emails.length; from += EMAILS_AT_ONCE) {
+    const batch = new Map(
+      emails
+        .slice(from, from + EMAILS_AT_ONCE)
+        .map((email) => [email.id ?? randomUUID(), email]),
+    );
+    const written = await tx
+      .insert(emailDelivery)
+      .values(
+        [...batch].map(([id, { orgId, type, to }]) => ({
+          id,
+          orgId,
+          type,
+          recipient: to,
+        })),
+      )
+      .onConflictDoNothing()
+      .returning({ id: emailDelivery.id });
+    const fresh = new Set(written.map(({ id }) => id));
+    await writeJobs(
+      tx,
+      [...batch]
+        .filter(([id]) => fresh.has(id))
+        .map(([id, email]) => sendingJob(encryptionKey, id, email)),
+    );
+    queued.push(...fresh);
+  }
+  return queued;
+}
+
+/** The `core.email-send` job of one delivery. */
+function sendingJob(
+  encryptionKey: Buffer,
+  deliveryId: string,
+  email: EmailToQueue,
+): QueuedJob {
   const data: EmailSendData = {
     deliveryId,
     type: email.type,
@@ -144,7 +200,7 @@ export async function queueEmail(
         }
       : {}),
   };
-  await writeJob(tx, {
+  return {
     id: deliveryId,
     orgId: email.orgId,
     name: EMAIL_SEND_JOB,
@@ -152,8 +208,7 @@ export async function queueEmail(
     queuedAt: new Date().toISOString(),
     resumed: false,
     progress: null,
-  });
-  return deliveryId;
+  };
 }
 
 /**

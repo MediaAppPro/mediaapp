@@ -4,8 +4,8 @@ description: Setting up outgoing email, what works without it, and how to check 
 ---
 
 MediaApp sends email through a mail server (SMTP) of your choice. It is set
-once for the whole install, in the environment. Today it sends invitations and
-the test email.
+once for the whole install, in the environment. It sends invitations, an
+email for each notification, and the test email.
 
 Email is optional. Set both variables to turn it on:
 
@@ -57,7 +57,9 @@ An address, optionally with a name: `noreply@example.com` or
 ## Without email
 
 With neither variable set, everything else in MediaApp works as usual, and
-nothing is sent. Whoever invites someone copies the invitation's link and
+nothing is sent. Notifications stay in the inbox, and both pages that set what
+is sent by email say that it is not set up. Those from before it was set up are
+not sent later. Whoever invites someone copies the invitation's link and
 sends it any way they like.
 
 The link does not depend on email: it is always shown, once, with a button
@@ -68,6 +70,28 @@ arrive never stops an invitation. See
 A value that is not valid, or only one of the two set, does not stop the API.
 Email stays off, and the API logs one line when it starts, naming the variable
 and what is wrong with it, never the value.
+
+## Notifications by email
+
+Who gets one is decided as for the inbox: by what the organization chose under
+**Settings → Notifications**, then by what each person chose for themselves.
+See [Inbox](/docs/inbox). Until someone chooses it, no notification is sent by
+email.
+
+- Each person gets an email of their own, never one with several recipients.
+- It has the notification's line as its subject, and is written in the person's
+  language, or in the organization's default language when they have not chosen
+  one.
+- Someone who has left the organization, or can no longer open the workspace,
+  before the email goes out is sent nothing.
+
+A change that concerns many people sends one email to each, up to five at a
+time. They have a queue of their own, so invitations and the inbox do not wait
+for them. When the mail server refuses for the moment, such as over
+its sending limit, or cannot be reached, each email is tried again, ten times
+in about four hours. After that it is given up, and the notification is still
+in the inbox of whoever gets it there. Choose a mail server whose limits fit
+the size of your organization.
 
 ## Checking email from the web app
 

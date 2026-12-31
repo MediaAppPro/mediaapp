@@ -89,6 +89,7 @@ export {
   NOTIFY_RECIPIENTS_MAX,
   NOTIFY_TEAMS_MAX,
   NOTIFY_TARGET_BYTES,
+  OFFERED_EMAIL_FREQUENCIES,
   emailFrequency,
   groupKey,
   notification,
@@ -104,6 +105,7 @@ export {
 export type {
   ChannelSetting,
   EmailFrequency,
+  OfferedEmailFrequency,
   Notification,
   NotificationRule,
   NotificationTarget,

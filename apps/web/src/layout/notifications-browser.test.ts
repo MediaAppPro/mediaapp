@@ -120,14 +120,23 @@ for (const [lng, text] of [
               enabled: was !== "true",
             });
 
-            await page
-              .getByRole("radio", {
-                name: text["app.notifications.email.weekly"] as string,
-              })
-              .click();
+            // The summaries are shown, and cannot be chosen yet.
+            const radio = (option: string) =>
+              page.getByRole("radio", {
+                name: text[`app.notifications.email.${option}`] as string,
+              });
+            for (const option of ["daily", "weekly"]) {
+              await radio(option).click({ force: true });
+            }
+            await radio("each").focus();
+            await page.keyboard.press("ArrowRight");
+            await page.keyboard.press("ArrowLeft");
+            expect(await radio("each").getAttribute("aria-checked")).toBe(
+              "true",
+            );
             expect(
               await sent(page, named(notificationRoutes.setEmailFrequency)),
-            ).toEqual({ emailFrequency: "weekly" });
+            ).toBeUndefined();
           },
         );
       }, 60_000);
