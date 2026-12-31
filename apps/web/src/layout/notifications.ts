@@ -101,12 +101,19 @@ export const notifications: Notification[] = [
 /**
  * The same notifications in an organization with several workspaces: from
  * the ones in `workspaces`, in turn, every fourth from one the viewer cannot
- * open any more.
+ * open any more. Of core's, only the one that asks for a manager is about a
+ * workspace.
  */
 export function notificationsIn(
   workspaces: readonly VisibleWorkspace[],
 ): Notification[] {
   return notifications.map((notification, index) => {
+    if (
+      notification.moduleId === "core" &&
+      notification.type !== "core.workflow_needs_manager"
+    ) {
+      return notification;
+    }
     const from = workspaces[index % workspaces.length];
     if (index % 4 === 3 || !from) {
       return { ...notification, workspace: null, workspaceHidden: true };

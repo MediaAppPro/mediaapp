@@ -1,7 +1,8 @@
 // What people are told about a running workflow (#173): each type reaches the
-// people it is for and nobody else, whoever made the move is left out, only
-// those who can open the item's home workspace get it, and a move that rolls
-// back sends nothing.
+// people it is for and nobody else, whether or not they can open the item's
+// home workspace, whoever made the move is left out, only that workspace's
+// managers are asked to choose someone, and a move that rolls back sends
+// nothing.
 import {
   type Cache,
   type QueuedJob,
@@ -345,12 +346,25 @@ describe("notifications about a workflow", () => {
       roles.find((role) => role.key === key)?.id as string;
     memberRole = roleOf("contributor");
     await invite("Admin", "admin");
-    for (const name of ["Ann", "Ben", "Cat", "Writer", "Far", "Chief"]) {
+    for (const name of [
+      "Ann",
+      "Ben",
+      "Cat",
+      "Writer",
+      "Far",
+      "Chief",
+      "Rival",
+    ]) {
       await invite(name, "member");
     }
     for (const name of ["Ann", "Ben", "Cat", "Writer"]) await joinRoom(name);
-    // Chief manages the room, and nothing else.
+    // Chief manages the room, and nothing else; Rival, another workspace.
     await joinRoom("Chief", roleOf("manager"));
+    await done("Owner", "POST", `${BASE}/workspaces`, { name: "Hall" });
+    await done("Owner", "POST", `${BASE}/workspaces/2/members`, {
+      userId: idOf("Rival"),
+      roleId: roleOf("manager"),
+    });
     team = await newTeam("Makers", "Ann", "Ben", "Far");
 
     orgB = (
@@ -383,7 +397,7 @@ describe("notifications about a workflow", () => {
             params: { item: "The item", step: 2 },
             target: { route: "item", params: { itemId } },
             group_key: `core.item:${itemId}`,
-            workspace_id: room,
+            workspace_id: null,
           },
         ],
       });
@@ -518,12 +532,24 @@ describe("notifications about a workflow", () => {
   });
 
   describe("a step waits for your team", () => {
-    it("tells its members who can open the workspace, and nobody else", async () => {
+    it("tells its members, also one who cannot open the workspace", async () => {
       // Far is in the team, and cannot open the room.
-      await itemWith(byTeam());
-      expect(await told()).toEqual({
-        Ann: ["team_waiting"],
-        Ben: ["team_waiting"],
+      const at = await itemWith(byTeam());
+      const rows = await deliver();
+      expect(Object.keys(rows).sort()).toEqual(["Ann", "Ben", "Far"]);
+      expect(rows["Far"]).toMatchObject([
+        {
+          type: "core.workflow_team_waiting",
+          group_key: `core.item:${at.itemId}`,
+          workspace_id: null,
+        },
+      ]);
+      // In their inbox, it is about no workspace.
+      const { notifications } = await done("Far", "GET", "/api/notifications");
+      expect(notifications[0]).toMatchObject({
+        type: "core.workflow_team_waiting",
+        workspace: null,
+        workspaceHidden: false,
       });
     });
 
@@ -532,7 +558,10 @@ describe("notifications about a workflow", () => {
       await claim("Ann", at);
       await forget();
       await release("Ann", at);
-      expect(await told()).toEqual({ Ben: ["team_waiting"] });
+      expect(await told()).toEqual({
+        Ben: ["team_waiting"],
+        Far: ["team_waiting"],
+      });
     });
 
     it("says nothing of a step that anyone can take", async () => {
@@ -551,8 +580,13 @@ describe("notifications about a workflow", () => {
     };
 
     it("when a step needs them to choose someone", async () => {
+      // Not Rival, who manages another workspace.
       const at = await itemWith(byManager());
-      expect(await told()).toEqual(managers);
+      const rows = await deliver();
+      expect(Object.keys(rows).sort()).toEqual(Object.keys(managers));
+      expect(rows["Chief"]).toMatchObject([
+        { type: "core.workflow_needs_manager", workspace_id: room },
+      ]);
       await assign("Chief", at, "Ann");
       await forget();
       await release("Ann", at);
@@ -731,6 +765,40 @@ describe("notifications about a workflow", () => {
       });
     });
 
+    it("also when they are in no workspace any more", async () => {
+      await invite("Nomad", "member");
+      await joinRoom("Nomad");
+      const typeId = await typeWith(byAnyone);
+      const { id } = await done(
+        "Nomad",
+        "POST",
+        "/api/items",
+        { title: "Left behind", typeId },
+        room,
+      );
+      await done(
+        "Owner",
+        "DELETE",
+        `${BASE}/workspaces/1/members/${ids["Nomad"]}`,
+      );
+      expect(
+        (await done("Nomad", "GET", `${BASE}/bootstrap`)).workspaces,
+      ).toEqual([]);
+      const at = await stepOf(id as string);
+      await claim("Ann", at);
+      await forget();
+      await finish("Ann", at);
+      const rows = await deliver();
+      expect(Object.keys(rows)).toEqual(["Nomad"]);
+      expect(rows["Nomad"]).toMatchObject([
+        {
+          type: "core.workflow_ended",
+          params: { item: "Left behind", state: "done" },
+          workspace_id: null,
+        },
+      ]);
+    });
+
     it("but not of what they ended themselves", async () => {
       const at = await itemWith(byAnyone);
       await claim("Writer", at);
@@ -756,16 +824,19 @@ describe("notifications about a workflow", () => {
     expect(await told()).toEqual({});
   });
 
-  it("tells nobody who cannot open the item's home workspace", async () => {
-    // Far can open the item, so the step is theirs all the same.
-    const { itemId } = await itemWith(byPerson("Far"));
-    expect(await told()).toEqual({});
-    const { workflow } = await done(
-      "Far",
-      "GET",
-      `/api/items/${itemId}/workflow`,
-    );
-    expect(workflow.step.holder.userId).toBe(idOf("Far"));
+  it("tells who has a step, also one who cannot open the workspace", async () => {
+    // Far, by a manager's choice, back from an approval and by an exception.
+    const at = await itemWith(byManager(), approval(2));
+    await forget();
+    await assign("Chief", at, "Far");
+    expect(await told()).toEqual({ Far: ["step_given"] });
+    const next = await finish("Far", at);
+    await claim("Cat", next);
+    await forget();
+    const back = await finish("Cat", next, "return", "Again");
+    expect(await told()).toEqual({ Far: ["item_returned"] });
+    await except("Chief", back, "give", { userId: idOf("Ann") });
+    expect(await told()).toEqual({ Ann: ["step_given"], Far: ["step_taken"] });
   });
 
   it("sends nothing when the move rolls back", async () => {
@@ -801,7 +872,10 @@ describe("notifications about a workflow", () => {
     expect(written).toBe(1);
     expect(await told()).toEqual({});
     await finish("Ann", at);
-    expect(await told()).toEqual({ Ben: ["team_waiting"] });
+    expect(await told()).toEqual({
+      Ben: ["team_waiting"],
+      Far: ["team_waiting"],
+    });
   });
 
   it("leaves out who turned the type off, or stopped the item's", async () => {
@@ -815,7 +889,10 @@ describe("notifications about a workflow", () => {
     await setting(false);
     try {
       const at = await itemWith(byTeam());
-      expect(await told()).toEqual({ Ben: ["team_waiting"] });
+      expect(await told()).toEqual({
+        Ben: ["team_waiting"],
+        Far: ["team_waiting"],
+      });
       // Only that type.
       await except("Chief", at, "give", { userId: idOf("Ann") });
       expect(await told()).toEqual({ Ann: ["step_given"] });
@@ -826,7 +903,10 @@ describe("notifications about a workflow", () => {
     await done("Ben", "POST", "/api/notifications/mutes", {
       groupKey: `core.item:${at.itemId}`,
     });
-    expect(await told()).toEqual({ Ann: ["team_waiting"] });
+    expect(await told()).toEqual({
+      Ann: ["team_waiting"],
+      Far: ["team_waiting"],
+    });
   });
 
   it("is all on until someone turns it off", async () => {

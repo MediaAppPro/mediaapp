@@ -1,8 +1,9 @@
 // Telling people about a running workflow (#173, "Notifications"): whose step
 // it is, who has to act, and how it ended. Each is one of core's own
-// notification types, about the item's home workspace, so core delivers it
-// only to people who can open that workspace. All are written through the
-// outbox in the transaction of the move, and go with it when it rolls back.
+// notification types. They belong to the organization, as the item does; only
+// the one that asks for a manager is about the item's home workspace. All are
+// written through the outbox in the transaction of the move, and go with it
+// when it rolls back.
 import { type SQL, sql } from "drizzle-orm";
 import { WORKSPACE_PERMISSIONS } from "@mediaapp/shared";
 import type { Transaction } from "../db/client.ts";
@@ -47,23 +48,23 @@ function excerpt(text: string, bytes: number): string {
 interface Subject {
   item_id: string;
   title: string;
-  home_id: string;
 }
 
 const about = (
-  { item_id: itemId, title, home_id }: Subject,
+  { item_id: itemId, title }: Subject,
   params: Record<string, string | number>,
 ) => ({
   params: { item: excerpt(title, TITLE_BYTES), ...params },
   target: { route: "item", params: { itemId } },
   groupKey: `core.item:${itemId}`,
-  workspace: home_id,
 });
 
 const noted = (note: string) => ({ note: excerpt(note, NOTE_BYTES) });
 
 /** The unfinished step of a run, and who can do it now. */
 interface Standing extends Subject, Record<string, unknown> {
+  /** The item's home workspace. */
+  home_id: string;
   position: number;
   performer: (typeof WORKFLOW_PERFORMERS)[number] | null;
   team_id: string | null;
@@ -177,7 +178,10 @@ async function managersOf(
   }
   return steps.flatMap((step) => {
     const to = managers.get(step.home_id) ?? [];
-    const input = about(step, { step: step.position });
+    const input = {
+      ...about(step, { step: step.position }),
+      workspace: step.home_id,
+    };
     return Array.from(
       { length: Math.ceil(to.length / RECIPIENTS) },
       (_, part) => ({
@@ -312,7 +316,7 @@ async function subjectOf(
   const { rows } = await tx.execute<
     Subject & { created_by: string | null } & Record<string, unknown>
   >(
-    sql`select i.id as item_id, i.title, i.workspace_id as home_id, i.created_by
+    sql`select i.id as item_id, i.title, i.created_by
           from core.workflow_runs r
           join core.items i on i.org_id = r.org_id and i.id = r.item_id
          where r.org_id = ${orgId} and r.id = ${runId}`,

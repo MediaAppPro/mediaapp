@@ -23,17 +23,21 @@ import { CORE_ID } from "../modules/core-permissions.ts";
  *   reason in `params.note`;
  * - `workflow_ended`: the workflow of an item they created is done, rejected
  *   or cancelled, as `params.state` says, with the reason in `params.note`.
+ *
+ * They belong to the organization, as items do: every member can open every
+ * item, so whoever can act is told, whatever the item's home workspace. Only
+ * `workflow_needs_manager` is about that workspace, whose managers choose.
  */
 export const CORE_NOTIFICATIONS: Readonly<
   Record<string, NotificationTypeDeclaration>
 > = {
   team_no_lead: { default: "on", scope: "organization" },
-  workflow_step_given: { default: "on", scope: "workspace" },
-  workflow_item_returned: { default: "on", scope: "workspace" },
-  workflow_team_waiting: { default: "on", scope: "workspace" },
+  workflow_step_given: { default: "on", scope: "organization" },
+  workflow_item_returned: { default: "on", scope: "organization" },
+  workflow_team_waiting: { default: "on", scope: "organization" },
   workflow_needs_manager: { default: "on", scope: "workspace" },
-  workflow_step_taken: { default: "on", scope: "workspace" },
-  workflow_ended: { default: "on", scope: "workspace" },
+  workflow_step_taken: { default: "on", scope: "organization" },
+  workflow_ended: { default: "on", scope: "organization" },
 };
 
 /** The types the sender `moduleId` declares: core's own, or a module's. */
