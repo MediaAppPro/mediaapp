@@ -7,6 +7,16 @@ import { type Browser, type Page, chromium } from "playwright-core";
 import { type ViteDevServer, createServer } from "vite";
 import arabic from "../messages/ar.json" with { type: "json" };
 import english from "../messages/en.json" with { type: "json" };
+import {
+  BOX,
+  type Place,
+  inside,
+  lines,
+  placed,
+  places,
+  touched,
+  view,
+} from "./canvas.ts";
 import { focusedText, plain, reach } from "./keyboard.ts";
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
@@ -39,8 +49,6 @@ afterAll(async () => {
   await server?.close();
 });
 
-const BOX = "[data-canvas] [data-step]";
-
 async function opened(
   name: string,
   options: { lng?: string; width?: number; touch?: boolean; motion?: boolean },
@@ -67,84 +75,6 @@ async function opened(
     await page.close();
   }
 }
-
-interface Place {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
-
-/** Where the canvas and each step's box are on the page. */
-const places = (page: Page) =>
-  page.evaluate((selector) => {
-    const of = (element: Element | null): Place => {
-      const { x, y, width, height } = (
-        element as Element
-      ).getBoundingClientRect();
-      return { x, y, width, height };
-    };
-    return {
-      canvas: of(document.querySelector("[data-canvas]")),
-      boxes: [...document.querySelectorAll(selector)].map(of),
-    };
-  }, BOX);
-
-/** How the canvas is moved and zoomed now. */
-const view = (page: Page) =>
-  page.evaluate(() => {
-    const { a, e, f } = new DOMMatrix(
-      getComputedStyle(
-        document.querySelector(".react-flow__viewport") as Element,
-      ).transform,
-    );
-    return { zoom: a, x: e, y: f };
-  });
-
-/** Waits until the canvas has its first view, and for any later one. */
-const placed = (page: Page) =>
-  page.waitForFunction(
-    () => {
-      const now = (
-        document.querySelector(".react-flow__viewport") as HTMLElement | null
-      )?.style.transform;
-      return now !== undefined && !now.startsWith("translate(0px, 0px)");
-    },
-    undefined,
-    { timeout: 10_000 },
-  );
-
-const inside = (box: Place, canvas: Place) =>
-  box.x >= canvas.x &&
-  box.y >= canvas.y &&
-  box.x + box.width <= canvas.x + canvas.width &&
-  box.y + box.height <= canvas.y + canvas.height;
-
-/** Where each line of a kind starts and ends on the page. */
-const lines = (page: Page, kind: string) =>
-  page
-    .locator(`.react-flow__edge-${kind} .react-flow__edge-path`)
-    .evaluateAll((paths) =>
-      (paths as SVGPathElement[]).map((path) => {
-        const at = (length: number) => {
-          const { x, y } = path
-            .getPointAtLength(length)
-            .matrixTransform(path.getScreenCTM() as DOMMatrix);
-          return { x, y };
-        };
-        return { from: at(0), to: at(path.getTotalLength()) };
-      }),
-    );
-
-/** Which box an end of a line touches, from 1. */
-const touched = (boxes: readonly Place[], { x, y }: { x: number; y: number }) =>
-  boxes.findIndex(
-    (box) =>
-      x > box.x - 4 &&
-      x < box.x + box.width + 4 &&
-      y > box.y - 4 &&
-      y < box.y + box.height + 4,
-  ) + 1;
 
 describe("the canvas of a workflow definition", () => {
   for (const lng of ["en", "ar"]) {
@@ -245,6 +175,10 @@ describe("the canvas of a workflow definition", () => {
           );
           const { boxes, canvas } = await places(page);
           expect(inside(boxes[step - 1] as Place, canvas)).toBe(true);
+          // Then the button that adds a step after it.
+          await page.keyboard.press("Tab");
+          const add = await page.locator("[data-add-step]:focus").boundingBox();
+          expect(inside(add as Place, canvas)).toBe(true);
         }
         // Then the controls, named in the language, and what they do.
         for (const name of ["in", "out", "fit"]) {
@@ -287,8 +221,9 @@ describe("the canvas of a workflow definition", () => {
         // On a phone the whole box comes above the controls.
         await page.setViewportSize({ width: 390, height: 844 });
         await reach(page, "[data-canvas]");
-        await page.keyboard.press("Tab");
-        await page.keyboard.press("Tab");
+        for (let press = 0; press < 3; press++) {
+          await page.keyboard.press("Tab");
+        }
         const second = (await places(page)).boxes[1] as Place;
         const controls = await page
           .locator("[data-canvas-control=in]")
@@ -339,7 +274,6 @@ describe("the canvas of a workflow definition", () => {
         await page.locator(BOX).first().waitFor();
         expect(asked.length).toBeGreaterThan(0);
         expect(await page.locator("[data-step]").count()).toBe(4);
-        expect(await page.locator("[data-add-step]").count()).toBe(0);
 
         // It is the same draft in both.
         await option("List").click();
@@ -383,7 +317,8 @@ describe("the canvas of a workflow definition", () => {
       moved.boxes.forEach((box, index) => {
         const was = start.boxes[index] as Place;
         expect(Math.round(box.x - was.x)).toBe(-60);
-        expect(Math.round(box.y - was.y)).toBe(40);
+        // The one under the mouse stands 2px higher.
+        expect(Math.abs(box.y - was.y - 40)).toBeLessThan(2.5);
       });
       const before = await view(page);
       await page.mouse.wheel(0, -200);

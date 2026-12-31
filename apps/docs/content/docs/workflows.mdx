@@ -36,15 +36,23 @@ On a definition's page:
 
 The canvas draws the steps in order, in the reading direction: each as a box with its
 number, its name and who does it. A line runs from every step to the next, and a dashed
-line runs from an approval back to the step it returns to. The layout is automatic.
-Steps are changed in the list.
+line runs from an approval back to the step it returns to. The layout is automatic:
+nobody places a box or draws a line.
+
+- **+** after a step adds one there, from the same step types as the list.
+- Choosing a step opens its form: its settings, who does it and, for an approval, the
+  step it returns to. The form also moves the step earlier or later, or removes it.
+- What is missing or wrong is shown on the step's box and in its form.
+
+Both views change the same definition, and **Save** saves it from either.
 
 | To              | Mouse                    | Touch                | Keyboard       |
 | --------------- | ------------------------ | -------------------- | -------------- |
 | Move            | Drag                     | Drag                 | The arrow keys |
 | Zoom            | The wheel, or the button | Pinch, or the button | `+` and `-`    |
 | Show everything | **Show everything**      | **Show everything**  | `0`            |
-| Go to a step    |                          |                      | `Tab`          |
+| Open a step     | Click its box            | Tap its box          | `Tab`, `Enter` |
+| Close its form  | **×**                    | **×**                | `Esc`          |
 
 ## Versions
 

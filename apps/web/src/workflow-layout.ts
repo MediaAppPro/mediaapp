@@ -7,8 +7,11 @@
 
 /** How wide a box is; its height follows what it says. */
 export const BOX_WIDTH = 256;
-/** Between a box and the next, with the arrow in it. */
-const GAP = 64;
+/** Between a box and the next, with the arrow and the button on it. */
+const GAP = 80;
+/** The button that adds a step after a box: how far from it, and its size. */
+export const ADD_GAP = 18;
+export const ADD_SIZE = 44;
 /** How far down a box the way forward meets it: at its name. */
 export const WAY_TOP = 28;
 /** Between two levels of returns, and from the boxes to the first. */
@@ -30,7 +33,10 @@ interface StepLine {
 }
 
 export interface StepLayout {
-  /** The start of each box, in the order of the steps; every top is 0. */
+  /**
+   * The left of each box, in the order of the steps; every top is 0. The
+   * first is always at the same place, however many there are.
+   */
   boxes: { key: string; x: number }[];
   /** From each step to the next. */
   ways: StepLine[];
@@ -40,7 +46,7 @@ export interface StepLayout {
   arrives: number;
   leaves: number;
   /** What everything takes, but for the height of the boxes. */
-  area: { y: number; width: number };
+  area: { x: number; y: number; width: number };
 }
 
 export function layoutSteps(
@@ -49,7 +55,8 @@ export function layoutSteps(
 ): StepLayout {
   const step = BOX_WIDTH + GAP;
   const places = new Map(steps.map(({ key }, index) => [key, index]));
-  const width = Math.max(steps.length * step - GAP, BOX_WIDTH);
+  // After the last box is the last button.
+  const width = Math.max(steps.length, 1) * step - GAP + ADD_GAP + ADD_SIZE;
   // A return is drawn only to an earlier step; the server refuses any other.
   const spans = steps.flatMap(({ key, returnTo }, from) => {
     const to = returnTo === null ? undefined : places.get(returnTo);
@@ -77,7 +84,7 @@ export function layoutSteps(
   return {
     boxes: steps.map(({ key }, index) => ({
       key,
-      x: rtl ? width - index * step - BOX_WIDTH : index * step,
+      x: rtl ? 0 - index * step - BOX_WIDTH : index * step,
     })),
     ways: steps.slice(1).map(({ key }, index) => ({
       from: steps[index]?.key as string,
@@ -89,7 +96,7 @@ export function layoutSteps(
     })),
     arrives: rtl ? LEAVES : ARRIVES,
     leaves: rtl ? ARRIVES : LEAVES,
-    area: { y: 0 - top, width },
+    area: { x: rtl ? 0 - width : 0, y: 0 - top, width },
   };
 }
 

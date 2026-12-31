@@ -1,10 +1,13 @@
 // The canvas of a workflow definition (#173): each step a box, in order,
 // with a line to the next and an approval's line back to the step it returns
 // to. Where everything stands follows from the order alone
-// (`workflow-layout.ts`). This file is the only one that uses
+// (`workflow-layout.ts`). A box is chosen to open its form, and a step is
+// added between two others; nobody places a box or draws a line. This file
+// is the only one that uses
 // `@xyflow/react`, and it is loaded when the canvas is opened.
 import {
   BaseEdge,
+  type Dimensions,
   type Edge,
   type EdgeProps,
   Handle,
@@ -27,15 +30,26 @@ import {
   TooltipTrigger,
   useDirection,
 } from "@mediaapp/ui";
+import { WORKFLOW_STEPS_MAX } from "@mediaapp/shared";
 import type { TFunction } from "i18next";
 import {
   CornerLeftUpIcon,
   type LucideIcon,
   MaximizeIcon,
+  PlusIcon,
   ZoomInIcon,
   ZoomOutIcon,
 } from "lucide-react";
-import { type KeyboardEvent, useId, useMemo, useRef } from "react";
+import {
+  type KeyboardEvent,
+  createContext,
+  useContext,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import {
   APPROVE,
@@ -46,6 +60,8 @@ import {
   stepText,
 } from "../workflow-admin.ts";
 import {
+  ADD_GAP,
+  ADD_SIZE,
   BOX_WIDTH,
   type StepLayout,
   WAY_TOP,
@@ -54,6 +70,7 @@ import {
   returnPath,
 } from "../workflow-layout.ts";
 import { isolate } from "../workspace-admin.ts";
+import { StepPalette, StepsFull } from "./workflow-palette.tsx";
 import {
   knownProblems,
   performerText,
@@ -65,8 +82,6 @@ import {
 const MARGIN = 24;
 /** The controls stand below what is fitted, not on it. */
 const FIT = { x: MARGIN, top: MARGIN, bottom: 76 };
-/** Below this the text of a box is too small to start with. */
-const READABLE = 0.85;
 /** How far an arrow key moves the canvas, in pixels. */
 const ARROW = 80;
 
@@ -77,8 +92,21 @@ const ARROWS: Record<string, readonly [number, number]> = {
   ArrowDown: [0, -ARROW],
 };
 
+/** What a box and the button after it do. */
+interface Editing {
+  stepTypes: WorkflowPageData["stepTypes"];
+  /** Says why no other step can be added, when it cannot. */
+  fullId: string | undefined;
+  onChoose: (key: string) => void;
+  onAdd: (type: string, after: string) => void;
+  added: () => HTMLElement | null;
+}
+const EditingContext = createContext<Editing | null>(null);
+
 interface BoxData extends Record<string, unknown> {
+  number: number;
   title: string;
+  chosen: boolean;
   performer: string;
   /** Whether someone else does it in some programmes. */
   exceptions: boolean;
@@ -122,6 +150,8 @@ const HANDLE = "opacity-0";
 function StepBox({ id: key, data }: NodeProps<StepNode>) {
   const { t } = useTranslation();
   const id = useId();
+  const editing = useContext(EditingContext);
+  const addLabel = t("app.workflow.canvas.add", { number: data.number });
   const [start, end] = data.rtl
     ? [Position.Right, Position.Left]
     : [Position.Left, Position.Right];
@@ -145,24 +175,21 @@ function StepBox({ id: key, data }: NodeProps<StepNode>) {
       />
       <div
         dir={data.rtl ? "rtl" : "ltr"}
-        role="group"
-        tabIndex={0}
-        aria-labelledby={`${id}-title`}
-        aria-describedby={`${id}-text`}
         data-step={key}
-        className="flex flex-col gap-2 rounded-xl bg-card p-4 text-start text-sm inset-shadow-rim in-data-[surface=shell]:bg-well"
+        data-chosen={data.chosen ? "" : undefined}
+        className="pointer-events-auto relative flex flex-col gap-2 rounded-xl bg-card p-4 text-start text-sm inset-shadow-rim transition-[translate,box-shadow] duration-base ease-out hover:-translate-y-0.5 hover:shadow-lift data-chosen:outline-2 data-chosen:outline-foreground in-data-[surface=shell]:bg-well"
       >
-        <h3
-          id={`${id}-title`}
-          tabIndex={-1}
-          data-step-title
-          // The keyboard is sent here when the step is refused.
-          aria-describedby={
-            data.problems.length === 0 ? undefined : `${id}-problems`
-          }
-          className="rounded-lg text-base font-semibold break-words"
-        >
-          {data.title}
+        <h3 className="text-base font-semibold break-words">
+          <button
+            type="button"
+            data-step-title
+            aria-current={data.chosen || undefined}
+            aria-describedby={`${id}-text`}
+            onClick={() => editing?.onChoose(key)}
+            className="cursor-pointer text-start outline-none after:absolute after:inset-0 after:rounded-xl focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-ring"
+          >
+            {data.title}
+          </button>
         </h3>
         <div id={`${id}-text`} className="flex flex-col gap-2 break-words">
           <p className="text-muted-foreground">{data.performer}</p>
@@ -184,7 +211,6 @@ function StepBox({ id: key, data }: NodeProps<StepNode>) {
           )}
           {data.problems.length === 0 ? null : (
             <div
-              id={`${id}-problems`}
               data-problem
               className="flex flex-col gap-1 font-medium text-destructive"
             >
@@ -211,6 +237,35 @@ function StepBox({ id: key, data }: NodeProps<StepNode>) {
         className={HANDLE}
         style={{ top: WAY_TOP }}
       />
+      {editing ? (
+        <div
+          dir={data.rtl ? "rtl" : "ltr"}
+          className="nopan pointer-events-auto absolute start-full"
+          style={{
+            top: WAY_TOP - ADD_SIZE / 2,
+            marginInlineStart: ADD_GAP,
+          }}
+        >
+          <StepPalette
+            stepTypes={editing.stepTypes}
+            disabled={editing.fullId !== undefined}
+            describedBy={editing.fullId}
+            tooltip={addLabel}
+            trigger={
+              <Button
+                variant="secondary"
+                size="icon"
+                data-add-step
+                aria-label={addLabel}
+              />
+            }
+            onAdd={(type) => editing.onAdd(type, key)}
+            added={editing.added}
+          >
+            <PlusIcon aria-hidden="true" />
+          </StepPalette>
+        </div>
+      ) : null}
     </>
   );
 }
@@ -275,13 +330,26 @@ export default function WorkflowCanvas(props: {
   steps: readonly DraftStep[];
   data: WorkflowPageData;
   problems: StepProblems;
+  /** The step whose form is open. */
+  chosen: string | null;
+  onChoose: (key: string) => void;
+  onAdd: (type: string, after: string) => void;
+  /** The heading of the form of the step just added. */
+  added: () => HTMLElement | null;
 }) {
   const { t } = useTranslation();
-  const { steps, data, problems } = props;
+  const { steps, data, problems, chosen } = props;
   const rtl = useDirection() === "rtl";
   const id = useId();
   const root = useRef<HTMLDivElement>(null);
   const flow = useRef<ReactFlowInstance<StepNode> | null>(null);
+  /** How wide the canvas was when it was last looked at. */
+  const across = useRef(0);
+  /** Whether a mouse or a finger is what gives the focus now. */
+  const pressed = useRef(false);
+  // As the library measured them: a box that changes keeps its lines.
+  const [sizes, setSizes] = useState<Record<string, Dimensions>>({});
+  const full = steps.length >= WORKFLOW_STEPS_MAX;
 
   const layout = useMemo(() => layoutSteps(steps, rtl), [steps, rtl]);
   const nodes = useMemo(() => {
@@ -305,9 +373,12 @@ export default function WorkflowCanvas(props: {
         type: "step",
         position: { x: layout.boxes[index]?.x ?? 0, y: 0 },
         width: BOX_WIDTH,
+        ...(sizes[step.key] ? { measured: sizes[step.key] } : {}),
         domAttributes: { "aria-roledescription": undefined },
         data: {
+          number: index + 1,
           title: titles.get(step.key) ?? "",
+          chosen: step.key === chosen,
           performer: system
             ? t("app.workflow.step.system")
             : performerText(t, step, data),
@@ -323,7 +394,7 @@ export default function WorkflowCanvas(props: {
         },
       };
     });
-  }, [steps, data, problems, layout, rtl, t]);
+  }, [steps, data, problems, chosen, sizes, layout, rtl, t]);
   const edges = useMemo(() => linesOf(layout), [layout]);
 
   const outermost = outermostZoom(
@@ -343,10 +414,10 @@ export default function WorkflowCanvas(props: {
       ...[...(boxes ?? [])].map((box) => box.offsetHeight),
       0,
     );
-    const { y, width } = layout.area;
+    const { x, y, width } = layout.area;
     const { width: across, height: down } = size();
     return getViewportForBounds(
-      { x: 0, y, width, height: tallest - y },
+      { x, y, width, height: tallest - y },
       across,
       down,
       outermost,
@@ -364,7 +435,65 @@ export default function WorkflowCanvas(props: {
     void flow.current?.[way]();
   };
 
+  /**
+   * The library holds the left edge when the width changes; what is read
+   * from the right holds the right one.
+   */
+  const settle = () => {
+    const { width } = size();
+    const change = width - across.current;
+    across.current = width;
+    if (!rtl || change === 0 || !flow.current) return;
+    root.current?.removeAttribute("data-glide");
+    const view = flow.current.getViewport();
+    void flow.current.setViewport({ ...view, x: view.x + change });
+  };
+
+  /** Moves a step into view, or the button after it. */
+  const show = (key: string | undefined, part: "box" | "add") => {
+    settle();
+    const place = layout.boxes.find((box) => box.key === key);
+    const view = flow.current?.getViewport();
+    if (!place || !view) return;
+    const box = root.current?.querySelector<HTMLElement>(
+      `[data-step="${place.key}"]`,
+    );
+    const after = rtl ? -ADD_GAP - ADD_SIZE : BOX_WIDTH + ADD_GAP;
+    const [start, across, down] =
+      part === "box"
+        ? [place.x, BOX_WIDTH, box?.offsetHeight ?? 0]
+        : [place.x + after, ADD_SIZE, WAY_TOP + ADD_SIZE / 2];
+    const { width, height } = size();
+    const x = into(
+      view.x + start * view.zoom,
+      across * view.zoom,
+      width,
+      MARGIN,
+    );
+    const y = into(view.y, down * view.zoom, height, FIT.bottom);
+    if (x !== 0 || y !== 0) {
+      go({ x: view.x + x, y: view.y + y, zoom: view.zoom });
+    }
+  };
+  // The chosen step stays in view: when it is added or moved, and when its
+  // form takes a part of the width.
+  const latest = useRef({ show, settle });
+  useEffect(() => {
+    latest.current = { show, settle };
+  });
+  const chosenX = layout.boxes.find(({ key }) => key === chosen)?.x;
+  useEffect(() => {
+    if (chosen !== null) latest.current.show(chosen, "box");
+  }, [chosen, chosenX]);
+  useEffect(() => {
+    const observer = new ResizeObserver(() => latest.current.settle());
+    if (root.current) observer.observe(root.current);
+    return () => observer.disconnect();
+  }, [rtl]);
+
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    // The palette is opened from here, but its keys are its own.
+    if (!event.currentTarget.contains(event.target as Element)) return;
     if (event.ctrlKey || event.metaKey || event.altKey || !flow.current) return;
     const arrow = ARROWS[event.key];
     if (arrow) {
@@ -377,6 +506,13 @@ export default function WorkflowCanvas(props: {
     event.preventDefault();
   };
 
+  const editing: Editing = {
+    stepTypes: data.stepTypes,
+    fullId: full ? `${id}-full` : undefined,
+    onChoose: props.onChoose,
+    onAdd: props.onAdd,
+    added: props.added,
+  };
   const controls: [string, LucideIcon, () => void][] = [
     ["in", ZoomInIcon, () => zoom("zoomIn")],
     ["out", ZoomOutIcon, () => zoom("zoomOut")],
@@ -386,108 +522,119 @@ export default function WorkflowCanvas(props: {
   return (
     <div className="flex flex-col gap-2">
       <Card className="block-120 max-block-[70dvh] p-0">
-        <ReactFlow
-          // The other direction is another drawing, seen from its start.
-          key={rtl ? "rtl" : "ltr"}
-          ref={root}
-          tabIndex={0}
-          aria-label={t("app.workflow.canvas.label")}
-          aria-describedby={`${id}-help`}
-          data-canvas
-          className="rounded-2xl [--xy-attribution-background-color:transparent] [--xy-background-color:transparent] [&_.react-flow\_\_attribution]:m-3 [--xy-edge-stroke-width:1.5] [--xy-edge-stroke:var(--muted-foreground)] [&_.react-flow\_\_attribution_a]:text-muted-foreground [&[data-glide]_.react-flow\_\_viewport]:transition-transform [&[data-glide]_.react-flow\_\_viewport]:duration-base [&[data-glide]_.react-flow\_\_viewport]:ease-out"
-          nodes={nodes}
-          edges={edges}
-          nodeTypes={nodeTypes}
-          edgeTypes={edgeTypes}
-          defaultMarkerColor={null}
-          minZoom={outermost}
-          maxZoom={2}
-          // It is looked at: nothing on it is dragged, joined or deleted.
-          nodesDraggable={false}
-          nodesConnectable={false}
-          nodesFocusable={false}
-          edgesFocusable={false}
-          elementsSelectable={false}
-          deleteKeyCode={null}
-          selectionKeyCode={null}
-          disableKeyboardA11y
-          // The library animates it itself, reduced motion or not.
-          zoomOnDoubleClick={false}
-          attributionPosition={rtl ? "bottom-left" : "bottom-right"}
-          onInit={(instance) => {
-            flow.current = instance;
-            const view = whole();
-            const { width } = size();
-            void instance.setViewport(
-              view.zoom >= READABLE
-                ? view
-                : {
-                    x: rtl ? width - MARGIN - layout.area.width : MARGIN,
-                    y: MARGIN - layout.area.y,
-                    zoom: 1,
-                  },
-            );
-          }}
-          onMoveStart={(event) => {
-            // Under a hand it follows at once.
-            if (event) root.current?.removeAttribute("data-glide");
-          }}
-          onKeyDown={onKeyDown}
-          onFocus={(event) => {
-            // The keyboard went to a step: it comes into view.
-            const box = event.target.closest<HTMLElement>("[data-step]");
-            const place = layout.boxes.find(
-              ({ key }) => key === box?.dataset["step"],
-            );
-            const view = flow.current?.getViewport();
-            if (!box || !place || !view) return;
-            const { width, height } = size();
-            const x = into(
-              view.x + place.x * view.zoom,
-              BOX_WIDTH * view.zoom,
-              width,
-              MARGIN,
-            );
-            const y = into(
-              view.y,
-              box.offsetHeight * view.zoom,
-              height,
-              FIT.bottom,
-            );
-            if (x !== 0 || y !== 0) {
-              go({ x: view.x + x, y: view.y + y, zoom: view.zoom });
-            }
-          }}
-        >
-          <Panel
-            position={rtl ? "bottom-right" : "bottom-left"}
-            dir={rtl ? "rtl" : "ltr"}
-            className="flex rounded-full bg-card shadow-lift inset-shadow-rim in-data-[surface=shell]:bg-well"
-          >
-            {controls.map(([name, Icon, act]) => {
-              const label = t(`app.workflow.canvas.${name}`);
-              return (
-                <Tooltip key={name}>
-                  <TooltipTrigger
-                    render={
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        aria-label={label}
-                        data-canvas-control={name}
-                        onClick={act}
-                      />
-                    }
-                  >
-                    <Icon aria-hidden="true" />
-                  </TooltipTrigger>
-                  <TooltipContent>{label}</TooltipContent>
-                </Tooltip>
+        <EditingContext value={editing}>
+          <ReactFlow
+            // The other direction is another drawing, seen from its start.
+            key={rtl ? "rtl" : "ltr"}
+            ref={root}
+            tabIndex={0}
+            aria-label={t("app.workflow.canvas.label")}
+            aria-describedby={`${id}-help`}
+            data-canvas
+            // Clipped, not scrolled: a focused step is moved into view by
+            // `show`, and the browser would scroll to it as well.
+            className="overflow-clip! rounded-2xl [--xy-attribution-background-color:transparent] [--xy-background-color:transparent] [&_.react-flow\_\_attribution]:m-3 [--xy-edge-stroke-width:1.5] [--xy-edge-stroke:var(--muted-foreground)] [&_.react-flow\_\_attribution_a]:text-muted-foreground [&[data-glide]_.react-flow\_\_viewport]:transition-transform [&[data-glide]_.react-flow\_\_viewport]:duration-base [&[data-glide]_.react-flow\_\_viewport]:ease-out"
+            nodes={nodes}
+            edges={edges}
+            nodeTypes={nodeTypes}
+            edgeTypes={edgeTypes}
+            defaultMarkerColor={null}
+            minZoom={outermost}
+            maxZoom={2}
+            // The order places the boxes and draws the lines: nothing on it is
+            // dragged, joined or deleted.
+            nodesDraggable={false}
+            nodesConnectable={false}
+            nodesFocusable={false}
+            edgesFocusable={false}
+            elementsSelectable={false}
+            deleteKeyCode={null}
+            selectionKeyCode={null}
+            disableKeyboardA11y
+            // The library animates it itself, reduced motion or not.
+            zoomOnDoubleClick={false}
+            attributionPosition={rtl ? "bottom-left" : "bottom-right"}
+            onInit={(instance) => {
+              flow.current = instance;
+              const view = whole();
+              const { width } = size();
+              across.current = width;
+              // Text and buttons start at their own size, never smaller.
+              void instance.setViewport(
+                view.zoom === 1
+                  ? view
+                  : {
+                      x: rtl ? width - MARGIN : MARGIN,
+                      y: MARGIN - layout.area.y,
+                      zoom: 1,
+                    },
               );
-            })}
-          </Panel>
-        </ReactFlow>
+              // Its form may be open already.
+              if (chosen !== null) show(chosen, "box");
+            }}
+            // A hand that slips a little still presses a box.
+            paneDragThreshold={5}
+            onMoveStart={(event) => {
+              // Under a hand it follows at once.
+              if (event) root.current?.removeAttribute("data-glide");
+            }}
+            onKeyDown={onKeyDown}
+            onNodesChange={(changes) => {
+              for (const change of changes) {
+                if (change.type !== "dimensions" || !change.dimensions)
+                  continue;
+                const { id: key, dimensions } = change;
+                setSizes((now) => ({ ...now, [key]: dimensions }));
+              }
+            }}
+            onMouseDownCapture={() => {
+              pressed.current = true;
+              setTimeout(() => {
+                pressed.current = false;
+              });
+            }}
+            onFocus={({ target }) => {
+              // The keyboard went to a step: it comes into view. What is
+              // pressed stays under the hand.
+              if (pressed.current) return;
+              const node = target.closest<HTMLElement>(".react-flow__node");
+              show(
+                node?.dataset["id"],
+                target.closest("[data-step]") ? "box" : "add",
+              );
+            }}
+          >
+            <Panel
+              position={rtl ? "bottom-right" : "bottom-left"}
+              dir={rtl ? "rtl" : "ltr"}
+              className="flex rounded-full bg-card shadow-lift inset-shadow-rim in-data-[surface=shell]:bg-well"
+            >
+              {controls.map(([name, Icon, act]) => {
+                const label = t(`app.workflow.canvas.${name}`);
+                return (
+                  <Tooltip key={name}>
+                    <TooltipTrigger
+                      render={
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          aria-label={label}
+                          data-canvas-control={name}
+                          onClick={act}
+                        />
+                      }
+                    >
+                      <Icon aria-hidden="true" />
+                    </TooltipTrigger>
+                    <TooltipContent>{label}</TooltipContent>
+                  </Tooltip>
+                );
+              })}
+            </Panel>
+          </ReactFlow>
+        </EditingContext>
       </Card>
+      {full ? <StepsFull id={`${id}-full`} /> : null}
       <p id={`${id}-help`} className="text-xs text-muted-foreground">
         {t("app.workflow.canvas.help")}
       </p>

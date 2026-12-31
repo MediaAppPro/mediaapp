@@ -79,6 +79,7 @@ import { layoutTeam, layoutTeamHistory, layoutTeams } from "./teams.ts";
 import {
   NEW_WORKFLOW,
   layoutWorkflow,
+  missingIn,
   problems,
   stepTypes,
   typeSettings,
@@ -285,6 +286,20 @@ function fakeApi(mode: "answer" | "wait" | "fail"): Api {
     }
     if (route === workflowRoutes.listWorkflowStepTypes) return { stepTypes };
     if (route === workflowRoutes.getWorkflow) return workflow;
+    if (
+      (route === workflowRoutes.createWorkflow ||
+        route === workflowRoutes.saveWorkflow) &&
+      !page.endsWith("-problems")
+    ) {
+      const missing = missingIn(
+        (input?.body as Pick<typeof workflow, "steps">).steps,
+      );
+      if (missing.length > 0) {
+        throw new ApiError(409, WORKFLOW_ERRORS.incomplete, {
+          problems: missing,
+        });
+      }
+    }
     if (route === workflowRoutes.createWorkflow) {
       workflow = {
         ...workflow,
@@ -725,6 +740,17 @@ const inside: Partial<Record<LayoutPage, Inside>> = {
     bootstrap: owner(ALL),
     api: "answer",
   },
+  // One step chosen, with its form open.
+  "workflow-canvas-step": {
+    path: `/settings/workflows/${workflow.id}`,
+    bootstrap: owner(ALL),
+    api: "answer",
+  },
+  "workflow-canvas-new": {
+    path: "/settings/workflows/new",
+    bootstrap: owner(ALL),
+    api: "answer",
+  },
   "workflow-canvas-problems": {
     path: `/settings/workflows/${workflow.id}`,
     bootstrap: owner(ALL),
@@ -996,6 +1022,14 @@ if (root && app) {
   if (page === "team-add") press("[data-add-members]");
   if (page === "workflow-problems" || page === "workflow-canvas-problems") {
     press("[data-workflow-switch]");
+  }
+  if (page === "workflow-canvas-step") {
+    press(
+      () =>
+        document.querySelectorAll<HTMLElement>(
+          "[data-canvas] [data-step-title]",
+        )[1] ?? null,
+    );
   }
   if (page === "workspace-type-refused") {
     // The first type, from required to optional.

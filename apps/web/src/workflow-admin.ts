@@ -315,6 +315,18 @@ export function toInput(
   });
 }
 
+/** Adds a step at its place: after the step `after`, or at the end. */
+export function insertStep(
+  steps: readonly DraftStep[],
+  step: DraftStep,
+  after?: string,
+): DraftStep[] {
+  const at = steps.findIndex(({ key }) => key === after) + 1;
+  return at === 0
+    ? [...steps, step]
+    : [...steps.slice(0, at), step, ...steps.slice(at)];
+}
+
 /** Moves a step one place; the first step stays where it is. */
 export function moveStep(
   steps: readonly DraftStep[],

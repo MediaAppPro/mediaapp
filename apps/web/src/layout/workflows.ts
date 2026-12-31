@@ -6,6 +6,7 @@ import type {
   Workflow,
   WorkflowProblem,
   WorkflowStep,
+  WorkflowStepInput,
   WorkflowStepTypeInfo,
   WorkflowSummary,
   WorkflowTypeSetting,
@@ -229,3 +230,30 @@ export const typeSettings: WorkflowTypeSetting[] = (
   mode,
   available,
 }));
+
+/** What is missing in steps that are to be saved, as the server finds it. */
+export const missingIn = (
+  steps: readonly WorkflowStepInput[],
+): WorkflowProblem[] =>
+  steps.flatMap(({ type, settings, performer, returnTo }, index) => {
+    const known = stepTypes.find((one) => one.type === type);
+    const step = index + 1;
+    const found: WorkflowProblem[] = [];
+    const issues = (known?.settings ?? [])
+      .filter(({ name, required }) => required && settings[name] === undefined)
+      .map(({ name }) => ({
+        in: "body" as const,
+        field: name,
+        code: "missing" as const,
+      }));
+    if (issues.length > 0) {
+      found.push({ step, code: "settings_invalid", issues });
+    }
+    if (known?.performedBy === "person" && !performer) {
+      found.push({ step, code: "performer_missing" });
+    }
+    if (type === "core/approve" && returnTo === null) {
+      found.push({ step, code: "return_missing" });
+    }
+    return found;
+  });
