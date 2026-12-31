@@ -407,6 +407,13 @@
       "when": 1798717300058,
       "tag": "0057_workflow_steps_view",
       "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1798741677990,
+      "tag": "0058_workflow_step_names",
+      "breakpoints": true
     }
   ]
 }

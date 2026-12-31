@@ -120,7 +120,9 @@ export const itemWorkflowStep = z.object({
   type: z.string(),
   /** The module that declares the type, or `core`. */
   moduleId: z.string(),
-  /** The message with its name; null while its module is off. */
+  /** The name the workflow gives the step; null when it goes by its type's. */
+  ownName: z.string().nullable(),
+  /** The message with its type's name; null while its module is off. */
   name: z.string().nullable(),
   /** The module's page for steps of this type; null for one without. */
   page: z.string().nullable(),
@@ -149,6 +151,11 @@ export type ItemWorkflowStep = z.infer<typeof itemWorkflowStep>;
 export const itemWorkflowOpenStep = workflowRunStep.extend({
   /** Null while its holder does it, and for a step the system does. */
   waits: z.enum(WORKFLOW_WAITS).nullable(),
+  /**
+   * What the workflow says about how to do it, for the person who has it or
+   * can take it. Null for anyone else, and when it says nothing.
+   */
+  instructions: z.string().nullable(),
   /**
    * For a step that failed: the reason its module gave, null when the module
    * gave none. Null for any other step.

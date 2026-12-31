@@ -257,15 +257,22 @@ export function notificationText(
     if (typeof value === "string") values[name] = isolate(value);
     else if (typeof value === "number") values[name] = value;
   }
-  const { count, state } = notification.params;
+  const { count, state, stepName } = notification.params;
+  // Core's own have a message for each way a workflow ended, and one that
+  // names the step where it has a name of its own.
+  const context =
+    typeof state === "string"
+      ? state
+      : typeof stepName === "string"
+        ? "named"
+        : undefined;
   const { ns, prefix } = messagesOf(known.moduleId);
   return t(`${prefix}.notifications.${known.type}`, {
     ns,
     replace: { ...values, actor: isolate(actor) },
     ...(typeof count === "number" ? { count } : {}),
-    // Core's own `workflow_ended` has a message for each way it ended.
-    ...(known.moduleId === CORE_SENDER && typeof state === "string"
-      ? { context: state }
+    ...(known.moduleId === CORE_SENDER && context !== undefined
+      ? { context }
       : {}),
   });
 }

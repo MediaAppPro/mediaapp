@@ -149,8 +149,13 @@ const invitations: PendingInvitation[] = (
 
 /** The definition "workflow" pages show, as it was last saved. */
 let workflow = layoutWorkflow(
-  page === "workflow-problems" || page === "workflow-canvas-problems",
-  page === "workflow-canvas-long",
+  page === "workflow-problems" || page === "workflow-canvas-problems"
+    ? "broken"
+    : page === "workflow-named" || page === "workflow-canvas-named"
+      ? "named"
+      : page === "workflow-canvas-long"
+        ? "long"
+        : "complete",
 );
 // These open on the canvas, as for someone who chose it before.
 if (page.startsWith("workflow-canvas")) {
@@ -170,6 +175,7 @@ const workflowStarts: Partial<Record<LayoutPage, WorkflowStart>> = {
   "item-workflow-give": "mine",
   "item-workflow-lift": "rejected",
   "item-workflow-failed": "failed",
+  "item-workflow-named": "named",
 };
 const workflowStart = workflowStarts[page];
 /** `?trouble=late` or `offline`: the viewer's first change fails. */
@@ -717,6 +723,11 @@ const inside: Partial<Record<LayoutPage, Inside>> = {
     bootstrap: owner(ALL),
     api: "answer",
   },
+  "workflow-named": {
+    path: `/settings/workflows/${workflow.id}`,
+    bootstrap: owner(ALL),
+    api: "answer",
+  },
   "workflow-new": {
     path: "/settings/workflows/new",
     bootstrap: owner(ALL),
@@ -736,6 +747,11 @@ const inside: Partial<Record<LayoutPage, Inside>> = {
     api: "answer",
   },
   "workflow-canvas-long": {
+    path: `/settings/workflows/${workflow.id}`,
+    bootstrap: owner(ALL),
+    api: "answer",
+  },
+  "workflow-canvas-named": {
     path: `/settings/workflows/${workflow.id}`,
     bootstrap: owner(ALL),
     api: "answer",
@@ -871,6 +887,11 @@ const inside: Partial<Record<LayoutPage, Inside>> = {
     api: "answer",
   },
   "item-workflow-lift": {
+    path: `/items/${item.id}`,
+    bootstrap: owner(ALL),
+    api: "answer",
+  },
+  "item-workflow-named": {
     path: `/items/${item.id}`,
     bootstrap: owner(ALL),
     api: "answer",

@@ -1202,6 +1202,7 @@ describe("doing the steps of a workflow", () => {
       expect(steps).toEqual([
         {
           position: 1,
+          ownName: null,
           type: "core/create",
           moduleId: "core",
           name: "app.workflow.step.create",
@@ -1212,6 +1213,7 @@ describe("doing the steps of a workflow", () => {
         },
         {
           position: 2,
+          ownName: null,
           type: "studio/edit",
           moduleId: "studio",
           name: "studio.steps.edit",
@@ -1222,6 +1224,7 @@ describe("doing the steps of a workflow", () => {
         },
         {
           position: 3,
+          ownName: null,
           type: "studio/edit",
           moduleId: "studio",
           name: "studio.steps.edit",
@@ -1237,6 +1240,7 @@ describe("doing the steps of a workflow", () => {
         },
         {
           position: 4,
+          ownName: null,
           type: "studio/copy",
           moduleId: "studio",
           name: "studio.steps.copy",
@@ -1247,6 +1251,7 @@ describe("doing the steps of a workflow", () => {
         },
         {
           position: 5,
+          ownName: null,
           type: "core/approve",
           moduleId: "core",
           name: "app.workflow.step.approve",

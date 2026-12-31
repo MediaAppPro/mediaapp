@@ -160,3 +160,9 @@ export function readStepSettings(
         ),
       };
 }
+
+/** The settings of core's own step for work done outside the app. */
+export const workStepSettings = z.strictObject({
+  /** For whoever does it, who reads it on the item's page. */
+  instructions: z.string().trim().max(2000).optional(),
+});

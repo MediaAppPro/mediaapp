@@ -750,6 +750,13 @@ describe("what a module reports about a workflow", () => {
       expect(sent[0]?.to.sort()).toEqual(
         ["Owner", "Admin", "Chief"].map(idOf).sort(),
       );
+      // A step with a name of its own is named.
+      const named = await itemWith({ ...byAnyone, name: "The boards" });
+      expect((await claim("Ann", named)).statusCode).toBe(200);
+      await failed(named);
+      expect(
+        (await sentAbout(named.itemId, "workflow_step_failed"))[0]?.params,
+      ).toMatchObject({ step: 2, stepName: "The boards" });
     });
 
     it("is not reported by hand", async () => {

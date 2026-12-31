@@ -90,6 +90,7 @@ async function stepsOf(
     )
     .orderBy(asc(workflowStepPeople.programmeId));
   return rows.map((row) => ({
+    name: row.name,
     type: row.stepType,
     settings: row.settings,
     performer: performerOf(
@@ -116,9 +117,10 @@ async function writeVersion(
     .insert(workflowVersions)
     .values({ ...ofVersion, createdBy: actorId });
   await tx.insert(workflowSteps).values(
-    steps.map(({ type, settings, performer, returnTo }, index) => ({
+    steps.map(({ name, type, settings, performer, returnTo }, index) => ({
       ...ofVersion,
       position: index + 1,
+      name,
       stepType: type,
       settings,
       performer: performer?.kind ?? null,

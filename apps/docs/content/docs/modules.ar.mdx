@@ -280,19 +280,19 @@ settings: z.object({
 ```ts
 import { defineModule, defineWorkflowStep } from "@mediaapp/core";
 
-const freeStep = defineWorkflowStep({
-  id: "free", // the full name is projects/free
-  name: "projects.steps.free",
+const catalogueStep = defineWorkflowStep({
+  id: "catalogue", // the full name is mam/catalogue
+  name: "mam.steps.catalogue",
   performedBy: "person", // or "system"
   settings: z.strictObject({
-    label: z.string().trim().min(1).max(100),
-    instructions: z.string().max(1000).optional(),
+    collection: z.string().trim().min(1).max(100),
+    keywords: z.boolean().optional(),
   }),
   outcomes: ["done"],
-  page: "/projects/steps",
+  page: "/mam/steps",
 });
 
-export default defineModule({ id: "projects", workflowSteps: [freeStep] });
+export default defineModule({ id: "mam", workflowSteps: [catalogueStep] });
 ```
 
 - **`id`** بحروف صغيرة وشرطات (kebab) ولا يتغير أبدًا: فسير العمل يحفظ الاسم الكامل.
@@ -302,14 +302,14 @@ export default defineModule({ id: "projects", workflowSteps: [freeStep] });
   والأسرار. ويجوز أن يكون الحقل إلزاميًا. وفي صفحة تحرير سير العمل عنصر تحكم للنص
   والرقم والقيمة المنطقية وواحد من قائمة نصوص (`z.enum`)؛ وأي شكل آخر لا يُملأ إلا
   عبر الواجهة البرمجية، فلا تجعله إلزاميًا. وتسمية الحقل هي الرسالة
-  `<name>.settings.<field>`، مثل `projects.steps.free.settings.label`، وتسمية الخيار
+  `<name>.settings.<field>`، مثل `mam.steps.catalogue.settings.collection`، وتسمية الخيار
   `<name>.settings.<field>.<option>`؛ ومن دونها يظهر الاسم كما هو.
 - **`run`** تنفّذ الخطوة التي فيها `performedBy: "system"`، وهي مطلوبة فيها. ولا تكون في
   خطوة ينفّذها شخص.
 - **`outcomes`** بحروف صغيرة وشرطات سفلية (snake)، وواحدة منها على الأقل. ويمكن
   لكل نوع خطوة أن يبلّغ أيضًا بالنتيجة `failed`؛ فلا تدرجها. ونص زر النتيجة في صفحة
   العنصر هو الرسالة `<name>.outcomes.<outcome>`، مثل
-  `projects.steps.free.outcomes.done`؛ ومن دونها تظهر النتيجة كما هي.
+  `mam.steps.catalogue.outcomes.done`؛ ومن دونها تظهر النتيجة كما هي.
 - **`page`** اختياري: صفحة الوحدة التي تسرد العناصر المنتظرة عند الخطوة، تحت
   `/<id>`. وترتبط بها الخطوة في صفحة العنصر.
 
@@ -340,7 +340,7 @@ await ctx.db.tx(async (tx) => {
 ```ts
 const copyStep = defineWorkflowStep({
   id: "copy",
-  name: "projects.steps.copy",
+  name: "mam.steps.copy",
   performedBy: "system",
   settings: z.strictObject({ shelf: z.string().max(100) }),
   outcomes: ["copied"],
@@ -414,7 +414,7 @@ events: {
 والأعمدة، ومتى يأتي كل حدث، في القسم 14 من [عقد الوحدات](/ar/docs/module-contract).
 
 التصريح المعيب يوقف الواجهة البرمجية عند بدء التشغيل برسالة تسمّي الخطوة. وتستطيع
-المؤسسة استخدام خطوتي النواة، `core/create` و`core/approve`، وخطوات الوحدات التي
+المؤسسة استخدام خطوات النواة، `core/create` و`core/work` و`core/approve`، وخطوات الوحدات التي
 شغّلتها.
 
 ## معاملات قصيرة

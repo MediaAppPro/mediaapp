@@ -53,15 +53,24 @@ import type { ItemWorkflowData } from "./data.ts";
 import { autoDirection, formatMoment } from "./labels.ts";
 import { useMorePages } from "./more.ts";
 
+/** The outcomes of its own steps are messages of the app. */
+const CORE = "core";
+
 /** What the people of a workflow are named from. */
 interface Names {
   people: ReadonlyMap<string, string>;
   viewerId: string | undefined;
 }
 
-/** A step's name: its type's, or the bare type while its module is off. */
-function nameOf(t: TFunction, { type, moduleId, name }: ItemWorkflowStep) {
-  return name === null ? type : stepText(t, { moduleId, name });
+/**
+ * A step's name: its own, or its type's, or the bare type while its module is
+ * off.
+ */
+function nameOf(
+  t: TFunction,
+  { ownName, type, moduleId, name }: ItemWorkflowStep,
+) {
+  return ownName ?? (name === null ? type : stepText(t, { moduleId, name }));
 }
 
 /** A step inside a sentence, as "step 2, Edit" needs it. */
@@ -80,7 +89,7 @@ function outcomeName(
   step: ItemWorkflowStep,
   outcome: string,
 ): string {
-  if (step.type === APPROVE || step.type === CREATE) {
+  if (step.moduleId === CORE) {
     return t(`app.items.workflow.outcome.${outcome}`);
   }
   return step.name === null
@@ -133,7 +142,7 @@ function holderText(
   return t("app.items.workflow.held", { name: isolate(name) });
 }
 
-/** What somebody or a step's module wrote, as it was written. */
+/** What somebody, a workflow or a step's module wrote, as it was written. */
 function Note({ text }: { text: string }) {
   return (
     <p
@@ -225,7 +234,7 @@ function moveText(
       };
     case "finished": {
       const outcome = move.outcome ?? "";
-      if (step?.type === APPROVE || step?.type === CREATE) {
+      if (step?.moduleId === CORE) {
         return {
           who: doer,
           what: t(`app.items.workflow.moved.${outcome}`, place),
@@ -328,24 +337,28 @@ type Asked = { stepId: string; position: number } & (
   | { what: "exception"; kind: WorkflowExceptionKind }
 );
 
-/** What finishing a step with an outcome does to the item. */
+/** Which step is finished with an outcome, and what that does to the item. */
 function consequence(
   t: TFunction,
   steps: readonly ItemWorkflowStep[],
   step: ItemWorkflowStep,
   outcome: string,
 ): string {
-  if (step.type === APPROVE && outcome !== "approve") {
-    return t(
-      `app.items.workflow.ask.${outcome}`,
-      placeOf(t, steps, step.returnTo ?? 1),
-    );
-  }
-  return t(
-    step.position === steps.length
-      ? "app.items.workflow.ask.last"
-      : "app.items.workflow.ask.next",
-  );
+  const what =
+    step.type === APPROVE && outcome !== "approve"
+      ? t(
+          `app.items.workflow.ask.${outcome}`,
+          placeOf(t, steps, step.returnTo ?? 1),
+        )
+      : t(
+          step.position === steps.length
+            ? "app.items.workflow.ask.last"
+            : "app.items.workflow.ask.next",
+        );
+  return t("app.items.workflow.ask", {
+    ...placeOf(t, steps, step.position),
+    what,
+  });
 }
 
 /** What a dialog of the workflow is made of, whatever it asks. */
@@ -802,6 +815,14 @@ function OpenStep(props: {
         </p>
       ) : (
         <Note text={open.failure.note} />
+      )}
+      {open.instructions === null ? null : (
+        <div data-instructions className="flex flex-col gap-1">
+          <p className="text-sm font-medium">
+            {t("app.items.workflow.instructions")}
+          </p>
+          <Note text={open.instructions} />
+        </div>
       )}
       {assign?.length === 0 ? (
         <p className="text-sm text-muted-foreground">

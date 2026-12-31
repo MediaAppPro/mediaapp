@@ -93,10 +93,19 @@ describe("a workflow definition", () => {
 
         // 2. Approve, added first and moved behind the shoot below.
         await reach(page, "[data-add-step]");
-        await take(page, 0);
+        await take(page, 1);
         expect(plain(await focusedText(page))).toBe(
           `2. ${text["app.workflow.step.approve"]}`,
         );
+        // Its own name takes the place of its type's, which stays under it.
+        await reach(page, `${step(2)} [data-step-name]`);
+        await page.keyboard.type("Facts");
+        expect(
+          plain(await page.locator(`${step(2)} [data-step-title]`).innerText()),
+        ).toBe("2. Facts");
+        expect(
+          await page.locator(`${step(2)} [data-step-type]`).innerText(),
+        ).toBe(text["app.workflow.step.approve"]);
         await reach(page, `${step(2)} [data-choice=performer]`);
         await take(page, 2);
         await reach(page, `${step(2)} [data-choice=team]`);
@@ -104,7 +113,7 @@ describe("a workflow definition", () => {
 
         // 3. The shoot, with every kind of setting.
         await reach(page, "[data-add-step]");
-        await take(page, 1);
+        await take(page, 2);
         await reach(page, `${step(3)} input[name=label]`);
         await page.keyboard.type("Shoot the opening");
         await reach(page, `${step(3)} textarea`);
@@ -130,7 +139,7 @@ describe("a workflow definition", () => {
 
         // Another copy step, and gone again.
         await reach(page, "[data-add-step]");
-        await take(page, 2);
+        await take(page, 3);
         await reach(page, `${step(4)} [data-remove]`);
         await page.keyboard.press("Enter");
         await page.locator(step(4)).waitFor({ state: "detached" });
@@ -164,6 +173,7 @@ describe("a workflow definition", () => {
               performer: { kind: "team", teamId: expect.any(String) },
             },
             {
+              name: null,
               type: "studio/shoot",
               settings: {
                 label: "Shoot the opening",
@@ -180,6 +190,7 @@ describe("a workflow definition", () => {
               returnTo: null,
             },
             {
+              name: "Facts",
               type: "core/approve",
               performer: { kind: "assigned", teamId: expect.any(String) },
               returnTo: 2,

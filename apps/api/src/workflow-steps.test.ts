@@ -83,7 +83,11 @@ describe("availableWorkflowSteps", () => {
   });
 
   it("has core's own steps with no module turned on", async () => {
-    expect(await typesOf(orgA)).toEqual(["core/create", "core/approve"]);
+    expect(await typesOf(orgA)).toEqual([
+      "core/create",
+      "core/work",
+      "core/approve",
+    ]);
   });
 
   it("adds the steps of the modules this organization has turned on", async () => {
@@ -92,12 +96,17 @@ describe("availableWorkflowSteps", () => {
     await enable(orgA, "plain", true);
     expect(await typesOf(orgA)).toEqual([
       "core/create",
+      "core/work",
       "core/approve",
       "studio/shoot",
       "studio/copy",
       "desk/check",
     ]);
-    expect(await typesOf(orgB)).toEqual(["core/create", "core/approve"]);
+    expect(await typesOf(orgB)).toEqual([
+      "core/create",
+      "core/work",
+      "core/approve",
+    ]);
   });
 
   it("leaves out a module's steps once it is turned off", async () => {
@@ -105,6 +114,7 @@ describe("availableWorkflowSteps", () => {
     await enable(orgA, "studio", false);
     expect(await typesOf(orgA)).toEqual([
       "core/create",
+      "core/work",
       "core/approve",
       "desk/check",
     ]);

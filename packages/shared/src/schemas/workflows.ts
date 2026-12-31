@@ -17,6 +17,8 @@ export const WORKFLOW_PERMISSIONS = {
 
 /** The most steps a definition has. */
 export const WORKFLOW_STEPS_MAX = 50;
+/** The longest name a step can have of its own. */
+export const WORKFLOW_STEP_NAME_MAX = 100;
 /** The most programmes a step names another person for. */
 export const WORKFLOW_EXCEPTIONS_MAX = 200;
 
@@ -125,7 +127,16 @@ export const workflowPerformerInput = z.discriminatedUnion("kind", [
 ]);
 export type WorkflowPerformerInput = z.output<typeof workflowPerformerInput>;
 
+/** One line of text. Left empty, the step has no name of its own. */
+const stepName = z
+  .string()
+  .trim()
+  .max(WORKFLOW_STEP_NAME_MAX)
+  .refine((text) => !/[\p{Cc}\u2028\u2029]/u.test(text) && text.isWellFormed());
+
 export const workflowStepInput = z.strictObject({
+  /** What tells it apart from others of its type; without one, its type's. */
+  name: stepName.nullish(),
   /** The full name of its step type, such as `core/approve`. */
   type: z
     .string()
@@ -172,6 +183,8 @@ const workflowPerformer = z.discriminatedUnion("kind", [
 
 /** A saved step. It has the shape a save takes. */
 export const workflowStep = z.object({
+  /** Its own name; null when it goes by its type's. */
+  name: z.string().nullable(),
   type: z.string(),
   settings: z.record(z.string(), z.unknown()),
   performer: workflowPerformer.nullable(),

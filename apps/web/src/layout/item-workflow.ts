@@ -13,6 +13,7 @@ import {
 } from "@mediaapp/shared";
 import { ApiError } from "../api.ts";
 import { layoutTeams } from "./teams.ts";
+import { APPROVALS, INSTRUCTIONS, WORK_NAME } from "./workflows.ts";
 
 const id = (suffix: string) => `0198f2c4-7b8e-7a51-9b3c-2f4d6e8a${suffix}`;
 const ME = id("0c10");
@@ -32,6 +33,7 @@ const step = (
 ): ItemWorkflowStep => ({
   position,
   type,
+  ownName: null,
   moduleId: type.split("/")[0] ?? "",
   name,
   page: null,
@@ -71,14 +73,35 @@ const shootAgain = step(4, "studio/shoot", "studio.steps.shoot", {
 });
 const copy = step(4, "studio/copy", "studio.steps.copy", null);
 
+const byAnyone = {
+  kind: "anyone",
+  team: null,
+  userId: null,
+  active: true,
+} as const;
+/** Work outside the app and four approvals, each with a name of its own. */
+const namedSteps: ItemWorkflowStep[] = [
+  step(1, "core/create", "app.workflow.step.create", byAnyone),
+  step(2, "core/work", "app.workflow.step.work", byAnyone, {
+    ownName: WORK_NAME,
+  }),
+  ...APPROVALS.map((ownName, index) =>
+    step(3 + index, "core/approve", "app.workflow.step.approve", byAnyone, {
+      ownName,
+      returnTo: 2,
+    }),
+  ),
+];
+
 /**
  * Where it starts: at the shoot, which waits; at the approval, which waits or
  * is the viewer's; rejected; or at a last step that the system does, which
  * failed. That one fails without a reason when it is run again, and is done
- * the time after.
+ * the time after. Or at work outside the app, in a workflow whose steps have
+ * names of their own.
  */
 export type WorkflowStart =
-  "shoot" | "approval" | "mine" | "rejected" | "failed";
+  "shoot" | "approval" | "mine" | "rejected" | "failed" | "named";
 
 /**
  * With `trouble`, the viewer's first change fails: someone else was quicker
@@ -91,11 +114,18 @@ export function layoutItemWorkflow(
   let ahead = trouble;
   let made = 0;
   let state: ItemWorkflow["state"] = "running";
-  let position = start === "shoot" ? 2 : 3;
+  const fresh = start === "shoot" || start === "named";
+  let position = fresh ? 2 : 3;
   let holder: string | null = start === "mine" ? ME : null;
   let end: ItemWorkflow["end"] = null;
-  let passes = false;
-  const steps = [...shootAndApprove, start === "failed" ? copy : shootAgain];
+  /** The approval that was given with changes, and passes by itself. */
+  let passes: number | null = null;
+  const steps =
+    start === "named"
+      ? namedSteps
+      : [...shootAndApprove, start === "failed" ? copy : shootAgain];
+  const here = () => steps[position - 1];
+  const approves = () => here()?.type === "core/approve";
   let failure: { note: string | null } | null = null;
   /** Who finished each step last. */
   const did = new Map<number, string>([[1, HASSAN]]);
@@ -144,19 +174,19 @@ export function layoutItemWorkflow(
     record("finished", actorId, { outcome, note });
     did.set(position, actorId);
     skipped.delete(position);
-    if (position === 3 && outcome === "reject") {
+    if (approves() && outcome === "reject") {
       state = "rejected";
-    } else if (position === 3 && outcome !== "approve") {
-      passes = outcome === "approve_with_changes";
-      enter(2);
+    } else if (approves() && outcome !== "approve") {
+      passes = outcome === "approve_with_changes" ? position : null;
+      enter(here()?.returnTo ?? 1);
       return;
     } else {
       let next = position + 1;
-      if (next === 3 && passes) {
-        passes = false;
-        position = 3;
+      if (next === passes) {
+        passes = null;
+        position = next;
         record("passed", null);
-        next = 4;
+        next += 1;
       }
       if (next <= steps.length) {
         enter(next);
@@ -168,7 +198,7 @@ export function layoutItemWorkflow(
     end = { at: moves[0]?.at ?? "", userId: actorId, system: false, note };
   };
 
-  if (start !== "shoot") {
+  if (!fresh) {
     // Another round before: taken, given back, returned and done again.
     position = 2;
     record("claimed", HASSAN);
@@ -250,9 +280,13 @@ export function layoutItemWorkflow(
 
   const mine = () => holder === ME;
   const outcomes = () =>
-    position === 3
+    approves()
       ? ["approve", "approve_with_changes", "return", "reject"]
-      : ["done", "cut_short"];
+      : here()?.type === "core/work"
+        ? ["done"]
+        : ["done", "cut_short"];
+  /** Whether a manager chooses who does the step the item is at. */
+  const chosen = () => here()?.performer?.kind === "assigned";
 
   const run = (): ItemWorkflow => ({
     id: id("1fff"),
@@ -281,24 +315,28 @@ export function layoutItemWorkflow(
         ? {
             id: open,
             position,
-            type: steps[position - 1]?.type ?? "",
+            type: here()?.type ?? "",
+            instructions:
+              here()?.type === "core/work" && (holder === null || mine())
+                ? INSTRUCTIONS
+                : null,
             holder: holder === null ? null : { userId: holder, active: true },
             failure,
             waits: failure
               ? "failed"
               : holder !== null
                 ? null
-                : position === 3
+                : chosen()
                   ? "not_chosen"
                   : "not_taken",
             actions: {
-              claim: !failure && holder === null && position !== 3,
+              claim: !failure && holder === null && !chosen(),
               release: mine(),
-              assign: position === 3 ? [HASSAN, NOOR, ME] : null,
+              assign: chosen() ? [HASSAN, NOOR, ME] : null,
               finish: mine()
                 ? outcomes().map((outcome) => ({
                     outcome,
-                    needsNote: position === 3 && outcome !== "approve",
+                    needsNote: approves() && outcome !== "approve",
                   }))
                 : [],
               again: failure !== null,

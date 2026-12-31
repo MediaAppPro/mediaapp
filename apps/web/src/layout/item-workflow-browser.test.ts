@@ -8,6 +8,7 @@ import { type ViteDevServer, createServer } from "vite";
 import arabic from "../messages/ar.json" with { type: "json" };
 import english from "../messages/en.json" with { type: "json" };
 import { plain, reach, sent, take } from "./keyboard.ts";
+import { APPROVALS, INSTRUCTIONS, WORK_NAME } from "./workflows.ts";
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
 const messages: Record<string, Record<string, string>> = {
@@ -321,6 +322,89 @@ describe("the workflow on the item page", () => {
         expect(card).toContain("Not ours");
         expect(step).toContain(says("rejected"));
         expect(await page.locator("[data-workflow-actions]").count()).toBe(0);
+      });
+    }, 120_000);
+
+    it(`does work outside the app, then four approvals by their names, in ${lng}`, async () => {
+      const query = `page=item-workflow-named&lng=${lng}`;
+      const fill = (key: string, values: Record<string, string | number>) =>
+        Object.entries(values).reduce(
+          (said, [name, value]) => said.replaceAll(`{{${name}}}`, `${value}`),
+          says(key),
+        );
+      await opened(query, width, async (page) => {
+        // Whoever can take it reads what to do, before and after.
+        const instructions = page.locator("[data-instructions]");
+        expect(await instructions.innerText()).toContain(INSTRUCTIONS);
+        await reach(page, "[data-claim]");
+        await press(page);
+        await page.locator("[data-release]").waitFor();
+        expect(await instructions.innerText()).toContain(INSTRUCTIONS);
+        // One button finishes it; its dialog says which step that is.
+        expect(await buttons(page)).toEqual([
+          says("outcome.done"),
+          says("release"),
+        ]);
+        await reach(page, "[data-outcome=done]");
+        await press(page);
+        const asked = async () => plain(await page.locator(dialog).innerText());
+        await page.locator(dialog).waitFor();
+        expect(await asked()).toContain(
+          fill("ask", { number: 2, name: WORK_NAME, what: says("ask.next") }),
+        );
+        await page.keyboard.press("Escape");
+        await page.locator(dialog).waitFor({ state: "detached" });
+        await finish(page, "done", "Two tapes");
+        await arrived(page, 3);
+        expect(await sent(page, `POST ${STEP}/finish`)).toEqual({
+          outcome: "done",
+          note: "Two tapes",
+        });
+        expect(await lastMove(page)).toContain(
+          fill("moved.done", { number: 2, name: WORK_NAME }),
+        );
+        expect(await instructions.count()).toBe(0);
+
+        for (const [index, name] of APPROVALS.entries()) {
+          const number = index + 3;
+          const row = page.locator(`[data-workflow-step="${number}"]`);
+          expect(plain(await row.innerText())).toContain(name);
+          await reach(page, "[data-claim]");
+          await press(page);
+          await page.locator("[data-release]").waitFor();
+          if (number === 5) {
+            // An exception names where the item goes, too.
+            await exception(page, "back");
+            await reach(page, `${dialog} [data-choice=step]`);
+            await openMenu(page);
+            const choices = await page
+              .locator(`${menu} :is(${CHOICES})`)
+              .allInnerTexts();
+            expect(choices.map(plain).join("\n")).toContain(APPROVALS[0]);
+            expect(choices.map(plain).join("\n")).toContain(APPROVALS[1]);
+            await page.keyboard.press("Escape");
+            await page.locator(menu).waitFor({ state: "detached" });
+            await page.keyboard.press("Escape");
+            await page.locator(dialog).waitFor({ state: "detached" });
+          }
+          await reach(page, "[data-outcome=approve]");
+          await press(page);
+          await page.locator(dialog).waitFor();
+          expect(await asked()).toContain(
+            fill("ask", {
+              number,
+              name,
+              what: says(number === 6 ? "ask.last" : "ask.next"),
+            }),
+          );
+          await reach(page, `${dialog} button[type=submit]`);
+          await press(page);
+          if (number < 6) await arrived(page, number + 1);
+          else await page.waitForSelector("[data-workflow=done]");
+          expect(await lastMove(page)).toContain(
+            fill("moved.approve", { number, name }),
+          );
+        }
       });
     }, 120_000);
 

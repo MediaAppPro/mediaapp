@@ -45,7 +45,7 @@ import {
   tellOfTaking,
 } from "./notify.ts";
 import { enterSteps } from "./runs.ts";
-import { FAILED_OUTCOME } from "./steps.ts";
+import { FAILED_OUTCOME, WORK_STEP } from "./steps.ts";
 import type { SystemStepJob } from "./system.ts";
 
 const APPROVE = "core/approve";
@@ -65,7 +65,11 @@ const APPROVAL_MOVES: ReadonlyMap<string, "back" | "rejected"> = new Map([
 interface OpenStep {
   id: string;
   position: number;
+  /** Its own name, if it has one. */
+  name: string | null;
   type: string;
+  /** For work outside the app: what its workflow says about it. */
+  instructions: string | null;
   performer: (typeof WORKFLOW_PERFORMERS)[number] | null;
   team_id: string | null;
   /** Whether it could not be done, and waits for a manager. */
@@ -91,7 +95,10 @@ async function openStep(
   userId: string | null,
 ): Promise<OpenStep | undefined> {
   const { rows } = await tx.execute<OpenStep & Record<string, unknown>>(
-    sql`select o.id, o.position, s.step_type as type, s.performer, s.team_id,
+    sql`select o.id, o.position, s.name, s.step_type as type,
+               case when s.step_type = ${WORK_STEP}
+                 then nullif(s.settings->>'instructions', '')
+               end as instructions, s.performer, s.team_id,
                s.return_to, o.state = 'failed' as failed,
                o.state = 'claimed' as held, o.assignee_id as holder_id,
                ${holderActive(orgId)} as holder_active,
@@ -156,6 +163,7 @@ async function stepsFrom(
 /** A step of the version a run is on, with who does it by name. */
 interface RunStep {
   position: number;
+  name: string | null;
   type: string;
   performer: (typeof WORKFLOW_PERFORMERS)[number] | null;
   team_name: string | null;
@@ -175,7 +183,8 @@ async function stepsOf(
   runId: string,
 ): Promise<RunStep[]> {
   const { rows } = await tx.execute<RunStep & Record<string, unknown>>(
-    sql`select s.position, s.step_type as type, s.performer, s.return_to,
+    sql`select s.position, s.name, s.step_type as type, s.performer,
+               s.return_to,
                t.name as team_name, t.archived_at is not null as team_archived,
                who.id as person_id,
                exists (
@@ -719,7 +728,7 @@ export function workflowRunsOf(
       if (!step.held || !step.holder_active || !step.holder_id) return;
       await tellOfTaking(tx, orgId, managerId, run.id, {
         userId: step.holder_id,
-        position: step.position,
+        step,
         reason: note,
       });
     };
@@ -940,6 +949,14 @@ export function workflowRunsOf(
                     steps.find((step) => step.position === open.position),
                     { trashed, moduleOff: type === undefined },
                   ),
+                  // For who has it, and who can take it while nobody has.
+                  instructions: (
+                    open.held
+                      ? open.holder_active && open.holder_id === userId
+                      : open.claimable
+                  )
+                    ? open.instructions
+                    : null,
                   failure: open.failed ? await failureOf(tx, id) : null,
                   actions: trashed
                     ? NO_ACTIONS
@@ -950,6 +967,7 @@ export function workflowRunsOf(
             const declared = typeOf(step.type);
             return {
               position: step.position,
+              ownName: step.name,
               type: step.type,
               moduleId: step.type.slice(0, step.type.indexOf("/")),
               name: declared?.step.name ?? null,

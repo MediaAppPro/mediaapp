@@ -4,11 +4,13 @@
 import {
   type StepSettingField,
   WORKFLOW_EXCEPTIONS_MAX,
+  WORKFLOW_STEP_NAME_MAX,
   type WorkflowStepTypeInfo,
 } from "@mediaapp/shared";
 import {
   Button,
   Card,
+  CardDescription,
   CardHeader,
   CardTitle,
   DropdownMenu,
@@ -48,7 +50,9 @@ import {
   type StepProblem,
   type WorkflowPageData,
   performerKinds,
+  stepName,
   stepText,
+  typeName,
 } from "../workflow-admin.ts";
 import { isolate } from "../workspace-admin.ts";
 
@@ -394,16 +398,6 @@ function Exceptions(props: {
   );
 }
 
-/** A step's name: its type's, or the bare type while its module is off. */
-export function stepName(
-  t: TFunction,
-  stepTypes: readonly WorkflowStepTypeInfo[],
-  type: string,
-): string {
-  const found = stepTypes.find((one) => one.type === type);
-  return found ? stepText(t, found) : type;
-}
-
 /** What was refused, and what is known before the server is asked. */
 export function knownProblems(
   stepType: WorkflowStepTypeInfo | undefined,
@@ -535,18 +529,27 @@ export function StepCard(props: {
     >
       <Card>
         <CardHeader>
-          <CardTitle
-            id={`${id}-title`}
-            tabIndex={-1}
-            data-step-title
-            className="min-inline-0 rounded-lg break-words"
-            {...(ofStep.length > 0 ? { "aria-describedby": `${id}-step` } : {})}
-          >
-            {t("app.workflow.step.numbered", {
-              number,
-              name: stepName(t, data.stepTypes, step.type),
-            })}
-          </CardTitle>
+          <div className="flex min-inline-0 flex-col gap-1">
+            <CardTitle
+              id={`${id}-title`}
+              tabIndex={-1}
+              data-step-title
+              className="min-inline-0 rounded-lg break-words"
+              {...(ofStep.length > 0
+                ? { "aria-describedby": `${id}-step` }
+                : {})}
+            >
+              {t("app.workflow.step.numbered", {
+                number,
+                name: stepName(t, data.stepTypes, step),
+              })}
+            </CardTitle>
+            {step.name.trim() === "" ? null : (
+              <CardDescription data-step-type>
+                {typeName(t, data.stepTypes, step.type)}
+              </CardDescription>
+            )}
+          </div>
           <div className="flex items-center">
             {index === 0 ? null : (
               <>
@@ -595,6 +598,28 @@ export function StepCard(props: {
           </div>
         </CardHeader>
         <Problems id={`${id}-step`} problems={ofStep} />
+        <Field name="name">
+          <FieldLabel>{t("app.workflow.step.name")}</FieldLabel>
+          <Input
+            type="text"
+            autoComplete="off"
+            data-step-name
+            maxLength={WORKFLOW_STEP_NAME_MAX}
+            {...autoDirection(step.name)}
+            value={step.name}
+            onChange={(event) =>
+              props.onChange(
+                { ...step, name: event.currentTarget.value },
+                () => false,
+              )
+            }
+          />
+          <FieldDescription>
+            {t("app.workflow.step.name.hint", {
+              type: typeName(t, data.stepTypes, step.type),
+            })}
+          </FieldDescription>
+        </Field>
         {stepType?.settings.map((field) => (
           <SettingControl
             key={field.name}
@@ -690,7 +715,7 @@ export function StepCard(props: {
                 value: one.key,
                 label: t("app.workflow.step.numbered", {
                   number: at + 1,
-                  name: stepName(t, data.stepTypes, one.type),
+                  name: stepName(t, data.stepTypes, one),
                 }),
               }))}
               invalid={returnProblems.length > 0}

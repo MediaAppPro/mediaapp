@@ -43,6 +43,7 @@ const stepOf = (
   fields: Partial<ItemWorkflowStep> = {},
 ): ItemWorkflowStep => ({
   position,
+  ownName: null,
   type: "studio/shoot",
   moduleId: "studio",
   name: "studio.steps.shoot",
@@ -103,6 +104,7 @@ function runOf(
       holder: null,
       waits: "not_taken",
       failure: null,
+      instructions: null,
       actions: NOTHING,
       ...open,
     },
@@ -296,6 +298,96 @@ describe("the workflow on the item page", () => {
     ]);
     expect(textOf(stepIn(html, 2))).toContain("|studio/shoot|");
     expect(textOf(html)).toContain("Finished step 2, studio/shoot: cut_short");
+  });
+
+  it("tells steps of one type apart by their own names, in the history too", async () => {
+    const names = ["Facts", "اللغة", "Legal", "Last look"];
+    const four = names.map((ownName, index) => ({
+      ...approval(2 + index),
+      ownName,
+    }));
+    const [create] = steps as [ItemWorkflowStep];
+    for (const locale of ["en", "ar"] as const) {
+      const html = await shown(
+        runOf({}, { steps: [create, ...four, approval(6)] }),
+        [
+          ...names.map((_, index) =>
+            move({
+              id: id(40 + index),
+              action: "finished",
+              position: 2 + index,
+              outcome: "approve",
+            }),
+          ),
+          move({ id: id(50), action: "skipped", position: 2, to: 4 }),
+        ],
+        locale,
+      );
+      const { t } = await createI18n(locale, []);
+      const type = t("app.workflow.step.approve");
+      names.forEach((name, index) => {
+        const step = textOf(stepIn(html, 2 + index));
+        expect(step).toContain(`|${name}|`);
+        expect(step).not.toContain(`|${type}|`);
+      });
+      // One without a name goes by its type's.
+      expect(textOf(stepIn(html, 6))).toContain(`|${type}|`);
+      const said = (key: string, values: Record<string, unknown>) =>
+        t(`app.items.workflow.moved.${key}`, values).replace(
+          /[\u2066-\u2069]/g,
+          "",
+        );
+      names.forEach((name, index) => {
+        expect(textOf(html)).toContain(
+          said("approve", { number: 2 + index, name }),
+        );
+      });
+      expect(textOf(html)).toContain(
+        said("skipped", {
+          number: 2,
+          name: "Facts",
+          toNumber: 4,
+          toName: "Legal",
+        }),
+      );
+    }
+  });
+
+  it("shows work outside the app with its instructions and one button", async () => {
+    const work = stepOf(2, {
+      type: "core/work",
+      moduleId: "core",
+      name: "app.workflow.step.work",
+    });
+    const three = [steps[0] as ItemWorkflowStep, work, approval(3)];
+    for (const [locale, button, moved] of [
+      ["en", "Finish this step", "Finished step 2, Work outside the app|"],
+      ["ar", "إنهاء هذه الخطوة", "عمل خارج التطبيق"],
+    ] as const) {
+      const html = await shown(
+        runOf(
+          {
+            type: "core/work",
+            holder: { userId: ME, active: true },
+            waits: null,
+            instructions: "Two cameras.\n<b>Long</b> takes.",
+            actions: {
+              ...NOTHING,
+              finish: [{ outcome: "done", needsNote: false }],
+            },
+          },
+          { steps: three },
+        ),
+        [move({ action: "finished", outcome: "done" })],
+        locale,
+      );
+      expect(html).toContain("data-instructions");
+      expect(html).toContain("Two cameras.\n&lt;b&gt;Long&lt;/b&gt; takes.");
+      expect(buttonsIn(html)).toEqual([button]);
+      expect(textOf(html)).toContain(moved);
+    }
+    const other = await shown(runOf({ type: "core/work" }, { steps: three }));
+    expect(other).not.toContain("data-instructions");
   });
 
   it("offers what the person may do, and nothing else", async () => {

@@ -2,14 +2,15 @@
 // module that is on, one definition with every kind of step and setting, and
 // one that is refused for every reason there is. The people, teams, types and
 // programmes are those of the other pages, by the same ids.
-import type {
-  Workflow,
-  WorkflowProblem,
-  WorkflowStep,
-  WorkflowStepInput,
-  WorkflowStepTypeInfo,
-  WorkflowSummary,
-  WorkflowTypeSetting,
+import {
+  WORKFLOW_STEP_NAME_MAX,
+  type Workflow,
+  type WorkflowProblem,
+  type WorkflowStep,
+  type WorkflowStepInput,
+  type WorkflowStepTypeInfo,
+  type WorkflowSummary,
+  type WorkflowTypeSetting,
 } from "@mediaapp/shared";
 import { programmes, types } from "./items.ts";
 import { layoutTeams } from "./teams.ts";
@@ -34,6 +35,15 @@ export const stepTypes: WorkflowStepTypeInfo[] = [
     name: "app.workflow.step.create",
     performedBy: "person",
     settings: [],
+  },
+  {
+    type: "core/work",
+    moduleId: "core",
+    name: "app.workflow.step.work",
+    performedBy: "person",
+    settings: [
+      { name: "instructions", kind: "text", required: false, maxLength: 2000 },
+    ],
   },
   {
     type: "core/approve",
@@ -96,6 +106,7 @@ export const workflows: WorkflowSummary[] = [
 ];
 
 const step = (type: string, fields: Partial<WorkflowStep> = {}) => ({
+  name: null,
   type,
   settings: {},
   performer: null,
@@ -141,6 +152,36 @@ const long: WorkflowStep[] = [
   }),
   step("studio/copy"),
   step("core/approve", { performer: { kind: "anyone" }, returnTo: 2 }),
+];
+
+/** The longest name a step can have, with a word that does not break. */
+export const LONGEST_NAME = `The last look, by ${"northernstudio".repeat(6)}`
+  .slice(0, WORKFLOW_STEP_NAME_MAX)
+  .padEnd(WORKFLOW_STEP_NAME_MAX, "o");
+
+/** The names of four approvals, in the order of their steps. */
+export const APPROVALS = [
+  "Facts",
+  "اللغة والأسلوب",
+  "Legal",
+  LONGEST_NAME,
+] as const;
+
+export const WORK_NAME = "Film the introduction";
+export const INSTRUCTIONS =
+  "Two cameras, in the north studio.\nأبقِ اللقطات الطويلة.";
+
+/** Work outside the app and four approvals, each with a name of its own. */
+const named: WorkflowStep[] = [
+  step("core/create", { performer: { kind: "anyone" } }),
+  step("core/work", {
+    name: WORK_NAME,
+    settings: { instructions: INSTRUCTIONS },
+    performer: { kind: "team", teamId: NIGHT_DESK },
+  }),
+  ...APPROVALS.map((name) =>
+    step("core/approve", { name, performer: { kind: "anyone" }, returnTo: 2 }),
+  ),
 ];
 
 const broken: WorkflowStep[] = [
@@ -203,11 +244,15 @@ export const problems: WorkflowProblem[] = [
   { step: 9, code: "person_missing" },
 ];
 
-/** One definition: complete, or refused when it is turned on. */
-export function layoutWorkflow(refused: boolean, eight = false): Workflow {
+const definitions = { complete, long, named, broken };
+
+/** One definition; the broken one is refused when it is turned on. */
+export function layoutWorkflow(
+  kind: keyof typeof definitions = "complete",
+): Workflow {
   return {
-    ...(workflows[refused ? 2 : 0] as WorkflowSummary),
-    steps: refused ? broken : eight ? long : complete,
+    ...(workflows[kind === "broken" ? 2 : 0] as WorkflowSummary),
+    steps: definitions[kind],
   };
 }
 
