@@ -192,7 +192,9 @@ if (view) {
 - استدعاؤها داخل `ctx.db.tx` يرمي خطأً.
 
 أما عرض العناصر الخاص بالنواة، `core.items_view`، فموجود دائمًا ولا يحتاج إلى إدخال
-تحت `reads` (انظر [العناصر](/ar/docs/items#لمطوّري-الوحدات)).
+تحت `reads` (انظر [العناصر](/ar/docs/items#لمطوّري-الوحدات)). ويُدرج هناك عرض النواة
+للخطوات التي عندها العناصر (انظر
+[العناصر المنتظرة عند خطوة](#العناصر-المنتظرة-عند-خطوة)).
 
 ## الأحداث
 
@@ -361,6 +363,55 @@ const copyStep = defineWorkflowStep({
   الوحدة لم تذكر سببًا.
 - ما دامت الوحدة متوقفة أو العنصر في سلة المحذوفات، لا تُستدعى `run` ويُرفض الإبلاغ. وتُستدعى
   من جديد حين تُشغَّل الوحدة أو يُستعاد العنصر.
+
+### العناصر المنتظرة عند خطوة
+
+في العرض `core.workflow_steps_view` صف واحد لكل خطوة عندها عنصر الآن. وتستطيع الوحدة التي
+تدرجه تحت `reads` أن تربطه، وهو هنا لصفحة العناصر المنتظرة عند خطوتها:
+
+```ts
+const steps = await ctx.reads("core.workflow_steps_view");
+if (steps) {
+  await ctx.db.tx((tx) =>
+    tx.execute(sql`
+      select i.title, s.id as step_id, s.state, s.holder_id, s.entered_at
+        from ${sql.raw(steps)} s
+        join core.items_view i on i.org_id = s.org_id and i.id = s.item_id
+       where s.step_type = 'projects/free'
+       order by s.entered_at limit 50`),
+  );
+}
+```
+
+ولسرد العناصر مع خطوة كل منها، ومعها ما ليس عند خطوة، ابحث عن الخطوة لكل عنصر كما هنا.
+فقد يقرأ `left join` العادي العرض كله من جديد لكل عنصر ما دام PostgreSQL بلا إحصاءات، كما
+يحدث بعد استيراد كبير مباشرة:
+
+```sql
+select i.title, s.step_type, s.state
+  from core.items_view i
+  left join lateral (
+    select * from core.workflow_steps_view s
+     where s.org_id = i.org_id and s.item_id = i.id offset 0
+  ) s on true
+ order by i.updated_at desc limit 50
+```
+
+ولتعلم الوحدة بالانتقالات، تشترك في `workflows.step.reached` و`workflows.step.finished`
+و`workflows.run.ended`. ومخططات حمولاتها في `@mediaapp/shared`:
+
+```ts
+events: {
+  subscribes: {
+    [WORKFLOW_EVENTS.stepReached]: async (ctx, event) => {
+      const { itemId, stepType } = workflowStepEventPayload.parse(event.payload);
+      if (stepType === "projects/free") await prepare(ctx, itemId);
+    },
+  },
+},
+```
+
+والأعمدة، ومتى يأتي كل حدث، في القسم 14 من [عقد الوحدات](/ar/docs/module-contract).
 
 التصريح المعيب يوقف الواجهة البرمجية عند بدء التشغيل برسالة تسمّي الخطوة. وتستطيع
 المؤسسة استخدام خطوتي النواة، `core/create` و`core/approve`، وخطوات الوحدات التي

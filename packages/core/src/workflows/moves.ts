@@ -6,6 +6,7 @@ import {
   ITEM_PERMISSIONS,
   type ItemWorkflow,
   type ItemWorkflowOpenStep,
+  WORKFLOW_EVENTS,
   WORKFLOW_STEP_ERRORS,
   WORKSPACE_PERMISSIONS,
   type WorkflowExceptionInput,
@@ -35,6 +36,7 @@ import type { ModuleContext, ModuleManifest } from "../modules/manifest.ts";
 import { currentTransaction } from "../modules/outbox.ts";
 import { workspaceGrants } from "../workspaces/access.ts";
 import type { AvailableWorkflowStep } from "./catalog.ts";
+import { emitWorkflowEvents } from "./events.ts";
 import { holderActive, inTeam } from "./holders.ts";
 import {
   tellOfEnd,
@@ -617,15 +619,15 @@ export function workflowRunsOf(
    * whoever it waits for; `returned` is the note of a move back.
    */
   const enter = async (place: Locked, position: number, returned?: string) => {
-    const { tx, run } = place;
+    const { tx, userId, run } = place;
     await moveRun(tx, run.id, { state: "running", position, endedAt: null });
-    await enterSteps(tx, orgId, [run.id]);
+    await enterSteps(tx, orgId, userId, [run.id]);
     await tellOfStep(place, returned);
   };
 
   /** Ends the workflow, and tells whoever created the item. */
   const end = async (
-    { tx, userId, run }: Locked,
+    { tx, userId, itemId, homeId, run }: Locked,
     state: "done" | "rejected" | "cancelled",
     { note, position }: { note?: string; position?: number } = {},
   ) => {
@@ -634,6 +636,9 @@ export function workflowRunsOf(
       ...(position === undefined ? {} : { position }),
       endedAt: sql`now()`,
     });
+    await emitWorkflowEvents(tx, orgId, userId, [
+      { name: WORKFLOW_EVENTS.runEnded, homeId, payload: { itemId, state } },
+    ]);
     await tellOfEnd(tx, orgId, userId, run.id, state, note);
   };
 
@@ -851,7 +856,7 @@ export function workflowRunsOf(
     outcome: string,
     note: string,
   ): Promise<void> => {
-    const { step, write } = place;
+    const { tx, userId, itemId, homeId, step, write } = place;
     // Only core's: a module's step may have an outcome of the same name.
     const move =
       step.type === APPROVE ? APPROVAL_MOVES.get(outcome) : undefined;
@@ -865,6 +870,19 @@ export function workflowRunsOf(
         details: { outcome, ...(note ? { note } : {}), ...bySystem(place) },
       },
     );
+    await emitWorkflowEvents(tx, orgId, userId, [
+      {
+        name: WORKFLOW_EVENTS.stepFinished,
+        homeId,
+        payload: {
+          itemId,
+          stepId: step.id,
+          stepType: step.type,
+          position: step.position,
+          outcome,
+        },
+      },
+    ]);
     if (move === "rejected") {
       await end(place, "rejected", { note });
     } else if (move === "back") {

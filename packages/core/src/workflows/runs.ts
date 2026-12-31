@@ -2,7 +2,7 @@
 // starts, in the transaction that creates the item, and reaching a step.
 // `moves.ts` does the steps.
 import { randomUUID } from "node:crypto";
-import { WORKFLOW_ERRORS } from "@mediaapp/shared";
+import { WORKFLOW_ERRORS, WORKFLOW_EVENTS } from "@mediaapp/shared";
 import { and, eq, sql } from "drizzle-orm";
 import type { Transaction } from "../db/client.ts";
 import {
@@ -12,11 +12,13 @@ import {
   workflowRuns,
 } from "../db/schema.ts";
 import { CoreError } from "../errors.ts";
+import { type WorkflowEvent, emitWorkflowEvents } from "./events.ts";
 import { inTeam } from "./holders.ts";
 import { tellOfSteps } from "./notify.ts";
 import { tellModules } from "./system.ts";
 import { type WorkflowSubject, workflowFor } from "./type-settings.ts";
 
+const CREATE = "core/create";
 /** The outcome `core/create` reports. */
 const CREATED = "created";
 
@@ -122,18 +124,22 @@ export async function checkChangedSubject(
 }
 
 /**
- * Starts the runs of items that `userId` has just created in `tx`: "create"
- * is finished by them, and the next step waits. A workflow of "create" alone
- * is done at once.
+ * Starts the runs of items that `userId` has just created in `tx`, each in the
+ * home workspace `homeId`: "create" is finished by them, and the next step
+ * waits. A workflow of "create" alone is done at once.
  */
 export async function startRuns(
   tx: Transaction,
   orgId: string,
   userId: string,
-  started: readonly { itemId: string; run: NewRun }[],
+  started: readonly { itemId: string; homeId: string; run: NewRun }[],
 ): Promise<void> {
   if (started.length === 0) return;
-  const runs = started.map((one) => ({ ...one, runId: randomUUID() }));
+  const runs = started.map((one) => ({
+    ...one,
+    runId: randomUUID(),
+    stepId: randomUUID(),
+  }));
   const now = sql`now()`;
   await tx.insert(workflowRuns).values(
     runs.map(({ itemId, runId, run }) => ({
@@ -148,7 +154,8 @@ export async function startRuns(
     })),
   );
   await tx.insert(workflowRunSteps).values(
-    runs.map(({ itemId, runId }) => ({
+    runs.map(({ itemId, runId, stepId }) => ({
+      id: stepId,
       orgId,
       runId,
       itemId,
@@ -159,10 +166,37 @@ export async function startRuns(
       finishedAt: now,
     })),
   );
+  await emitWorkflowEvents(
+    tx,
+    orgId,
+    userId,
+    runs.flatMap(({ itemId, homeId, stepId, run }): WorkflowEvent[] => [
+      {
+        name: WORKFLOW_EVENTS.stepFinished,
+        homeId,
+        payload: {
+          itemId,
+          stepId,
+          stepType: CREATE,
+          position: 1,
+          outcome: CREATED,
+        },
+      },
+      ...(run.continues
+        ? []
+        : [
+            {
+              name: WORKFLOW_EVENTS.runEnded,
+              homeId,
+              payload: { itemId, state: "done" as const },
+            },
+          ]),
+    ]),
+  );
   const waiting = runs
     .filter(({ run }) => run.continues)
     .map(({ runId }) => runId);
-  await enterSteps(tx, orgId, waiting);
+  await enterSteps(tx, orgId, userId, waiting);
   await tellOfSteps(tx, orgId, userId, waiting);
 }
 
@@ -177,21 +211,27 @@ export async function startRuns(
  *
  * Someone who cannot do the step now, having left the organization or the
  * step's team, is not given it. The module of a step the system does is told
- * of it.
+ * of it. Modules hear of each step by its event, caused by `actorId`: whoever
+ * made the move that led here, or null when no person did.
  */
 export async function enterSteps(
   tx: Transaction,
   orgId: string,
+  actorId: string | null,
   runIds: readonly string[],
 ): Promise<void> {
   if (runIds.length === 0) return;
   const { rows } = await tx.execute<{
+    id: string;
     run_id: string;
     item_id: string;
     position: number;
     assignee_id: string | null;
+    step_type: string;
+    home_id: string;
   }>(
-    sql`insert into core.workflow_run_steps
+    sql`with entered as (
+        insert into core.workflow_run_steps
           (org_id, run_id, item_id, position, state, assignee_id)
         select r.org_id, r.id, r.item_id, r.position,
                case when m.user_id is null then 'waiting' else 'claimed' end,
@@ -220,7 +260,31 @@ export async function enterSteps(
            and (s.team_id is null
                 or ${inTeam(orgId, sql`s.team_id`, sql`last.assignee_id`)})
          where r.org_id = ${orgId} and r.id = any(${sql.param(runIds)}::uuid[])
-        returning run_id, item_id, position, assignee_id`,
+        returning id, org_id, run_id, item_id, position, assignee_id
+        )
+        select e.id, e.run_id, e.item_id, e.position, e.assignee_id,
+               s.step_type, i.workspace_id as home_id
+          from entered e
+          join core.workflow_runs r on r.org_id = e.org_id and r.id = e.run_id
+          join core.items i on i.org_id = e.org_id and i.id = e.item_id
+          join core.workflow_steps s
+            on s.org_id = r.org_id and s.definition_id = r.definition_id
+           and s.version = r.version and s.position = e.position`,
+  );
+  await emitWorkflowEvents(
+    tx,
+    orgId,
+    actorId,
+    rows.map((row) => ({
+      name: WORKFLOW_EVENTS.stepReached,
+      homeId: row.home_id,
+      payload: {
+        itemId: row.item_id,
+        stepId: row.id,
+        stepType: row.step_type,
+        position: row.position,
+      },
+    })),
   );
   const given = rows.flatMap((row) =>
     row.assignee_id === null

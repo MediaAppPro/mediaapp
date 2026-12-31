@@ -400,6 +400,13 @@
       "when": 1798711028746,
       "tag": "0056_workflow_failed_steps",
       "breakpoints": true
+    },
+    {
+      "idx": 57,
+      "version": "7",
+      "when": 1798717300058,
+      "tag": "0057_workflow_steps_view",
+      "breakpoints": true
     }
   ]
 }

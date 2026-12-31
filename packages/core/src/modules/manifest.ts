@@ -11,10 +11,13 @@ import {
   STARTING_WORKSPACE_ROLES,
   type SettingsSchema,
   TEAMS_CAPABILITY,
+  WORKFLOW_EVENT_SOURCE,
+  WORKFLOW_STEPS_VIEW,
   type WorkflowReport,
   settingsSchemaProblems,
 } from "@mediaapp/shared";
 import type { Transaction } from "../db/client.ts";
+import { CORE_ID } from "./core-permissions.ts";
 import {
   type WorkflowStepType,
   workflowStepProblems,
@@ -173,7 +176,8 @@ export interface ModuleContext {
    * (`sql.raw(name)`). `null` when the view is not under this module's
    * `reads`, when that module is not in the build or does not publish it, or
    * when it is disabled for the organization (section 10). Ask on every
-   * request and handle `null`. Never inside `ctx.db.tx`.
+   * request and handle `null`. A view of core's is always there. Never inside
+   * `ctx.db.tx`.
    */
   reads(view: string): Promise<string | null>;
   /**
@@ -292,7 +296,8 @@ export interface ModuleManifest {
   publishes?: readonly string[];
   /**
    * The published views of other modules this module reads, each as
-   * `<module-id>.<view>`. Always optional; see `ctx.reads`.
+   * `<module-id>.<view>`, and core's view of the steps that items are at, as
+   * `core.workflow_steps_view`. Always optional; see `ctx.reads`.
    */
   reads?: readonly string[];
   permissions?: readonly PermissionDeclaration[];
@@ -357,6 +362,16 @@ export const CORE_CAPABILITIES: readonly string[] = [
   TEAMS_CAPABILITY,
 ];
 
+/**
+ * The views core itself publishes, as a module names them under `reads`:
+ * items (module contract, section 11), which needs no entry there, and the
+ * steps that items are at (section 14).
+ */
+export const CORE_VIEWS: readonly string[] = [
+  "core.items_view",
+  WORKFLOW_STEPS_VIEW,
+];
+
 /** `<capability>.<entity>.<past-tense-verb>`, each part lower-case kebab. */
 function isEventName(name: string): boolean {
   const parts = name.split(".");
@@ -407,6 +422,10 @@ export function validateManifest(
   for (const name of Object.keys(manifest.provides ?? {})) {
     if (!isCapabilityName(name)) {
       problems.push(`${at} provides "${name}", which is not lower-case kebab`);
+    } else if (name === WORKFLOW_EVENT_SOURCE) {
+      problems.push(
+        `${at} provides "${name}", a name core keeps for the events of workflows`,
+      );
     }
   }
 
@@ -453,7 +472,8 @@ export function validateManifest(
     if (
       !uses.includes(capability) &&
       !provided.includes(capability) &&
-      !coreCapabilities.includes(capability)
+      !coreCapabilities.includes(capability) &&
+      capability !== WORKFLOW_EVENT_SOURCE
     ) {
       problems.push(
         `${at} subscribes to "${name}", but "${capability}" is not under its "uses", not a capability it provides and not a core capability`,
@@ -542,7 +562,13 @@ function readsProblems(at: string, id: string, reads: unknown): string[] {
   for (const entry of reads as unknown[]) {
     const [owner, view, ...rest] =
       typeof entry === "string" ? entry.split(".") : [];
-    if (owner === id) {
+    if (owner === CORE_ID) {
+      if (!CORE_VIEWS.includes(entry as string)) {
+        problems.push(
+          `${at} reads ${JSON.stringify(entry)}, which core does not publish; its views are ${CORE_VIEWS.join(", ")}`,
+        );
+      }
+    } else if (owner === id) {
       problems.push(
         `${at} reads ${JSON.stringify(entry)}, a view of its own; reads lists only other modules' views`,
       );

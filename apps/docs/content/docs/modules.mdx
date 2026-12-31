@@ -201,7 +201,9 @@ if (view) {
 - Calling it inside `ctx.db.tx` throws.
 
 Core's own view of items, `core.items_view`, is always there and needs no entry
-under `reads` (see [Items](/docs/items#for-module-authors)).
+under `reads` (see [Items](/docs/items#for-module-authors)). Core's view of the steps
+that items are at is listed there (see
+[Items waiting at a step](#items-waiting-at-a-step)).
 
 ## Events
 
@@ -379,6 +381,57 @@ const copyStep = defineWorkflowStep({
   the page says that the module gave no reason.
 - While the module is off or the item is in the trash, `run` is not called and a report is
   refused. It is called again once the module is on or the item is restored.
+
+### Items waiting at a step
+
+`core.workflow_steps_view` has one row for each step an item is at now. A module that
+lists it under `reads` can join it, here for a page of the items waiting at its step:
+
+```ts
+const steps = await ctx.reads("core.workflow_steps_view");
+if (steps) {
+  await ctx.db.tx((tx) =>
+    tx.execute(sql`
+      select i.title, s.id as step_id, s.state, s.holder_id, s.entered_at
+        from ${sql.raw(steps)} s
+        join core.items_view i on i.org_id = s.org_id and i.id = s.item_id
+       where s.step_type = 'projects/free'
+       order by s.entered_at limit 50`),
+  );
+}
+```
+
+To list items with the step of each, also those at none, look the step up for each item,
+as here. A plain `left join` can read the whole view again for every item while
+PostgreSQL has no statistics yet, such as right after a large import:
+
+```sql
+select i.title, s.step_type, s.state
+  from core.items_view i
+  left join lateral (
+    select * from core.workflow_steps_view s
+     where s.org_id = i.org_id and s.item_id = i.id offset 0
+  ) s on true
+ order by i.updated_at desc limit 50
+```
+
+To hear of the moves, a module subscribes to `workflows.step.reached`,
+`workflows.step.finished` and `workflows.run.ended`. Their payload schemas are in
+`@mediaapp/shared`:
+
+```ts
+events: {
+  subscribes: {
+    [WORKFLOW_EVENTS.stepReached]: async (ctx, event) => {
+      const { itemId, stepType } = workflowStepEventPayload.parse(event.payload);
+      if (stepType === "projects/free") await prepare(ctx, itemId);
+    },
+  },
+},
+```
+
+The columns, and when each event comes, are in section 14 of the
+[module contract](/docs/module-contract).
 
 A malformed declaration stops the API at startup, with a message that names the
 step. An organization can use core's own steps, `core/create` and `core/approve`,

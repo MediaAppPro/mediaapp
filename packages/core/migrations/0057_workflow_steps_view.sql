@@ -1,0 +1,6 @@
+CREATE INDEX "workflow_run_steps_open_item_idx" ON "core"."workflow_run_steps" USING btree ("org_id","item_id") WHERE "core"."workflow_run_steps"."finished_at" is null;--> statement-breakpoint
+-- The view of the steps that items are at now, which modules may join in their
+-- own queries (module contract, section 14; #173). It runs with the reader's own
+-- rights and settings, so the policies under it apply to whoever reads it. It
+-- joins tables, so PostgreSQL lets nobody write through it.
+CREATE VIEW "core"."workflow_steps_view" WITH (security_invoker = true) AS (select o.org_id, o.id, o.item_id, s.step_type, o.position, o.state, case when o.state = 'claimed' then o.assignee_id end as holder_id, case when o.state = 'waiting' and s.performer = 'team' then s.team_id end as team_id, o.entered_at from core.workflow_run_steps o cross join lateral (select r.definition_id, r.version from core.workflow_runs r where r.org_id = o.org_id and r.id = o.run_id offset 0) r cross join lateral (select s.step_type, s.performer, s.team_id from core.workflow_steps s where s.org_id = o.org_id and s.definition_id = r.definition_id and s.version = r.version and s.position = o.position offset 0) s cross join lateral (select 1 from core.items i where i.org_id = o.org_id and i.id = o.item_id and i.trashed_at is null offset 0) i where o.finished_at is null);

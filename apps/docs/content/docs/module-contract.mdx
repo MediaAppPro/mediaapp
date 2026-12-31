@@ -3,7 +3,7 @@ title: Module contract
 description: What a module is, what it may touch, and how modules cooperate without depending on each other.
 ---
 
-Status: **approved v0.9.** All decisions so far are recorded in section 17. Code samples show intent, not final signatures. What v0.7 to v0.9 add is not all built yet; the core changes are listed in issues #172 and #173.
+Status: **approved v0.10.** All decisions so far are recorded in section 17. Code samples show intent, not final signatures. What v0.7 to v0.10 add is not all built yet; the core changes are listed in issues #172 and #173.
 
 ## 1. Purpose
 
@@ -181,8 +181,8 @@ Rules:
   name is emitted by one installed module only. The registry reports both at
   startup.
 - **A module subscribes only to events it may know about:** events of a
-  capability listed under its `uses`, of a capability it provides, or of a
-  capability core declares.
+  capability listed under its `uses`, of a capability it provides, of a
+  capability core declares, or of core's workflows (section 14).
 - **Notification types are declared under `notifications`,** keyed by a
   lower-case snake type such as `task_assigned`, each with `default: "on"`
   or `"off"` and `scope: "organization"` or `"workspace"` (section 5), and
@@ -458,7 +458,10 @@ join it.
 - A view is for reading only. Everything else in the other module's schema
   stays private.
 
-Core publishes a view of its own, of items (section 11).
+Core publishes two views of its own: of items (section 11), which needs no entry under
+`reads`, and of the steps that items are at (section 14), which a module lists there as
+`core.workflow_steps_view`. `ctx.reads` always returns the name of a view of core's that
+is listed.
 
 ### Routes
 
@@ -790,6 +793,55 @@ Core tells the managers of the item's home workspace. They can run the step agai
 starts it as if the item had just reached it, or make an exception; a failed step cannot
 be given to someone, only run again first.
 
+### What a module reads
+
+**The view of steps.** Core publishes a read-only view, `core.workflow_steps_view`, with
+one row for each step an item is at now. A module lists it under `reads` and joins it in
+its own queries (section 10), for example for a page that lists the items waiting at its
+step.
+
+| Column       | What it holds                                                                 |
+| ------------ | ----------------------------------------------------------------------------- |
+| `org_id`     | The organization                                                              |
+| `id`         | The step as the item is at it: the `stepId` of a report                       |
+| `item_id`    | The item                                                                      |
+| `step_type`  | The step type's full name, such as `projects/free`                            |
+| `position`   | The step's place in the workflow, from 1                                      |
+| `state`      | `waiting`, `claimed` (a person holds it) or `failed`                          |
+| `holder_id`  | Who holds it, also when they can no longer do it; null unless it is `claimed` |
+| `team_id`    | The team whose members can take it; null unless it is `waiting` for that team |
+| `entered_at` | Since when the item is at the step                                            |
+
+- A step leaves the view once it is finished, and the workflow's last one when it ends. An
+  item in the trash is left out, as in the view of items.
+- Whoever sees an item sees its step, also in no workspace. The view does not name the
+  item's home workspace.
+- The steps of a disabled module stay in it, because the items still wait there.
+- The columns only gain new ones.
+
+**The events.** Core writes them to the outbox in the transaction of the move, so a move
+that rolls back has none. A module lists those it handles under `subscribes`, with no
+entry under `uses`.
+
+| Event                     | When                                         | Payload                                                |
+| ------------------------- | -------------------------------------------- | ------------------------------------------------------ |
+| `workflows.step.reached`  | An item reached a step, which starts to wait | `itemId`, `stepId`, `stepType`, `position`             |
+| `workflows.step.finished` | A step was finished with an outcome          | the same, and `outcome`                                |
+| `workflows.run.ended`     | The workflow ended                           | `itemId`, and `state`: `done`, `rejected`, `cancelled` |
+
+- `workflows.step.reached` comes each time an item reaches a step, also when the step is
+  somebody's at once, and when a failed step is run again. Taking a step, giving it back,
+  giving it to someone and failing it have no event: the item stays at the step.
+- "Create" is finished with the outcome `created`.
+- A step that a manager skipped, moved the item back from or cancelled has no outcome and
+  no `workflows.step.finished`. The event of the next step, or of the end, says that the
+  item has left it. So does an approval that passes by itself.
+- A rejected workflow that a manager lifts goes on with `workflows.step.reached`.
+- `workspaceId` of the envelope is the item's home workspace. `actor` is the person who
+  made the move, or the system for a step it performs.
+- An event may come late (section 10). For where the item is now, a handler reads the
+  view.
+
 ### Core's own step types
 
 Core has two step types of its own:
@@ -1012,7 +1064,7 @@ per organization and changed in the admin panel.
 | D14 | Search                                               | A required `search` capability declared by core, with PostgreSQL as the default provider. Documents are kept current through jobs. Every provider uses the one shared `normalizeSearchText` from `packages/shared` on documents and queries                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | D15 | Notifications                                        | Declared in the manifest; sent with `ctx.notify` through the outbox, delivered by core per recipient. Each type declares a `scope`; a workspace-scoped type is sent with the workspace's id, reaches only recipients who can open that workspace, and its inbox rows store the workspace's id. Row-Level Security by organization and recipient; hidden while the module is off; kept 90 days                                                                                                                                                                                                                                                                                                                                                      |
 | D16 | Workspaces                                           | Every organization has at least one; workspace 0 can never be archived or deleted, and only owners and admins can open an archived workspace. Organization roles are unchanged; workspace roles are one list per organization, held directly (at most one per person per workspace) or through a team, and a person's rights in a workspace are the union of the roles they hold there, with no denials. Every permission declares its `scope`; `ctx.workspace` and `ctx.can(permission, { workspace })` with the workspace's id, checked in a record's own workspace. Workspace-level tables have `workspace_id` and a policy that compares it with `core.visible_workspaces()`, listed once per statement. Modules stay enabled per organization |
-| D17 | Reading data across modules                          | Through read-only views only. Core publishes a view of items that applies trash and visibility rules. A module lists its stable views under `publishes` and the views it uses under `reads`, and asks `ctx.reads()` for a view, which is `null` when the other module is absent or disabled. A published view exposes `org_id` and has `security_invoker = true`; at startup core checks that it exists and has that option. Raw tables stay private; no foreign keys between modules and no importing another module's code                                                                                                                                                                                                                       |
+| D17 | Reading data across modules                          | Through read-only views only. Core publishes a view of items and one of the steps items are at, which apply trash and visibility rules. A module lists its stable views under `publishes` and the views it uses under `reads`, and asks `ctx.reads()` for a view, which is `null` when the other module is absent or disabled. A published view exposes `org_id` and has `security_invoker = true`; at startup core checks that it exists and has that option. Raw tables stay private; no foreign keys between modules and no importing another module's code                                                                                                                                                                                     |
 | D18 | Modules on the item list and page                    | `itemColumns` in the server manifest adds a column to the item list: an entry names one of the module's own published views, with one row per item and an `item_id`, the column that holds the value, and a translation key for the title. Core left joins the view in its own query of the list, only for enabled modules, by reading the entries and without naming a module; no table changes on either side. `itemPanels` adds a short summary with a link to the module's own page. Heavy tools, and sorting and filtering by a module's data, live on the module's pages                                                                                                                                                                     |
 | D19 | Enabling and disabling a module                      | For the whole organization, by its primary owner only. Disabling is guided: active workflows block it, the `reads` of other enabled modules are shown as a dependency report, the primary owner confirms, and data is kept                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | D20 | Workflow definitions and step types                  | An ordered list of steps, with no branches and no custom statuses. Modules declare step types and keep their rules; core runs them and has two of its own, "create" and "approve". A module's step type may stand in for "approve"; it falls back to core's when the module is disabled and does not block. A step a person performs says how the person is chosen, and core checks it on the server                                                                                                                                                                                                                                                                                                                                               |
