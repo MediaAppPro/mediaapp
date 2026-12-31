@@ -64,24 +64,32 @@ export {
 } from "./schemas/common.ts";
 export type { Role } from "./schemas/common.ts";
 export {
+  EMAIL_FREQUENCIES,
   NOTIFICATION_PAGE_MAX,
+  NOTIFICATION_RULES,
   NOTIFICATION_TYPE,
   NOTIFICATION_TYPE_MAX,
   NOTIFY_PARAMS_BYTES,
   NOTIFY_RECIPIENTS_MAX,
   NOTIFY_TEAMS_MAX,
   NOTIFY_TARGET_BYTES,
+  emailFrequency,
   groupKey,
   notification,
+  notificationChannel,
   notificationCursor,
   notificationRoutes,
+  notificationRule,
   notificationTarget,
   notificationType,
   notifyInput,
   splitNotificationCursor,
 } from "./schemas/notifications.ts";
 export type {
+  ChannelSetting,
+  EmailFrequency,
   Notification,
+  NotificationRule,
   NotificationTarget,
   NotifyInput,
 } from "./schemas/notifications.ts";

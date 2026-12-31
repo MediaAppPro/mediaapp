@@ -80,6 +80,8 @@ export const LAYOUT_PAGES = [
   "inbox-workspaces",
   "inbox-panel-workspaces",
   "notification-settings",
+  "notification-rules",
+  "notification-rules-refused",
   "profile",
   "profile-member",
   "account-menu",

@@ -74,6 +74,12 @@ import {
   NotificationSettingsPage,
   loadNotificationSettings,
 } from "./notifications/settings-page.tsx";
+import {
+  NotificationRulesFailed,
+  NotificationRulesLoading,
+  NotificationRulesPage,
+  loadNotificationRules,
+} from "./pages/notification-rules.tsx";
 import { getEmailStatus } from "./email-admin.ts";
 import { EmailFailed, EmailLoading, EmailPage } from "./pages/email.tsx";
 import { Home, NotFound } from "./pages/home.tsx";
@@ -727,6 +733,24 @@ function createRouteTree(moduleRoutes: {
     pendingComponent: WorkflowLoading,
     errorComponent: WorkflowFailed,
   });
+  // What the organization decides about notifications (#202), for owners and
+  // admins. For anyone else the address is not found.
+  const notificationRules = createRoute({
+    getParentRoute: () => root,
+    path: "settings/notifications",
+    beforeLoad: ({ context }) => {
+      if (!isAdmin(context.role)) throw notFound();
+    },
+    // Read afresh on every visit: the page changes it.
+    gcTime: 0,
+    loader: ({ context }) => {
+      if (!context.api) throw notFound();
+      return loadNotificationRules(context.api, context.notificationKinds);
+    },
+    component: NotificationRulesPage,
+    pendingComponent: NotificationRulesLoading,
+    errorComponent: NotificationRulesFailed,
+  });
   // The install's email (#104), where the server says the user sees it.
   // For anyone else the address is not found.
   const email = createRoute({
@@ -830,6 +854,8 @@ function createRouteTree(moduleRoutes: {
   const notificationSettings = createRoute({
     getParentRoute: () => root,
     path: "account/notifications",
+    // Loaded afresh on every visit: the page changes what it was given.
+    gcTime: 0,
     loader: ({ context }) => {
       if (!context.api) throw notFound();
       return loadNotificationSettings(context.api, context.notificationKinds);
@@ -871,6 +897,7 @@ function createRouteTree(moduleRoutes: {
     workflowsPage,
     workflowNewPage,
     workflowPage,
+    notificationRules,
     email,
     items,
     programmes,

@@ -43,10 +43,50 @@ Open them from the inbox page, or with the gear in the inbox panel. They are
 yours alone, in this organization.
 
 - **Notify me about** lists the notifications of every module that is on,
-  grouped by module, each with a switch. Those about workflows and teams are
-  under **General**. Every one of them can be turned off.
+  grouped by module, with a switch for each way it can reach you: the
+  **Inbox** and **Email**. Those about workflows and teams are under
+  **General**. Where your organization decided for everyone, the switch is
+  fixed, and a line beside it says so.
+- **How email reaches you** is one choice for all of them: an email for each
+  notification, one summary a day, or one summary a week. Notifications are
+  not sent by email yet; your choice applies once they are.
 - **Stopped notifications** lists what you chose **Stop notifications about
-  this** for. **Remove** one to be notified about it again.
+  this** for. **Remove** one to be notified about it again. What your
+  organization requires still arrives.
 
 When a module is turned off, its notifications and its switches are hidden
 and kept. They come back when it is turned on again.
+
+## What the organization decides
+
+Owners and admins open **Notifications** under **Settings**. For each
+notification, in the inbox and by email, they choose one of four:
+
+| Choice       | Who gets it                                 | What a person can change |
+| ------------ | ------------------------------------------- | ------------------------ |
+| **On**       | Everyone who has not turned it off          | Turn it off              |
+| **Optional** | Only those who have turned it on            | Turn it on               |
+| **Required** | Everyone, also about something they stopped | Nothing                  |
+| **Off**      | Nobody                                      | Nothing                  |
+
+- A change applies to the notifications sent after it.
+- What people chose themselves is kept while a notification is **Required** or
+  **Off**, and applies again when they may choose.
+- Until someone changes them, notifications are on or optional in the inbox,
+  as their module decided, and optional by email.
+- **Required** does not send anyone more than concerns them: your own actions
+  still never notify you, and a notification about a workspace reaches only
+  the people who can open it.
+
+### API routes
+
+| Route                                                                       | Purpose                                                                                           |
+| --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `GET /api/notifications/types`                                              | Your settings: each type in each channel, whether it is on, and whether it is fixed               |
+| `PUT /api/notifications/types/:type/channels/:channel`                      | Turn one on or off with `{ "enabled": true }`                                                     |
+| `PUT /api/notifications/email-frequency`                                    | Choose `each`, `daily` or `weekly` with `{ "emailFrequency": "daily" }`                           |
+| `GET /api/organizations/current/notification-rules`                         | What the organization decided, for owners and admins                                              |
+| `PUT /api/organizations/current/notification-rules/:type/channels/:channel` | Choose `on`, `optional`, `required` or `off` with `{ "rule": "required" }`, for owners and admins |
+
+Changing one that the organization decided is refused with
+`error.notification.fixed`.

@@ -13,7 +13,9 @@ import type { ModuleRegistry } from "../modules/registry.ts";
 import { CORE_ID } from "../modules/core-permissions.ts";
 import type { MembershipServices } from "../organizations/organizations.ts";
 import { usersWhoCanOpen } from "../workspaces/access.ts";
+import { INBOX_CHANNEL, isFixed, isOnByDefault } from "./channels.ts";
 import { CORE_NOTIFICATIONS, notificationTypesOf } from "./core-types.ts";
+import { notificationRuleFor } from "./settings.ts";
 
 /** Core's job that turns one `ctx.notify` into rows of the inbox. */
 export const NOTIFICATION_DELIVERY_JOB = "core.notification-delivery";
@@ -176,7 +178,8 @@ function deliveryOf(
 /**
  * Runs `work` as the delivery job: in the organization, with no user, under
  * the setting that alone may insert notifications and read the recipients'
- * preferences and mutes.
+ * preferences and mutes. The organization's rules need no setting: whoever
+ * acts in the organization reads them.
  */
 function asDelivery<T>(
   db: Database,
@@ -222,9 +225,11 @@ async function membersOfTeams(
  * installed or is disabled for the organization, or no longer declares the
  * type. Otherwise writes one row per recipient, named directly or a member
  * of a notified team when it runs (#103), who is a member, is not the
- * actor, has the type on and has not muted the group key; for a
- * workspace-scoped type, only to those who can open its workspace, with
- * the workspace's id on the row (#105). A recipient who already has a row
+ * actor, has the type on in the inbox and has not muted the group key; for
+ * a workspace-scoped type, only to those who can open its workspace, with
+ * the workspace's id on the row (#105). The organization's rule comes first
+ * (#202): a type that is off goes to nobody, and one that is required goes
+ * to each of them, whatever they chose or muted. A recipient who already has a row
  * for the source gets nothing more, so a repeated delivery adds nothing
  * for them; it would still reach someone who joined a notified team since
  * the first run (#65).
@@ -262,15 +267,32 @@ export async function deliverNotification(
       : await usersWhoCanOpen(services.db, orgId, others, workspaceId);
   if (recipients.length === 0) return 0;
 
-  const muted = delivery.groupKey
-    ? sql`and not exists (
-        select 1 from core.notification_mutes u
-        where u.org_id = m.org_id and u.user_id = m.user_id
-          and u.group_key = ${delivery.groupKey})`
-    : sql``;
   // The only unique key a new row can repeat is (user_id, source_id). Naming
   // it would make PostgreSQL apply the recipient's read policy to the row.
   return asDelivery(services.db, orgId, async (tx) => {
+    const rule = await notificationRuleFor(
+      tx,
+      orgId,
+      delivery.type,
+      declaration,
+      INBOX_CHANNEL,
+    );
+    if (rule === "off") return 0;
+    const wanted = isFixed(rule)
+      ? sql``
+      : sql`and coalesce(
+          (select p.enabled from core.notification_preferences p
+           where p.org_id = m.org_id and p.user_id = m.user_id
+             and p.type = ${delivery.type}
+             and p.channel = ${INBOX_CHANNEL.id}),
+          ${isOnByDefault(rule)})`;
+    const unmuted =
+      isFixed(rule) || !delivery.groupKey
+        ? sql``
+        : sql`and not exists (
+            select 1 from core.notification_mutes u
+            where u.org_id = m.org_id and u.user_id = m.user_id
+              and u.group_key = ${delivery.groupKey})`;
     const result = await tx.execute(sql`
       insert into core.notifications
         (org_id, user_id, type, module_id, actor_id, params, target, group_key,
@@ -284,12 +306,8 @@ export async function deliverNotification(
       from core.membership m
       where m.org_id = ${orgId}
         and m.user_id = any(${sql.param(recipients)}::uuid[])
-        and coalesce(
-          (select p.enabled from core.notification_preferences p
-           where p.org_id = m.org_id and p.user_id = m.user_id
-             and p.type = ${delivery.type}),
-          ${declaration.default === "on"})
-        ${muted}
+        ${wanted}
+        ${unmuted}
       on conflict do nothing`);
     return result.rowCount ?? 0;
   });

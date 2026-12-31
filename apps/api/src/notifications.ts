@@ -5,12 +5,15 @@ import {
   addNotificationMute,
   countUnreadNotifications,
   listNotificationMutes,
-  listNotificationTypes,
+  listNotificationRules,
+  listNotificationSettings,
   listNotifications,
   markAllNotificationsRead,
   markNotificationsRead,
   removeNotificationMute,
+  setEmailFrequency,
   setNotificationPreference,
+  setNotificationRule,
 } from "@mediaapp/core/host";
 import { notificationRoutes } from "@mediaapp/shared";
 import type { FastifyInstance, FastifyRequest } from "fastify";
@@ -19,7 +22,8 @@ import type { Access, AuthServices } from "./auth.ts";
 /**
  * The signed-in user's inbox in the current organization: notifications,
  * read state, the types they receive and the group keys they muted (#92).
- * Every route reads and writes only the user's own rows.
+ * Those routes read and write only the user's own rows. The organization's
+ * rules for notifications (#202) are for its owners and admins.
  */
 export function registerNotifications(
   app: FastifyInstance,
@@ -29,7 +33,7 @@ export function registerNotifications(
 ): void {
   const routes = app.withTypeProvider<ZodTypeProvider>();
   const s = notificationRoutes;
-  const { db } = services;
+  const { db, notificationChannels: channels } = services;
   const trustedOrigin = {
     preValidation: (request: FastifyRequest) => access.checkOrigin(request),
   };
@@ -99,13 +103,12 @@ export function registerNotifications(
   routes.route({
     ...s.listNotificationTypes,
     async handler(request) {
-      return {
-        types: await listNotificationTypes(
-          db,
-          registry,
-          await recipient(request),
-        ),
-      };
+      return listNotificationSettings(
+        db,
+        registry,
+        await recipient(request),
+        channels,
+      );
     },
   });
 
@@ -117,8 +120,46 @@ export function registerNotifications(
         db,
         registry,
         await recipient(request),
-        request.params.type,
+        request.params,
         request.body.enabled,
+        channels,
+      );
+    },
+  });
+
+  routes.route({
+    ...s.setEmailFrequency,
+    ...trustedOrigin,
+    async handler(request) {
+      return setEmailFrequency(
+        db,
+        await recipient(request),
+        request.body.emailFrequency,
+      );
+    },
+  });
+
+  routes.route({
+    ...s.listNotificationRules,
+    async handler(request) {
+      const { orgId, userId } = await recipient(request);
+      return listNotificationRules(db, registry, orgId, userId, channels);
+    },
+  });
+
+  routes.route({
+    ...s.setNotificationRule,
+    ...trustedOrigin,
+    async handler(request) {
+      const { orgId, userId } = await recipient(request);
+      return setNotificationRule(
+        db,
+        registry,
+        orgId,
+        userId,
+        request.params,
+        request.body.rule,
+        channels,
       );
     },
   });

@@ -346,24 +346,19 @@ describe("notifications", () => {
     it("does not deliver a type the recipient turned off", async () => {
       const off = await call(
         "PUT",
-        "/api/notifications/types/projects.task_assigned",
+        "/api/notifications/types/projects.task_assigned/channels/inbox",
         ben.cookie,
         { enabled: false },
       );
       expect(off.statusCode).toBe(200);
-      expect(off.json()).toEqual({
-        type: "projects.task_assigned",
-        moduleId: "projects",
-        default: "on",
-        enabled: false,
-      });
+      expect(off.json()).toEqual({ enabled: false, fixed: false });
       await notify("task_assigned", { to: [ben.id, cyd.id] });
       await deliverPending();
       expect(await inboxOf(ben.id)).toEqual([]);
       expect(await inboxOf(cyd.id)).toHaveLength(1);
       await call(
         "PUT",
-        "/api/notifications/types/projects.task_assigned",
+        "/api/notifications/types/projects.task_assigned/channels/inbox",
         ben.cookie,
         { enabled: true },
       );
@@ -372,7 +367,7 @@ describe("notifications", () => {
     it("delivers a type that is off by default only to those who turned it on", async () => {
       await call(
         "PUT",
-        "/api/notifications/types/projects.task_changed",
+        "/api/notifications/types/projects.task_changed/channels/inbox",
         ben.cookie,
         { enabled: true },
       );
@@ -555,7 +550,7 @@ describe("notifications", () => {
     it("keeps preferences to their owner", async () => {
       await call(
         "PUT",
-        "/api/notifications/types/projects.task_changed",
+        "/api/notifications/types/projects.task_changed/channels/inbox",
         ben.cookie,
         { enabled: true },
       );
@@ -576,7 +571,7 @@ describe("notifications", () => {
       await expect(
         asUser(ana.id, (tx) =>
           tx.execute(
-            sql`insert into core.notification_preferences (org_id, user_id, type, enabled) values (${orgId}, ${ben.id}, 'projects.task_assigned', false)`,
+            sql`insert into core.notification_preferences (org_id, user_id, type, channel, enabled) values (${orgId}, ${ben.id}, 'projects.task_assigned', 'inbox', false)`,
           ),
         ),
       ).rejects.toThrow();
@@ -707,7 +702,7 @@ describe("notifications", () => {
       await deliverPending();
       await call(
         "PUT",
-        "/api/notifications/types/projects.task_changed",
+        "/api/notifications/types/projects.task_changed/channels/inbox",
         ben.cookie,
         { enabled: true },
       );
@@ -715,26 +710,26 @@ describe("notifications", () => {
         (await call("GET", "/api/notifications/types", ben.cookie)).json()
           .types;
 
+      const on = { enabled: true, fixed: false };
+      const optional = { enabled: false, fixed: false };
       // Core's own types come first, and are always listed.
       const core = Object.keys(CORE_NOTIFICATIONS).map((type) => ({
         type: `core.${type}`,
         moduleId: "core",
-        default: "on",
-        enabled: true,
+        settings: { inbox: on, email: optional },
       }));
       expect(await types()).toEqual([
         ...core,
         {
           type: "projects.task_assigned",
           moduleId: "projects",
-          default: "on",
-          enabled: true,
+          settings: { inbox: on, email: optional },
         },
         {
           type: "projects.task_changed",
           moduleId: "projects",
-          default: "off",
-          enabled: true,
+          // Off by default, and turned on above.
+          settings: { inbox: on, email: optional },
         },
       ]);
 
@@ -755,13 +750,13 @@ describe("notifications", () => {
 
       expect((await list(ben.cookie)).notifications).toHaveLength(1);
       expect(await unread(ben.cookie)).toBe(1);
-      expect((await types())[core.length + 1]).toMatchObject({ enabled: true });
+      expect((await types())[core.length + 1].settings.inbox).toEqual(on);
     });
 
     it("refuses an unknown type and a type of a disabled module", async () => {
       const unknown = await call(
         "PUT",
-        "/api/notifications/types/projects.task_deleted",
+        "/api/notifications/types/projects.task_deleted/channels/inbox",
         ben.cookie,
         { enabled: false },
       );
@@ -774,7 +769,7 @@ describe("notifications", () => {
       try {
         const disabled = await call(
           "PUT",
-          "/api/notifications/types/projects.task_assigned",
+          "/api/notifications/types/projects.task_assigned/channels/inbox",
           ben.cookie,
           { enabled: false },
         );

@@ -1,7 +1,11 @@
 // Made-up notifications for layout.html, from the made-up studio module and
 // from core: today's, yesterday's and older ones, read and unread, several
 // about the same thing, long titles in both scripts. Every name is invented.
-import type { Notification, VisibleWorkspace } from "@mediaapp/shared";
+import type {
+  Notification,
+  NotificationRule,
+  VisibleWorkspace,
+} from "@mediaapp/shared";
 
 const uuid = (n: number) =>
   `0198f2c4-7b8e-7a51-9b3c-74${String(n).padStart(10, "0")}`;
@@ -135,36 +139,56 @@ export function notificationsIn(
   });
 }
 
-/** Core's types and the studio module's, as the server lists them. */
-export const notificationTypes = [
-  ...[
-    "team_no_lead",
-    "workflow_step_given",
-    "workflow_item_returned",
-    "workflow_team_waiting",
-    "workflow_needs_manager",
-    "workflow_step_failed",
-    "workflow_step_taken",
-    "workflow_ended",
-  ].map((type) => ({
-    type: `core.${type}`,
-    moduleId: "core",
-    default: "on" as const,
-    enabled: true,
-  })),
-  ...[
-    ["task_assigned", "on", true],
-    ["review_requested", "on", true],
-    ["comment_added", "on", true],
-    ["due_soon", "on", false],
-    ["task_changed", "off", false],
-  ].map(([type, preference, enabled]) => ({
-    type: `studio.${String(type)}`,
-    moduleId: "studio",
-    default: preference as "on" | "off",
-    enabled: enabled as boolean,
-  })),
+/** Core's types and the studio module's, with the organization's rules. */
+const typeRules: [
+  type: string,
+  moduleId: string,
+  inbox: NotificationRule,
+  email: NotificationRule,
+][] = [
+  ["team_no_lead", "core", "required", "optional"],
+  ["workflow_step_given", "core", "on", "on"],
+  ["workflow_item_returned", "core", "required", "required"],
+  ["workflow_team_waiting", "core", "on", "optional"],
+  ["workflow_needs_manager", "core", "on", "optional"],
+  ["workflow_step_failed", "core", "on", "optional"],
+  ["workflow_step_taken", "core", "off", "off"],
+  ["workflow_ended", "core", "on", "off"],
+  ["task_assigned", "studio", "on", "optional"],
+  ["review_requested", "studio", "on", "optional"],
+  ["comment_added", "studio", "on", "optional"],
+  ["due_soon", "studio", "optional", "optional"],
+  ["task_changed", "studio", "optional", "off"],
 ];
+
+/** The rules, as the server lists them for the organization. */
+export const notificationRules = {
+  channels: ["inbox", "email"],
+  types: typeRules.map(([type, moduleId, inbox, email]) => ({
+    type: `${moduleId}.${type}`,
+    moduleId,
+    rules: { inbox, email },
+  })),
+};
+
+const settingUnder = (rule: NotificationRule) => ({
+  enabled: rule === "on" || rule === "required",
+  fixed: rule === "required" || rule === "off",
+});
+
+/** The same, as the server lists them for one person. */
+export const notificationSettings = {
+  channels: notificationRules.channels,
+  types: notificationRules.types.map(({ type, moduleId, rules }) => ({
+    type,
+    moduleId,
+    settings: {
+      inbox: settingUnder(rules.inbox),
+      email: settingUnder(rules.email),
+    },
+  })),
+  emailFrequency: "daily" as const,
+};
 
 export const mutes = [
   { groupKey: "task-2", createdAt: hoursAgo(20) },
