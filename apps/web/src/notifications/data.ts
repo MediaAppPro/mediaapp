@@ -1,17 +1,17 @@
 // What the inbox panel, the inbox page and the settings page read, and how
 // they group it (#92). The server sends codes and values; the words come
-// from the sending module's messages.
-import { type Notification, notificationRoutes } from "@mediaapp/shared";
+// from what the sending module declares.
+import {
+  type Locale,
+  type Notification,
+  notificationRoutes,
+  notificationText as textOf,
+} from "@mediaapp/shared";
 import { dateTimeFormat, formatDay } from "@mediaapp/ui";
 import type { TFunction } from "i18next";
 import type { Api } from "../api.ts";
 import { loadPeople } from "../items/data.ts";
-import {
-  CORE_SENDER,
-  type NotificationKinds,
-  kindOf,
-  messagesOf,
-} from "./kinds.ts";
+import { type NotificationKinds, kindOf } from "./kinds.ts";
 
 /** How many notifications the panel shows, before they are grouped. */
 export const PANEL_LIMIT = 30;
@@ -219,74 +219,21 @@ export function formatWhen(
 }
 
 /**
- * Who caused a notification, as the line names them. The actor is never
- * the reader: core leaves the user who caused it out of the recipients.
- */
-export function actorName(
-  t: TFunction,
-  people: ReadonlyMap<string, string>,
-  actorId: string | null,
-): string {
-  if (actorId === null) return t("app.inbox.actor.none");
-  return people.get(actorId) ?? t("app.inbox.actor.member");
-}
-
-/**
- * Text someone wrote, set apart from the sentence around it, so that an
- * Arabic title in an English line, or the other way round, keeps its own
- * direction and does not reorder the words next to it.
- */
-const isolate = (text: string) => `\u2068${text}\u2069`;
-
-/**
- * The line of a notification, from its module's messages: the type's
- * message with the notification's values and `actor`. A value that is not
- * text or a number is left out; `count` chooses the plural form.
+ * The line of a notification: what the server says for it in an email too
+ * (`notificationText` in shared). The actor is never the reader: core leaves
+ * the user who caused it out of the recipients.
  */
 export function notificationText(
-  t: TFunction,
   kinds: NotificationKinds,
   notification: Notification,
-  actor: string,
+  locale: Locale,
+  people: ReadonlyMap<string, string>,
+  orgName: string | undefined,
 ): string {
-  const known = kindOf(kinds, notification);
-  // A type no enabled web module declares: the app has no words for it.
-  if (!known) return t("app.inbox.unknown");
-  const values: Record<string, string | number> = {};
-  for (const [name, value] of Object.entries(notification.params)) {
-    if (typeof value === "string") values[name] = isolate(value);
-    else if (typeof value === "number") values[name] = value;
-  }
-  const { count, state, stepName } = notification.params;
-  // Core's own have a message for each way a workflow ended, and one that
-  // names the step where it has a name of its own.
-  const context =
-    typeof state === "string"
-      ? state
-      : typeof stepName === "string"
-        ? "named"
-        : undefined;
-  const { ns, prefix } = messagesOf(known.moduleId);
-  return t(`${prefix}.notifications.${known.type}`, {
-    ns,
-    replace: { ...values, actor: isolate(actor) },
-    ...(typeof count === "number" ? { count } : {}),
-    ...(known.moduleId === CORE_SENDER && context !== undefined
-      ? { context }
-      : {}),
+  return textOf(kindOf(kinds, notification)?.kind, notification, locale, {
+    actor: people.get(notification.actorId ?? ""),
+    place: notification.workspace?.name ?? orgName,
   });
-}
-
-/**
- * What the person who caused one of core's own notifications wrote with it:
- * the note of a return, or the reason for an exception or an end. As plain
- * text, apart from the line, which a long title can fill.
- */
-export function notificationNote(notification: Notification): string | null {
-  const { note } = notification.params;
-  return notification.moduleId === CORE_SENDER && typeof note === "string"
-    ? note
-    : null;
 }
 
 /**

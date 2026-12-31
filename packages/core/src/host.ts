@@ -208,6 +208,11 @@ export {
 export { NOTIFICATION_CHANNELS } from "./notifications/channels.ts";
 export type { NotificationChannel } from "./notifications/channels.ts";
 export { CORE_NOTIFICATIONS } from "./notifications/core-types.ts";
+export { renderNotification } from "./notifications/render.ts";
+export type {
+  NotificationToRender,
+  RenderedNotification,
+} from "./notifications/render.ts";
 export {
   addTeamMembers,
   changeTeamMember,

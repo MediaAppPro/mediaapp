@@ -130,6 +130,7 @@ describe("bootstrap response", () => {
     expect(response.statusCode).toBe(200);
     expect(response.json()).toEqual({
       orgId,
+      orgName: "Alpha",
       role: "owner",
       primaryOwner: true,
       modules: [],

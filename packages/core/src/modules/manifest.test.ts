@@ -576,14 +576,19 @@ describe("validateManifest", () => {
   });
 
   describe("notifications", () => {
+    const kind = {
+      line: { en: "{{actor}} did it", ar: "فعلها {{actor}}" },
+      to: () => "/projects/tasks",
+    };
+
     it("accepts types with a default and a scope", () => {
       expect(
         validateManifest({
           id: "projects",
           notifications: {
-            task_assigned: { default: "on", scope: "workspace" },
-            task_changed: { default: "off", scope: "workspace" },
-            due2: { default: "on", scope: "organization" },
+            task_assigned: { default: "on", scope: "workspace", kind },
+            task_changed: { default: "off", scope: "workspace", kind },
+            due2: { default: "on", scope: "organization", kind },
           },
         }),
       ).toEqual([]);
@@ -603,7 +608,7 @@ describe("validateManifest", () => {
       it(`rejects the type key ${JSON.stringify(key)}`, () => {
         const problems = validateManifest({
           id: "projects",
-          notifications: { [key]: { default: "on", scope: "workspace" } },
+          notifications: { [key]: { default: "on", scope: "workspace", kind } },
         });
         expect(problems).toHaveLength(1);
         expect(problems[0]).toContain("notification type");
@@ -616,7 +621,7 @@ describe("validateManifest", () => {
           loose({
             id: "projects",
             notifications: {
-              task_assigned: { default: value, scope: "organization" },
+              task_assigned: { default: value, scope: "organization", kind },
             },
           }),
         );
@@ -631,12 +636,58 @@ describe("validateManifest", () => {
         const problems = validateManifest(
           loose({
             id: "projects",
-            notifications: { task_assigned: { default: "on", scope: value } },
+            notifications: {
+              task_assigned: { default: "on", scope: value, kind },
+            },
           }),
         );
         expect(problems).toEqual([
           'module "projects" notification type "task_assigned" must declare scope as "organization" or "workspace"',
         ]);
+      }
+    });
+
+    it("requires a line in both languages and a link", () => {
+      const to = kind.to;
+      for (const [value, problems] of [
+        [undefined, ["has no line and no link"]],
+        [{ ...kind, line: { en: "Done" } }, ['has no line in "ar"']],
+        [{ ...kind, line: { en: " ", ar: "تم" } }, ['has no line in "en"']],
+        // Forms, with none for when no other fits.
+        [
+          { to, line: { en: { one: "One" }, ar: { other: "واحد" } } },
+          ['has no line in "en"'],
+        ],
+        // A place written another way.
+        [
+          { to, line: { en: "{{ actor }} did it", ar: { other: "{{a-b}}" } } },
+          [
+            'has a place that is not like {{name}} in "en"',
+            'has a place that is not like {{name}} in "ar"',
+          ],
+        ],
+        [{ line: kind.line }, ["has no link"]],
+        [{ ...kind, form: "named" }, ["must give form as a function"]],
+      ] as const) {
+        expect(
+          validateManifest(
+            loose({
+              id: "projects",
+              notifications: {
+                task_assigned: {
+                  default: "on",
+                  scope: "workspace",
+                  kind: value,
+                },
+              },
+            }),
+          ),
+        ).toEqual(
+          problems.map(
+            (problem) =>
+              `module "projects" notification type "task_assigned" ${problem}`,
+          ),
+        );
       }
     });
 
@@ -648,6 +699,7 @@ describe("validateManifest", () => {
             task_assigned: {
               default: "on",
               scope: "workspace",
+              kind,
               channel: "email",
             },
           },

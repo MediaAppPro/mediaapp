@@ -32,6 +32,7 @@ const INVITE = `invite#org=${ORG}&token=one-time-secret`;
 
 const bootstrap: Bootstrap = {
   orgId: ORG,
+  orgName: "Northern Studio",
   role: "member",
   primaryOwner: false,
   modules: [],

@@ -35,6 +35,7 @@ const NEWS = place(1, "Evening News");
 
 const bootstrap = (fields: Partial<Bootstrap> = {}): Bootstrap => ({
   orgId: id("0c12"),
+  orgName: "Northern Studio",
   role: "member",
   primaryOwner: false,
   modules: [],

@@ -103,12 +103,15 @@ describe("defineWebModule", () => {
     );
   });
 
-  it("refuses notification types that are not lower-case snake or have no link", () => {
-    const to = () => "/projects/tasks";
+  it("refuses notification types that are not lower-case snake or say nothing", () => {
+    const kind = {
+      to: () => "/projects/tasks",
+      line: { en: "A task is yours", ar: "لديك مهمة" },
+    };
     expect(
       defineWebModule({
         id: "projects",
-        notifications: { task_assigned: { to } },
+        notifications: { task_assigned: kind },
         messages,
       }).notifications,
     ).toHaveProperty("task_assigned");
@@ -116,9 +119,9 @@ describe("defineWebModule", () => {
       defineWebModule({
         id: "projects",
         notifications: {
-          TaskAssigned: { to },
-          [`t${"x".repeat(63)}`]: { to },
-          task_due: {} as never,
+          TaskAssigned: kind,
+          [`t${"x".repeat(63)}`]: kind,
+          task_due: { line: { en: "Due" } } as never,
         },
         messages,
       }),
@@ -126,6 +129,7 @@ describe("defineWebModule", () => {
       [
         'web module "projects" notification type "TaskAssigned" must be lower-case snake, at most 63 characters',
         `web module "projects" notification type "t${"x".repeat(63)}" must be lower-case snake, at most 63 characters`,
+        'web module "projects" notification type "task_due" has no line in "ar"',
         'web module "projects" notification type "task_due" has no link',
       ].join("; "),
     );
@@ -143,16 +147,17 @@ describe("defineWebModule", () => {
         // A description is optional: nothing is asked for this one.
         { key: "projects.nav.boards", path: "/projects/boards" },
       ],
-      notifications: { task_assigned: { to: () => "/projects/tasks" } },
+      notifications: {
+        task_assigned: {
+          to: () => "/projects/tasks",
+          line: { en: "A task is yours", ar: "لديك مهمة" },
+        },
+      },
       messages: {
         en: async () => ({
           "projects.nav.tasks": "Tasks",
           "projects.nav.tasks.description": "What is planned.",
           "projects.nav.boards": "Boards",
-          "projects.notifications.task_assigned_one":
-            "{{actor}} assigned you a task",
-          "projects.notifications.task_assigned_other":
-            "{{actor}} assigned you {{count}} tasks",
           "projects.notifications.task_assigned.label":
             "A task is assigned to me",
         }),
@@ -168,12 +173,10 @@ describe("defineWebModule", () => {
       "projects.nav.tasks",
       "projects.nav.tasks.description",
       "projects.nav.boards",
-      "projects.notifications.task_assigned",
       "projects.notifications.task_assigned.label",
     ]);
     expect(await webModuleMessageProblems(manifest)).toEqual([
       'web module "projects" has no "projects.nav.tasks.description" in "ar"',
-      'web module "projects" has no "projects.notifications.task_assigned" in "ar"',
       'web module "projects" has no "projects.notifications.task_assigned.label" in "ar"',
     ]);
   });

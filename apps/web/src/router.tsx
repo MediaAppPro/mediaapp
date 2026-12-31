@@ -205,6 +205,8 @@ function absentWhenRefused(error: unknown): never {
 }
 
 interface AppContext {
+  /** The organization's name. Absent where there is no session. */
+  orgName?: string;
   navigation: NavigationItem[];
   role: Role;
   /** Whether the user is the organization's primary owner. */
@@ -924,6 +926,7 @@ export function createAppRouter(options: {
     Partial<
       Pick<
         Bootstrap,
+        | "orgName"
         | "primaryOwner"
         | "emailSettings"
         | "workspaces"
@@ -987,6 +990,7 @@ export function createAppRouter(options: {
     defaultPendingComponent: Loading,
     defaultErrorComponent: Failed,
     context: {
+      ...(bootstrap.orgName ? { orgName: bootstrap.orgName } : {}),
       // A module's pages are in the current workspace.
       navigation: navigationFor(modules, bootstrap).map((entry) => ({
         ...entry,

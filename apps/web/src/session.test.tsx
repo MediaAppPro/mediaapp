@@ -121,6 +121,7 @@ const south: Organization = {
 
 const bootstrap: Bootstrap = {
   orgId: north.orgId,
+  orgName: "North Studio",
   role: "admin",
   primaryOwner: false,
   modules: ["notes"],

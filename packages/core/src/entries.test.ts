@@ -7,11 +7,12 @@ import * as moduleEntry from "./index.ts";
 // Core has two entries (module contract, section 3): `@mediaapp/core` for
 // modules and `@mediaapp/core/host` for the host. These tests lint probe
 // files with the repository's own ESLint config. The probes exist only in
-// memory, at paths inside a module's server or web package.
+// memory, at paths inside one of a module's packages.
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const SERVER = "packages/modules/probe/server/src/probe.ts";
 const WEB = "packages/modules/probe/web/src/probe.ts";
+const NOTIFICATIONS = "packages/modules/probe/notifications/src/probe.ts";
 const API = "apps/api/src/probe.ts";
 
 let eslint: ESLint;
@@ -102,6 +103,34 @@ describe("module packages and core's entries", () => {
         line,
         refused: true,
       });
+    }
+  }, 60_000);
+
+  it("lets a module's notifications package import shared only", async () => {
+    for (const from of ["core", "core/host", "ui", "module-probe-server"]) {
+      const line = `import "@mediaapp/${from}";`;
+      expect({ line, refused: await refused(NOTIFICATIONS, line) }).toEqual({
+        line,
+        refused: true,
+      });
+    }
+    expect(await lint(NOTIFICATIONS, 'import "@mediaapp/shared";\n')).toEqual(
+      [],
+    );
+  }, 60_000);
+
+  it("refuses another module's packages, but not notifications", async () => {
+    for (const file of [SERVER, WEB]) {
+      for (const from of ["module-other-server", "module-other-web"]) {
+        const line = `import "@mediaapp/${from}";`;
+        expect({ line, refused: await refused(file, line) }).toEqual({
+          line,
+          refused: true,
+        });
+      }
+      expect(
+        await lint(file, 'import "@mediaapp/module-probe-notifications";\n'),
+      ).toEqual([]);
     }
   }, 60_000);
 
@@ -231,8 +260,8 @@ describe("module packages and core's entries", () => {
 
 describe("module package tags", () => {
   // The lint rules above find module packages by path. Each package under
-  // packages/modules/<id>/server or /web must carry the matching Nx tag, and
-  // each package with that tag must live there.
+  // packages/modules/<id>/server, /web or /notifications must carry the
+  // matching Nx tag, and each package with that tag must live there.
   const workspacePackages = (): string[] => {
     const dirs = (parent: string): string[] =>
       existsSync(join(root, parent))
@@ -254,12 +283,21 @@ describe("module package tags", () => {
       ) as { nx?: { tags?: string[] } };
       const tags = manifest.nx?.tags ?? [];
       const path = relative(root, join(root, dir)).split(sep).join("/");
-      const side = /^packages\/modules\/[^/]+\/(server|web)$/.exec(path)?.[1];
+      const side =
+        /^packages\/modules\/[^/]+\/(server|web|notifications)$/.exec(
+          path,
+        )?.[1];
       expect({
         path,
         server: tags.includes("type:module-server"),
         web: tags.includes("type:module-web"),
-      }).toEqual({ path, server: side === "server", web: side === "web" });
+        notifications: tags.includes("type:module-notifications"),
+      }).toEqual({
+        path,
+        server: side === "server",
+        web: side === "web",
+        notifications: side === "notifications",
+      });
     }
   });
 });

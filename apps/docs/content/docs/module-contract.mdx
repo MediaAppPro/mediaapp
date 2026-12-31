@@ -3,7 +3,7 @@ title: Module contract
 description: What a module is, what it may touch, and how modules cooperate without depending on each other.
 ---
 
-Status: **approved v0.12.** All decisions so far are recorded in section 17. Code samples show intent, not final signatures. What v0.7 to v0.12 add is not all built yet; the core changes are listed in issues #172, #173 and #202.
+Status: **approved v0.13.** All decisions so far are recorded in section 17. Code samples show intent, not final signatures. What v0.7 to v0.13 add is not all built yet; the core changes are listed in issues #172, #173 and #202.
 
 ## 1. Purpose
 
@@ -49,11 +49,15 @@ person who created it.
 
 A module has a server package and, if it has a user interface, a web package.
 They are separate Nx projects so that server code can never reach the browser.
+A module that sends notifications has a third, small one that both take: what
+they say and where they lead (section 5).
 
 ```
 packages/modules/projects/
   server/     @mediaapp/module-projects-server   tag: type:module-server   (required)
   web/        @mediaapp/module-projects-web      tag: type:module-web      (optional)
+  notifications/  @mediaapp/module-projects-notifications
+                                                 tag: type:module-notifications (optional)
 packages/ui/  @mediaapp/ui                       tag: type:ui   (shared React components)
 packages/shared/src/contracts/                   capability interfaces and event schemas
 ```
@@ -63,18 +67,20 @@ ships the server package alone.
 
 Allowed imports:
 
-| From            | May import                            |
-| --------------- | ------------------------------------- |
-| `apps/api`      | `core`, `shared`, any `module-server` |
-| `apps/web`      | `shared`, `ui`, any `module-web`      |
-| `module-server` | `core`, `shared`                      |
-| `module-web`    | `shared`, `ui`                        |
-| `core`          | `shared`                              |
-| `ui`            | `shared`                              |
-| `shared`        | nothing else                          |
+| From                   | May import                                       |
+| ---------------------- | ------------------------------------------------ |
+| `apps/api`             | `core`, `shared`, any `module-server`            |
+| `apps/web`             | `shared`, `ui`, any `module-web`                 |
+| `module-server`        | `core`, `shared`, its own `module-notifications` |
+| `module-web`           | `shared`, `ui`, its own `module-notifications`   |
+| `module-notifications` | `shared`                                         |
+| `core`                 | `shared`                                         |
+| `ui`                   | `shared`                                         |
+| `shared`               | nothing else                                     |
 
 A module never imports another module, on either side. The Nx boundary rule
-enforces this table.
+enforces this table, and ESLint that a module takes only its own
+`module-notifications`.
 
 Core has two entries:
 
@@ -83,8 +89,8 @@ Core has two entries:
 | `@mediaapp/core`      | module server packages | `defineModule`, `defineWorkflowStep`, `moduleContext`, `CoreError`, manifest and `ctx` types |
 | `@mediaapp/core/host` | `apps/api` and tests   | the above, plus database, cache, queue, auth, migrations and runtime                         |
 
-A module server package imports only `@mediaapp/core`; a module web package
-imports neither. Nothing imports core's source files
+Of these, a module server package imports only `@mediaapp/core`; a module's
+other packages import neither. Nothing imports core's source files
 (`@mediaapp/core/src/...` or a relative path into `packages/core/src`). ESLint
 enforces both rules.
 
@@ -141,8 +147,17 @@ export default defineModule({
   workflowSteps, // step types offered to the workflow engine, if any
   notifications: {
     // sent with ctx.notify; the full key is projects.task_assigned
-    task_assigned: { default: "on", scope: "workspace" },
-    task_changed: { default: "off", scope: "workspace" },
+    // kinds: the module's notifications package (section 5)
+    task_assigned: {
+      default: "on",
+      scope: "workspace",
+      kind: kinds.task_assigned,
+    },
+    task_changed: {
+      default: "off",
+      scope: "workspace",
+      kind: kinds.task_changed,
+    },
   },
 
   onEnable: reconcile, // per organization; see section 9
@@ -185,8 +200,8 @@ Rules:
   capability core declares, or of core's workflows (section 14).
 - **Notification types are declared under `notifications`,** keyed by a
   lower-case snake type such as `task_assigned`, each with `default: "on"`
-  or `"off"` and `scope: "organization"` or `"workspace"` (section 5), and
-  no other field. The full key is `<module-id>.<type>`. A
+  or `"off"`, `scope: "organization"` or `"workspace"`, and `kind`, what it
+  says and where it leads (all in section 5), and no other field. The full key is `<module-id>.<type>`. A
   malformed declaration is rejected at startup, and a module sends only the
   types it declares (section 5).
 - **Reserved for later, not in the first version:** MCP tools, dashboard
@@ -246,6 +261,59 @@ row. An `organization` type carries no workspace and is delivered as above.
 
 The user who caused it is the signed-in user, or in an event handler the user
 behind the event. A job that acts for a user passes `actorId` in the input.
+
+### What a notification says and where it leads
+
+A module declares this once for each type, in its `notifications` package. Its
+server manifest and its web manifest both take the declaration from there, and
+core and the web app make the line and the link from it with the same function
+in `shared`. The inbox and what the server sends therefore say the same.
+
+```ts
+// packages/modules/projects/notifications/src/index.ts
+import type { NotificationKinds } from "@mediaapp/shared";
+
+export default {
+  task_assigned: {
+    line: {
+      en: "{{actor}} assigned you “{{item}}”",
+      ar: "أسند إليك {{actor}} «{{item}}»",
+    },
+    to: ({ taskId }) => `/projects/tasks/${String(taskId)}`,
+  },
+  tasks_due: {
+    line: {
+      en: { one: "{{count}} task is due", other: "{{count}} tasks are due" },
+      ar: {
+        one: "حان موعد مهمة واحدة",
+        two: "حان موعد مهمتين",
+        few: "حان موعد {{count}} مهام",
+        other: "حان موعد {{count}} مهمة",
+      },
+    },
+    to: () => "/projects/tasks",
+  },
+} satisfies NotificationKinds;
+```
+
+- **`line`** is plain text in English and Arabic. `{{name}}` is replaced by the
+  parameter `name` of `ctx.notify`, a text or a number, and `{{actor}}` by the
+  name of who caused it. Text someone wrote keeps its own direction, and
+  numbers have Latin digits in both languages.
+- **A line with several forms** lists them by name, always with `other`. The
+  number in `count` chooses the plural form. For any other choice the type
+  gives `form`, a function of the parameters that returns the form's name.
+- **`to`** builds the app path from the target's parameters and its route key,
+  or gives `""` for none. A page of the module gets the notification's
+  workspace in its address from core and the web app.
+- **`params.item`** is the title of what the notification is about, when it has
+  one. When the module is off, the type is not known, or a value its line needs
+  is missing, the line says that there is news about that title, or else in the
+  workspace or the organization. A key is never shown.
+- A malformed declaration is rejected at startup, on both sides.
+
+`to` and `form` run in the browser and on the server, so they use their
+arguments only.
 
 ## 6. Transactions
 
@@ -972,9 +1040,7 @@ export default defineWebModule({
       icon: ListChecksIcon,
     },
   ],
-  notifications: {
-    task_assigned: { to: ({ taskId }) => `/projects/tasks/${String(taskId)}` },
-  },
+  notifications: kinds, // the module's notifications package (section 5)
   messages: { en: () => import("./en.json"), ar: () => import("./ar.json") },
 });
 ```
@@ -1008,14 +1074,11 @@ export default defineWebModule({
   messages, in both languages. A permission without a label is shown by its
   key.
 - Each notification type the server manifest declares is listed under
-  `notifications` with `to`, which builds the app path a notification opens
-  from its target's parameters. Its line in the inbox is the message
-  `<id>.notifications.<type>`, given the notification's parameters and
-  `actor`; its switch on the settings page is labelled
-  `<id>.notifications.<type>.label`. Both exist in both languages
-  (`webModuleMessageProblems` in a test checks it). A notification whose type
-  the web manifest does not list is shown with one generic line and no link,
-  so the unread count never includes a row the inbox does not show.
+  `notifications`, with the same declaration (section 5). The settings pages
+  name the type by the message `<id>.notifications.<type>.label`, in both
+  languages (`webModuleMessageProblems` in a test checks it). A notification
+  whose type the web manifest does not list is shown with one general line and
+  no link, so the unread count never includes a row the inbox does not show.
 - A module's web package shows another capability's data only by calling the
   API; it never imports another module's components.
 - A module may add a panel to the item page with `itemPanels` (section 11).
@@ -1076,7 +1139,7 @@ per organization and changed in the admin panel.
 | D12 | Workflow concurrency                                 | Shared lock and versioned definitions; guarantee fixed now, built with the engine                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | D13 | Items                                                | In core, with the `items` capability and its events. The record is fixed: it gains one short description and nothing else, and core has no custom fields. A module's record may have no item. Modules attach data by `item_id` as a plain value, with no foreign key into core's items table. The trash changes nothing in modules; on removal for good each module deletes its own data on `items.item.deleted`, or in `onEnable` if it was disabled. Items made from a deleted item are not deleted                                                                                                                                                                                                                                              |
 | D14 | Search                                               | A required `search` capability declared by core, with PostgreSQL as the default provider. Documents are kept current through jobs. Every provider uses the one shared `normalizeSearchText` from `packages/shared` on documents and queries                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| D15 | Notifications                                        | Declared in the manifest; sent with `ctx.notify` through the outbox, delivered by core per recipient, as the organization's rule for the type and then the recipient's own choice allow. Each type declares a `scope`; a workspace-scoped type is sent with the workspace's id, reaches only recipients who can open that workspace, and its inbox rows store the workspace's id. Row-Level Security by organization and recipient; hidden while the module is off; kept 90 days                                                                                                                                                                                                                                                                   |
+| D15 | Notifications                                        | Declared in the manifest; sent with `ctx.notify` through the outbox, delivered by core per recipient, as the organization's rule for the type and then the recipient's own choice allow. Each type declares a `scope`; a workspace-scoped type is sent with the workspace's id, reaches only recipients who can open that workspace, and its inbox rows store the workspace's id. Row-Level Security by organization and recipient; hidden while the module is off; kept 90 days. What a type says, in both languages, and where it leads is declared once, in the module's `notifications` package, for the inbox and the server alike                                                                                                            |
 | D16 | Workspaces                                           | Every organization has at least one; workspace 0 can never be archived or deleted, and only owners and admins can open an archived workspace. Organization roles are unchanged; workspace roles are one list per organization, held directly (at most one per person per workspace) or through a team, and a person's rights in a workspace are the union of the roles they hold there, with no denials. Every permission declares its `scope`; `ctx.workspace` and `ctx.can(permission, { workspace })` with the workspace's id, checked in a record's own workspace. Workspace-level tables have `workspace_id` and a policy that compares it with `core.visible_workspaces()`, listed once per statement. Modules stay enabled per organization |
 | D17 | Reading data across modules                          | Through read-only views only. Core publishes a view of items and one of the steps items are at, which apply trash and visibility rules. A module lists its stable views under `publishes` and the views it uses under `reads`, and asks `ctx.reads()` for a view, which is `null` when the other module is absent or disabled. A published view exposes `org_id` and has `security_invoker = true`; at startup core checks that it exists and has that option. Raw tables stay private; no foreign keys between modules and no importing another module's code                                                                                                                                                                                     |
 | D18 | Modules on the item list and page                    | `itemColumns` in the server manifest adds a column to the item list: an entry names one of the module's own published views, with one row per item and an `item_id`, the column that holds the value, and a translation key for the title. Core left joins the view in its own query of the list, only for enabled modules, by reading the entries and without naming a module; no table changes on either side. `itemPanels` adds a short summary with a link to the module's own page. Heavy tools, and sorting and filtering by a module's data, live on the module's pages                                                                                                                                                                     |
@@ -1087,8 +1150,9 @@ per organization and changed in the admin panel.
 ## 18. Adding a module: checklist
 
 1. Add the capability interfaces and event schemas to `shared/contracts`.
-2. Create the server package, and the web package if the module has a user
-   interface, with their Nx tags.
+2. Create the server package, the web package if the module has a user
+   interface, and the notifications package if it sends any, with their Nx
+   tags.
 3. Write the manifest: id, permissions with their scope, events, routes, jobs
    with their `whenDisabled` policy, the views it publishes and reads,
    migrations.

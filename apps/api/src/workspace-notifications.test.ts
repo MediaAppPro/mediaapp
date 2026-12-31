@@ -23,6 +23,7 @@ import {
   cookiesFrom,
   createTestCache,
   createTestDatabase,
+  testKind,
 } from "./testing.ts";
 
 const PASSWORD = "correct horse battery";
@@ -40,8 +41,8 @@ const projects = defineModule({
     },
   ],
   notifications: {
-    task_assigned: { default: "on", scope: "workspace" },
-    digest: { default: "on", scope: "organization" },
+    task_assigned: { default: "on", scope: "workspace", kind: testKind },
+    digest: { default: "on", scope: "organization", kind: testKind },
   },
 });
 

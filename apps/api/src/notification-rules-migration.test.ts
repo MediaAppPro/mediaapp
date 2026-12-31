@@ -26,6 +26,7 @@ import {
   type TestDatabase,
   createTestDatabase,
   insertBareOrganization,
+  testKind,
 } from "./testing.ts";
 
 const MIGRATIONS = fileURLToPath(
@@ -37,9 +38,9 @@ const RULES = /^\d{4}_notification_rules$/;
 const projects = defineModule({
   id: "projects",
   notifications: {
-    task_assigned: { default: "on", scope: "organization" },
-    task_changed: { default: "off", scope: "organization" },
-    task_done: { default: "on", scope: "organization" },
+    task_assigned: { default: "on", scope: "organization", kind: testKind },
+    task_changed: { default: "off", scope: "organization", kind: testKind },
+    task_done: { default: "on", scope: "organization", kind: testKind },
   },
 });
 

@@ -222,6 +222,7 @@ const bootstrap = (
   workspaces: VisibleWorkspace[],
 ): Bootstrap => ({
   orgId: ORG,
+  orgName: "Northern Studio",
   role,
   primaryOwner: role === "owner",
   modules: [],

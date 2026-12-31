@@ -1,16 +1,14 @@
 // The pieces the inbox panel and the inbox page share: the unread count's
 // badge, a notification's row, and opening one.
-import type { Notification } from "@mediaapp/shared";
+import { type Notification, notificationNote } from "@mediaapp/shared";
 import { Item, useLocale } from "@mediaapp/ui";
 import { useRouteContext, useRouter } from "@tanstack/react-router";
 import type { MouseEvent, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { countLabel } from "./count.ts";
 import {
-  actorName,
   formatTime,
   formatWhen,
-  notificationNote,
   notificationText,
   openNotifications,
 } from "./data.ts";
@@ -111,17 +109,18 @@ const elsewhere = (event: MouseEvent) =>
 export function useNotificationWords(people: ReadonlyMap<string, string>) {
   const { t } = useTranslation();
   const locale = useLocale();
-  const { notificationKinds, workspaces } = useRouteContext({
+  const { notificationKinds, workspaces, orgName } = useRouteContext({
     from: "__root__",
   });
   const destination = useNotificationDestination();
   return {
     text: (notification: Notification) =>
       notificationText(
-        t,
         notificationKinds,
         notification,
-        actorName(t, people, notification.actorId),
+        locale,
+        people,
+        orgName,
       ),
     note: notificationNote,
     when: (notification: Notification) =>

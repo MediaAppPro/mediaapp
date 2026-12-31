@@ -70,17 +70,11 @@ const en = {
   "studio.permission.review.approve": "Approve or send back work under review",
   "studio.description":
     "Plans the day's production work and follows it as it happens.",
-  "studio.notifications.task_assigned": "{{actor}} assigned you “{{task}}”",
   "studio.notifications.task_assigned.label": "A task is assigned to me",
-  "studio.notifications.review_requested":
-    "{{actor}} asked you to review “{{task}}”",
   "studio.notifications.review_requested.label": "My review is asked for",
-  "studio.notifications.comment_added": "{{actor}} commented on “{{task}}”",
   "studio.notifications.comment_added.label":
     "Someone comments on a task of mine",
-  "studio.notifications.due_soon": "“{{task}}” is due tomorrow",
   "studio.notifications.due_soon.label": "A task of mine is due soon",
-  "studio.notifications.task_changed": "{{actor}} changed “{{task}}”",
   "studio.notifications.task_changed.label": "A task I follow changes",
 };
 
@@ -122,16 +116,10 @@ const ar: typeof en = {
     "إسناد المهام إلى أعضاء مساحة العمل وتغيير مواعيدها",
   "studio.permission.review.approve": "اعتماد العمل قيد المراجعة أو إعادته",
   "studio.description": "يخطط أعمال الإنتاج اليومية ويتابعها أثناء تنفيذها.",
-  "studio.notifications.task_assigned": "أسند إليك {{actor}} «{{task}}»",
   "studio.notifications.task_assigned.label": "إسناد مهمة إليّ",
-  "studio.notifications.review_requested":
-    "طلب منك {{actor}} مراجعة «{{task}}»",
   "studio.notifications.review_requested.label": "طلب مراجعتي",
-  "studio.notifications.comment_added": "علّق {{actor}} على «{{task}}»",
   "studio.notifications.comment_added.label": "تعليق على مهمة لي",
-  "studio.notifications.due_soon": "موعد «{{task}}» غدًا",
   "studio.notifications.due_soon.label": "اقتراب موعد مهمة لي",
-  "studio.notifications.task_changed": "غيّر {{actor}} «{{task}}»",
   "studio.notifications.task_changed.label": "تغيير مهمة أتابعها",
 };
 
@@ -204,11 +192,38 @@ export const studio = defineWebModule({
   })),
   itemPanels: [{ key: "studio.panel", load: async () => ({ default: Steps }) }],
   notifications: {
-    task_assigned: { to: () => "/studio/today" },
-    review_requested: { to: () => "/studio/review" },
-    comment_added: { to: () => "/studio/projects" },
-    due_soon: { to: () => "/studio/today" },
-    task_changed: { to: () => "/studio/projects" },
+    task_assigned: {
+      to: () => "/studio/today",
+      line: {
+        en: "{{actor}} assigned you “{{task}}”",
+        ar: "أسند إليك {{actor}} «{{task}}»",
+      },
+    },
+    review_requested: {
+      to: () => "/studio/review",
+      line: {
+        en: "{{actor}} asked you to review “{{task}}”",
+        ar: "طلب منك {{actor}} مراجعة «{{task}}»",
+      },
+    },
+    comment_added: {
+      to: () => "/studio/projects",
+      line: {
+        en: "{{actor}} commented on “{{task}}”",
+        ar: "علّق {{actor}} على «{{task}}»",
+      },
+    },
+    due_soon: {
+      to: () => "/studio/today",
+      line: { en: "“{{task}}” is due tomorrow", ar: "موعد «{{task}}» غدًا" },
+    },
+    task_changed: {
+      to: () => "/studio/projects",
+      line: {
+        en: "{{actor}} changed “{{task}}”",
+        ar: "غيّر {{actor}} «{{task}}»",
+      },
+    },
   },
   messages: {
     en: async () => en,

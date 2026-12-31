@@ -54,6 +54,7 @@ const user = { id: id("0c10"), name: "Sara", email: "sara@example.test" };
 
 const bootstrap = (role: Bootstrap["role"]): Bootstrap => ({
   orgId: id("0c12"),
+  orgName: "Northern Studio",
   role,
   primaryOwner: false,
   modules: [],

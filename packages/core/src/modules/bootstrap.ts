@@ -1,6 +1,6 @@
 import { type Bootstrap, WORKSPACE_PERMISSIONS } from "@mediaapp/shared";
 import { and, eq } from "drizzle-orm";
-import { organizationModule } from "../db/schema.ts";
+import { organization, organizationModule } from "../db/schema.ts";
 import {
   type MembershipServices,
   isPrimaryOwnerIn,
@@ -22,7 +22,7 @@ import type { ModuleRegistry } from "./registry.ts";
 
 /**
  * What the web app needs after sign-in (module contract, sections 15 and
- * 20): the installed modules the organization has enabled, in installation
+ * 20): the organization's name; the installed modules the organization has enabled, in installation
  * order; the permissions the user holds among core's and theirs, the
  * organization-scoped ones from the role and the workspace-scoped ones in
  * `workspace`, as `ctx.can()` resolves them; and the workspaces the user can
@@ -44,6 +44,7 @@ export async function loadBootstrap(
 ): Promise<
   Pick<
     Bootstrap,
+    | "orgName"
     | "modules"
     | "permissions"
     | "workspaces"
@@ -54,6 +55,7 @@ export async function loadBootstrap(
   >
 > {
   const {
+    named,
     rows,
     workspaces,
     grantsIn,
@@ -63,6 +65,10 @@ export async function loadBootstrap(
   } = await asWorkspaceUser(services.db, orgId, user.id, async (tx) => {
     const visible = await listVisibleWorkspaces(tx, orgId);
     return {
+      named: await tx
+        .select({ name: organization.name })
+        .from(organization)
+        .where(eq(organization.orgId, orgId)),
       rows: await tx
         .select({ moduleId: organizationModule.moduleId })
         .from(organizationModule)
@@ -96,6 +102,7 @@ export async function loadBootstrap(
       )
       .map(({ key }) => key);
   return {
+    orgName: named[0]?.name ?? "",
     modules: modules.map(({ id }) => id),
     // Core's own first: core is always on.
     permissions: [

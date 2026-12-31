@@ -263,6 +263,7 @@ async function renderAt(
 ) {
   const full: Bootstrap = {
     orgId: ORG,
+    orgName: "Northern Studio",
     role: "member",
     primaryOwner: false,
     modules: ["notes"],

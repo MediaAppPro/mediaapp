@@ -12,6 +12,8 @@ export const permissionKey = z.string().min(3).max(200);
 
 export const bootstrapResponse = z.object({
   orgId: id,
+  /** The organization's name. */
+  orgName: z.string(),
   role,
   /** Whether the user is the organization's primary owner (#176). */
   primaryOwner: z.boolean(),

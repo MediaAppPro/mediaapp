@@ -1,0 +1,169 @@
+[
+  {
+    "type": "team_no_lead",
+    "params": {
+      "teamId": "0198f2c4-7b8e-7a51-9b3c-2f4d6e8a0f91",
+      "team": "Night desk"
+    },
+    "en": "“Night desk” has no lead",
+    "ar": "لم يعد للفريق «Night desk» قائد"
+  },
+  {
+    "type": "workflow_step_given",
+    "params": {
+      "item": "Lighting plan",
+      "step": 2
+    },
+    "en": "Step 2 of “Lighting plan” is yours",
+    "ar": "الخطوة 2 في «Lighting plan» لديك الآن"
+  },
+  {
+    "type": "workflow_item_returned",
+    "params": {
+      "item": "Lighting plan",
+      "step": 12,
+      "note": "The <b>sound</b> is low"
+    },
+    "en": "Zainab Mostafavi sent “Lighting plan” back to you, at step 12",
+    "ar": "أعاد إليك Zainab Mostafavi «Lighting plan»، عند الخطوة 12"
+  },
+  {
+    "type": "workflow_team_waiting",
+    "params": {
+      "item": "Lighting plan",
+      "step": 3
+    },
+    "en": "Step 3 of “Lighting plan” waits for your team",
+    "ar": "الخطوة 3 في «Lighting plan» تنتظر فريقك"
+  },
+  {
+    "type": "workflow_needs_manager",
+    "params": {
+      "item": "Lighting plan",
+      "step": 4
+    },
+    "en": "Step 4 of “Lighting plan” waits for you to choose who does it",
+    "ar": "الخطوة 4 في «Lighting plan» تنتظر أن تختار من ينفّذها"
+  },
+  {
+    "type": "workflow_step_taken",
+    "params": {
+      "item": "Lighting plan",
+      "step": 5,
+      "note": "The <b>sound</b> is low"
+    },
+    "en": "Zainab Mostafavi took step 5 of “Lighting plan” from you",
+    "ar": "أخذ منك Zainab Mostafavi الخطوة 5 في «Lighting plan»"
+  },
+  {
+    "type": "workflow_ended",
+    "params": {
+      "item": "Lighting plan",
+      "state": "done"
+    },
+    "en": "The workflow of “Lighting plan” is done",
+    "ar": "اكتمل سير عمل «Lighting plan»"
+  },
+  {
+    "type": "workflow_ended",
+    "params": {
+      "item": "Lighting plan",
+      "state": "rejected",
+      "note": "The <b>sound</b> is low"
+    },
+    "en": "Zainab Mostafavi rejected “Lighting plan”",
+    "ar": "رفض Zainab Mostafavi «Lighting plan»"
+  },
+  {
+    "type": "workflow_ended",
+    "params": {
+      "item": "Lighting plan",
+      "state": "cancelled",
+      "note": "The <b>sound</b> is low"
+    },
+    "en": "Zainab Mostafavi cancelled the workflow of “Lighting plan”",
+    "ar": "ألغى Zainab Mostafavi سير عمل «Lighting plan»"
+  },
+  {
+    "type": "workflow_ended",
+    "params": {
+      "item": "Lighting plan",
+      "state": "archived"
+    },
+    "en": "The workflow of “Lighting plan” ended",
+    "ar": "انتهى سير عمل «Lighting plan»"
+  },
+  {
+    "type": "workflow_step_failed",
+    "params": {
+      "item": "Lighting plan",
+      "step": 6,
+      "note": "The <b>sound</b> is low"
+    },
+    "en": "Step 6 failed in “Lighting plan”, and waits for you",
+    "ar": "فشلت الخطوة 6 في «Lighting plan»، وهي تنتظرك"
+  },
+  {
+    "type": "workflow_step_given",
+    "params": {
+      "item": "Lighting plan",
+      "step": 2,
+      "stepName": "Facts"
+    },
+    "en": "Step 2, Facts, of “Lighting plan” is yours",
+    "ar": "الخطوة 2، Facts، في «Lighting plan» لديك الآن"
+  },
+  {
+    "type": "workflow_item_returned",
+    "params": {
+      "item": "Lighting plan",
+      "step": 3,
+      "stepName": "Facts",
+      "note": "The <b>sound</b> is low"
+    },
+    "en": "Zainab Mostafavi sent “Lighting plan” back to you, at step 3, Facts",
+    "ar": "أعاد إليك Zainab Mostafavi «Lighting plan»، عند الخطوة 3، Facts"
+  },
+  {
+    "type": "workflow_team_waiting",
+    "params": {
+      "item": "Lighting plan",
+      "step": 3,
+      "stepName": "Facts"
+    },
+    "en": "Step 3, Facts, of “Lighting plan” waits for your team",
+    "ar": "الخطوة 3، Facts، في «Lighting plan» تنتظر فريقك"
+  },
+  {
+    "type": "workflow_needs_manager",
+    "params": {
+      "item": "Lighting plan",
+      "step": 4,
+      "stepName": "Facts"
+    },
+    "en": "Step 4, Facts, of “Lighting plan” waits for you to choose who does it",
+    "ar": "الخطوة 4، Facts، في «Lighting plan» تنتظر أن تختار من ينفّذها"
+  },
+  {
+    "type": "workflow_step_taken",
+    "params": {
+      "item": "Lighting plan",
+      "step": 5,
+      "stepName": "Facts",
+      "note": "The <b>sound</b> is low"
+    },
+    "en": "Zainab Mostafavi took step 5, Facts, of “Lighting plan” from you",
+    "ar": "أخذ منك Zainab Mostafavi الخطوة 5، Facts، في «Lighting plan»"
+  },
+  {
+    "type": "workflow_step_failed",
+    "params": {
+      "item": "Lighting plan",
+      "step": 6,
+      "stepName": "Facts",
+      "note": "The <b>sound</b> is low"
+    },
+    "en": "Step 6, Facts, failed in “Lighting plan”, and waits for you",
+    "ar": "فشلت الخطوة 6، Facts، في «Lighting plan»، وهي تنتظرك"
+  }
+]

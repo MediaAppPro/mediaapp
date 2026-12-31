@@ -3,6 +3,7 @@ import {
   NOTIFICATION_TYPE,
   NOTIFICATION_TYPE_MAX,
   type NotifyInput,
+  type NotificationKind,
   PERMISSION_SCOPES,
   RESERVED_MODULE_IDS,
   type PermissionScope,
@@ -14,6 +15,7 @@ import {
   WORKFLOW_EVENT_SOURCE,
   WORKFLOW_STEPS_VIEW,
   type WorkflowReport,
+  notificationKindProblems,
   settingsSchemaProblems,
 } from "@mediaapp/shared";
 import type { Transaction } from "../db/client.ts";
@@ -261,6 +263,12 @@ export interface NotificationTypeDeclaration {
    * section 5).
    */
   scope: PermissionScope;
+  /**
+   * What it says, in both languages, and where it leads (#202): the same
+   * declaration the module's web manifest takes, from the module's
+   * `notifications` package.
+   */
+  kind: NotificationKind;
 }
 
 export interface PermissionDeclaration {
@@ -666,7 +674,7 @@ export function permissionProblems(
   return problems;
 }
 
-const NOTIFICATION_FIELDS: readonly string[] = ["default", "scope"];
+const NOTIFICATION_FIELDS: readonly string[] = ["default", "scope", "kind"];
 
 /** What is wrong with a manifest's `notifications`. */
 function notificationProblems(at: string, notifications: unknown): string[] {
@@ -689,7 +697,7 @@ function notificationProblems(at: string, notifications: unknown): string[] {
     }
     if (typeof declaration !== "object" || declaration === null) {
       problems.push(
-        `${where} must be an object such as { default: "on", scope: "workspace" }`,
+        `${where} must be an object with its default, scope and kind`,
       );
       continue;
     }
@@ -705,6 +713,11 @@ function notificationProblems(at: string, notifications: unknown): string[] {
       problems.push(
         `${where} must declare scope as "organization" or "workspace"`,
       );
+    }
+    for (const problem of notificationKindProblems(
+      (declaration as { kind?: unknown }).kind,
+    )) {
+      problems.push(`${where} ${problem}`);
     }
     for (const field of Object.keys(declaration)) {
       if (!NOTIFICATION_FIELDS.includes(field)) {

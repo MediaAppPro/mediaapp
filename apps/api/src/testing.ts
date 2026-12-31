@@ -10,6 +10,7 @@ import {
   createDatabase,
   migrateCore,
 } from "@mediaapp/core/host";
+import type { NotificationKind } from "@mediaapp/shared";
 import { sql } from "drizzle-orm";
 import type { FastifyServerOptions } from "fastify";
 import { type AuthServices } from "./auth.ts";
@@ -334,3 +335,9 @@ export function cookiesFrom(setCookie: string | string[] | undefined): string {
 }
 
 export { serviceUrls };
+
+/** What a test module's notification says, where a test asks nothing of it. */
+export const testKind: NotificationKind = {
+  line: { en: "Something changed", ar: "تغيّر شيء" },
+  to: () => "",
+};

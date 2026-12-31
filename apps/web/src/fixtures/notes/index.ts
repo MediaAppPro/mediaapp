@@ -3,6 +3,7 @@ import { defineWebModule } from "@mediaapp/ui";
 import { createRoute, lazyRouteComponent } from "@tanstack/react-router";
 import { StickyNoteIcon } from "lucide-react";
 import { loads } from "../loads.ts";
+import notifications from "./notifications.ts";
 
 export default defineWebModule({
   id: "notes",
@@ -34,10 +35,7 @@ export default defineWebModule({
       },
     },
   ],
-  notifications: {
-    note_shared: { to: ({ noteId }) => `/notes/list?note=${String(noteId)}` },
-    note_due: { to: () => "/notes/list" },
-  },
+  notifications,
   messages: {
     en: () => {
       loads.push("notes.en");
