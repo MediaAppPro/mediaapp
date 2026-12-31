@@ -1,6 +1,6 @@
-// Made-up notifications for layout.html, from the made-up studio module:
-// today's, yesterday's and older ones, read and unread, several about the
-// same task, long titles in both scripts. Every name is invented.
+// Made-up notifications for layout.html, from the made-up studio module and
+// from core: today's, yesterday's and older ones, read and unread, several
+// about the same thing, long titles in both scripts. Every name is invented.
 import type { Notification, VisibleWorkspace } from "@mediaapp/shared";
 
 const uuid = (n: number) =>
@@ -38,7 +38,32 @@ const rows: [
   ["task_changed", 1, 2, 98, true],
 ];
 
-export const notifications: Notification[] = rows.map(
+/** Core's, about the workflow of an item: with a long reason in one. */
+const workflowRows: [
+  type: string,
+  actor: number,
+  task: number,
+  hours: number,
+  params: Record<string, string | number>,
+][] = [
+  ["step_given", 1, 0, 2, { step: 3 }],
+  [
+    "item_returned",
+    0,
+    2,
+    4,
+    {
+      step: 2,
+      note: "The questions for the second half repeat the first. Please bring them to eight, and check the names of the two guests from the north before it comes back.",
+    },
+  ],
+  ["team_waiting", 2, 1, 6, { step: 4 }],
+  ["needs_manager", 3, 3, 27, { step: 2 }],
+  ["step_taken", 1, 1, 29, { step: 5, note: "النسخة النهائية مطلوبة اليوم" }],
+  ["ended", 0, 3, 31, { state: "done" }],
+];
+
+const studioNotifications: Notification[] = rows.map(
   ([type, actor, task, hours, read], index) => ({
     id: uuid(index),
     type: `studio.${type}`,
@@ -54,15 +79,41 @@ export const notifications: Notification[] = rows.map(
   }),
 );
 
+export const notifications: Notification[] = [
+  ...studioNotifications,
+  ...workflowRows.map(
+    ([type, actor, task, hours, params], index): Notification => ({
+      id: uuid(rows.length + index),
+      type: `core.workflow_${type}`,
+      moduleId: "core",
+      actorId: member(actor),
+      params: { item: TASKS[task] ?? "", ...params },
+      target: { route: "item", params: { itemId: uuid(100 + task) } },
+      groupKey: `core.item:${uuid(100 + task)}`,
+      workspace: null,
+      workspaceHidden: false,
+      createdAt: hoursAgo(hours),
+      readAt: null,
+    }),
+  ),
+].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+
 /**
  * The same notifications in an organization with several workspaces: from
  * the ones in `workspaces`, in turn, every fourth from one the viewer cannot
- * open any more.
+ * open any more. Of core's, only the one that asks for a manager is about a
+ * workspace.
  */
 export function notificationsIn(
   workspaces: readonly VisibleWorkspace[],
 ): Notification[] {
   return notifications.map((notification, index) => {
+    if (
+      notification.moduleId === "core" &&
+      notification.type !== "core.workflow_needs_manager"
+    ) {
+      return notification;
+    }
     const from = workspaces[index % workspaces.length];
     if (index % 4 === 3 || !from) {
       return { ...notification, workspace: null, workspaceHidden: true };
@@ -72,19 +123,35 @@ export function notificationsIn(
   });
 }
 
-/** The studio module's types, as the server lists them for the user. */
+/** Core's types and the studio module's, as the server lists them. */
 export const notificationTypes = [
-  ["task_assigned", "on", true],
-  ["review_requested", "on", true],
-  ["comment_added", "on", true],
-  ["due_soon", "on", false],
-  ["task_changed", "off", false],
-].map(([type, preference, enabled]) => ({
-  type: `studio.${String(type)}`,
-  moduleId: "studio",
-  default: preference as "on" | "off",
-  enabled: enabled as boolean,
-}));
+  ...[
+    "team_no_lead",
+    "workflow_step_given",
+    "workflow_item_returned",
+    "workflow_team_waiting",
+    "workflow_needs_manager",
+    "workflow_step_taken",
+    "workflow_ended",
+  ].map((type) => ({
+    type: `core.${type}`,
+    moduleId: "core",
+    default: "on" as const,
+    enabled: true,
+  })),
+  ...[
+    ["task_assigned", "on", true],
+    ["review_requested", "on", true],
+    ["comment_added", "on", true],
+    ["due_soon", "on", false],
+    ["task_changed", "off", false],
+  ].map(([type, preference, enabled]) => ({
+    type: `studio.${String(type)}`,
+    moduleId: "studio",
+    default: preference as "on" | "off",
+    enabled: enabled as boolean,
+  })),
+];
 
 export const mutes = [
   { groupKey: "task-2", createdAt: hoursAgo(20) },

@@ -12,6 +12,8 @@ import {
   workflowRuns,
 } from "../db/schema.ts";
 import { CoreError } from "../errors.ts";
+import { inTeam } from "./holders.ts";
+import { tellOfSteps } from "./notify.ts";
 import { type WorkflowSubject, workflowFor } from "./type-settings.ts";
 
 /** The outcome `core/create` reports. */
@@ -156,21 +158,12 @@ export async function startRuns(
       finishedAt: now,
     })),
   );
-  await enterSteps(
-    tx,
-    orgId,
-    runs.filter(({ run }) => run.continues).map(({ runId }) => runId),
-  );
+  const waiting = runs
+    .filter(({ run }) => run.continues)
+    .map(({ runId }) => runId);
+  await enterSteps(tx, orgId, waiting);
+  await tellOfSteps(tx, orgId, userId, waiting);
 }
-
-/** Whether `userId` is in the team `teamId`, while it is not archived. */
-export const inTeam = (orgId: string, teamId: unknown, userId: unknown) =>
-  sql`exists (
-    select 1 from core.team_member m
-      join core.team t
-        on t.org_id = m.org_id and t.id = m.team_id and t.archived_at is null
-     where m.org_id = ${orgId} and m.team_id = ${teamId}
-       and m.user_id = ${userId})`;
 
 /**
  * Starts the step each of these running runs is at. It waits, unless it is

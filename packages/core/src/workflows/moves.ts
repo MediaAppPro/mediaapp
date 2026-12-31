@@ -30,7 +30,9 @@ import { CoreError } from "../errors.ts";
 import type { ModuleContext } from "../modules/manifest.ts";
 import { workspaceGrants } from "../workspaces/access.ts";
 import type { AvailableWorkflowStep } from "./catalog.ts";
-import { enterSteps, inTeam } from "./runs.ts";
+import { holderActive, inTeam } from "./holders.ts";
+import { tellOfEnd, tellOfSteps, tellOfTaking } from "./notify.ts";
+import { enterSteps } from "./runs.ts";
 
 const APPROVE = "core/approve";
 const WITH_CHANGES = "approve_with_changes";
@@ -75,12 +77,7 @@ async function openStep(
   const { rows } = await tx.execute<OpenStep & Record<string, unknown>>(
     sql`select o.id, o.position, s.step_type as type, s.performer, s.team_id,
                s.return_to, o.state = 'claimed' as held, o.assignee_id as holder_id,
-               case when s.team_id is null or o.by_exception
-                    then exists (
-                      select 1 from core.membership m
-                       where m.org_id = o.org_id and m.user_id = o.assignee_id)
-                    else ${inTeam(orgId, sql`s.team_id`, sql`o.assignee_id`)}
-               end as holder_active,
+               ${holderActive(orgId)} as holder_active,
                exists (
                  select 1 from core.membership m
                   where m.org_id = o.org_id and m.user_id = ${userId}
@@ -534,10 +531,33 @@ export function workflowRunsOf(
   ): Promise<WorkflowRun> =>
     locked(itemId, stepId, (place) => atStep(place, stepId, work));
 
-  /** Puts the item at the step at `position`, whatever that step is. */
-  const enter = async ({ tx, run }: Locked, position: number) => {
+  /** Tells whoever the step the item is at waits for. */
+  const tellOfStep = ({ tx, userId, run }: Locked, returned?: string) =>
+    tellOfSteps(tx, orgId, userId, [run.id], returned);
+
+  /**
+   * Puts the item at the step at `position`, whatever that step is, and tells
+   * whoever it waits for; `returned` is the note of a move back.
+   */
+  const enter = async (place: Locked, position: number, returned?: string) => {
+    const { tx, run } = place;
     await moveRun(tx, run.id, { state: "running", position, endedAt: null });
     await enterSteps(tx, orgId, [run.id]);
+    await tellOfStep(place, returned);
+  };
+
+  /** Ends the workflow, and tells whoever created the item. */
+  const end = async (
+    { tx, userId, run }: Locked,
+    state: "done" | "rejected" | "cancelled",
+    { note, position }: { note?: string; position?: number } = {},
+  ) => {
+    await moveRun(tx, run.id, {
+      state,
+      ...(position === undefined ? {} : { position }),
+      endedAt: sql`now()`,
+    });
+    await tellOfEnd(tx, orgId, userId, run.id, state, note);
   };
 
   /**
@@ -555,11 +575,13 @@ export function workflowRunsOf(
 
   /**
    * Takes the run along a way, past each approval that passes by itself. With
-   * no step left there, the workflow is done.
+   * no step left there, the workflow is done. `returned` is the note of a move
+   * back.
    */
   const follow = async (
     place: Place,
     { next, passed }: Awaited<ReturnType<typeof wayFrom>>,
+    returned?: string,
   ): Promise<void> => {
     const { tx, run, itemId, step } = place;
     if (passed.length > 0) {
@@ -581,18 +603,17 @@ export function workflowRunsOf(
         .values(at.map((one) => ({ ...one, action: "passed" as const })));
     }
     if (next !== undefined) {
-      await enter(place, next);
+      await enter(place, next, returned);
       return;
     }
-    await moveRun(tx, run.id, {
-      state: "done",
-      position: passed.at(-1) ?? step.position,
-      endedAt: sql`now()`,
-    });
+    await end(place, "done", { position: passed.at(-1) ?? step.position });
   };
 
-  const goTo = async (place: Place, position: number): Promise<void> =>
-    follow(place, await wayFrom(place, position));
+  const goTo = async (
+    place: Place,
+    position: number,
+    returned?: string,
+  ): Promise<void> => follow(place, await wayFrom(place, position), returned);
 
   const requireManager = async ({ tx, homeId }: Locked) => {
     if (!(await manages(tx, homeId))) {
@@ -608,9 +629,18 @@ export function workflowRunsOf(
     place: Place,
     exception: Exclude<WorkflowExceptionInput, { kind: "lift" }>,
   ): Promise<void> => {
-    const { tx, run, step, write } = place;
+    const { tx, userId: managerId, run, step, write } = place;
     const { reason: note } = exception;
     const left = { finishedAt: sql`now()`, byException: true };
+    /** Tells whoever has the step that they no longer do. */
+    const tellHolder = async () => {
+      if (!step.held || !step.holder_active || !step.holder_id) return;
+      await tellOfTaking(tx, orgId, managerId, run.id, {
+        userId: step.holder_id,
+        position: step.position,
+        reason: note,
+      });
+    };
     switch (exception.kind) {
       case "give": {
         const { userId } = exception;
@@ -639,6 +669,8 @@ export function workflowRunsOf(
             },
           },
         );
+        await tellHolder();
+        await tellOfStep(place);
         return;
       }
       case "skip": {
@@ -653,6 +685,7 @@ export function workflowRunsOf(
             },
           },
         );
+        await tellHolder();
         await follow(place, way);
         return;
       }
@@ -663,7 +696,8 @@ export function workflowRunsOf(
           { state: "returned", ...left },
           { action: "moved_back", details: { to, note } },
         );
-        await enter(place, to);
+        await tellHolder();
+        await enter(place, to, note);
         return;
       }
       case "cancel":
@@ -671,7 +705,8 @@ export function workflowRunsOf(
           { state: "cancelled", ...left },
           { action: "cancelled", details: { note } },
         );
-        await moveRun(tx, run.id, { state: "cancelled", endedAt: sql`now()` });
+        await tellHolder();
+        await end(place, "cancelled", { note });
     }
   };
 
@@ -877,6 +912,7 @@ export function workflowRunsOf(
           { state: "waiting", assigneeId: null, byException: false },
           { action: "released" },
         );
+        await tellOfStep(place);
       }),
 
     /**
@@ -912,6 +948,7 @@ export function workflowRunsOf(
             },
           },
         );
+        await tellOfStep(place);
       }),
 
     /**
@@ -929,7 +966,7 @@ export function workflowRunsOf(
       const types = await available();
       return change(itemId, stepId, async (place) => {
         requireHolder(place);
-        const { tx, run, step, write } = place;
+        const { step, write } = place;
         const declared = types.find(({ type }) => type === step.type)?.step;
         if (!declared?.outcomes.includes(outcome)) {
           throw new CoreError(WORKFLOW_STEP_ERRORS.outcomeUnknown, 409, {
@@ -952,12 +989,12 @@ export function workflowRunsOf(
           },
         );
         if (move === "rejected") {
-          await moveRun(tx, run.id, { state: "rejected", endedAt: sql`now()` });
+          await end(place, "rejected", { note });
         } else if (move === "back") {
           if (step.return_to === null) {
             throw new Error("A saved approval names the step it returns to.");
           }
-          await goTo(place, step.return_to);
+          await goTo(place, step.return_to, note);
         } else {
           await goTo(place, step.position + 1);
         }

@@ -209,6 +209,19 @@ function fakeApi(notifications: Notification[], calls: unknown[][] = []): Api {
             default: "on",
             enabled: false,
           },
+          ...[
+            "step_given",
+            "item_returned",
+            "team_waiting",
+            "needs_manager",
+            "step_taken",
+            "ended",
+          ].map((type) => ({
+            type: `core.workflow_${type}`,
+            moduleId: "core",
+            default: "on",
+            enabled: true,
+          })),
           // A type the web app has no words for is not offered.
           {
             type: "notes.note_archived",
@@ -491,6 +504,86 @@ describe("notification types", () => {
   });
 });
 
+describe("notifications about a workflow", () => {
+  const item = "Lighting plan";
+  const note = "The <b>sound</b> is low";
+  const about = (
+    n: number,
+    type: string,
+    params: Record<string, string | number>,
+  ) =>
+    notificationOf(n, {
+      type: `core.workflow_${type}`,
+      moduleId: "core",
+      params: { item, ...params },
+      target: { route: "item", params: { itemId: id(90) } },
+    });
+  const all = [
+    about(1, "step_given", { step: 2 }),
+    about(2, "item_returned", { step: 12, note }),
+    about(3, "team_waiting", { step: 3 }),
+    about(4, "needs_manager", { step: 4 }),
+    about(5, "step_taken", { step: 5, note }),
+    about(6, "ended", { state: "done" }),
+    about(7, "ended", { state: "rejected", note }),
+    about(8, "ended", { state: "cancelled", note }),
+    // How a newer server may say it ended.
+    about(9, "ended", { state: "archived" }),
+  ];
+  const lines: Record<Locale, string[]> = {
+    en: [
+      "Step 2 of “Lighting plan” is yours",
+      "Zainab Mostafavi sent “Lighting plan” back to you, at step 12",
+      "Step 3 of “Lighting plan” waits for your team",
+      "Step 4 of “Lighting plan” waits for you to choose who does it",
+      "Zainab Mostafavi took step 5 of “Lighting plan” from you",
+      "The workflow of “Lighting plan” is done",
+      "Zainab Mostafavi rejected “Lighting plan”",
+      "Zainab Mostafavi cancelled the workflow of “Lighting plan”",
+      "The workflow of “Lighting plan” ended",
+    ],
+    ar: [
+      "الخطوة 2 في «Lighting plan» لديك الآن",
+      "أعاد إليك Zainab Mostafavi «Lighting plan»، عند الخطوة 12",
+      "الخطوة 3 في «Lighting plan» تنتظر فريقك",
+      "الخطوة 4 في «Lighting plan» تنتظر أن تختار من ينفّذها",
+      "أخذ منك Zainab Mostafavi الخطوة 5 في «Lighting plan»",
+      "اكتمل سير عمل «Lighting plan»",
+      "رفض Zainab Mostafavi «Lighting plan»",
+      "ألغى Zainab Mostafavi سير عمل «Lighting plan»",
+      "انتهى سير عمل «Lighting plan»",
+    ],
+  };
+
+  for (const locale of ["en", "ar"] as const) {
+    it(`says each in its own words, with the note as plain text (${locale})`, async () => {
+      const html = plain(
+        await renderAt("/inbox", { locale, notifications: all }),
+      );
+      for (const line of lines[locale]) expect(html).toContain(`>${line}<`);
+      // Under the line, so that a long title does not hide it.
+      expect(html.match(/data-slot="note"/g)).toHaveLength(4);
+      expect(
+        html.match(/>The &lt;b&gt;sound&lt;\/b&gt; is low<\/bdi>/g),
+      ).toHaveLength(4);
+    });
+  }
+
+  it("shows no note of a module's, whose line says what it needs", async () => {
+    const html = await renderAt("/inbox", {
+      notifications: [notificationOf(1, { params: { title: "Plan", note } })],
+    });
+    expect(html).not.toContain('data-slot="note"');
+  });
+
+  it("opens the item, and nothing without one", () => {
+    for (const one of all) {
+      expect(notificationLink(kinds, one)).toBe(`/items/${id(90)}`);
+      expect(notificationLink(kinds, { ...one, target: null })).toBeNull();
+    }
+  });
+});
+
 describe("opening a notification", () => {
   it("marks it read and goes to its link", async () => {
     const calls: unknown[][] = [];
@@ -735,7 +828,18 @@ describe("the notification settings", () => {
     expect(html).toContain(">A note is shared with me<");
     expect(html).toContain(">A note of mine is due<");
     expect(html).not.toContain("note_archived");
-    expect(html.match(/data-slot="switch"/g)).toHaveLength(2);
+    expect(html).toMatch(/<h3[^>]*>General<\/h3>/);
+    for (const label of [
+      "A workflow step is yours",
+      "An item came back to you in its workflow",
+      "A workflow step waits for your team",
+      "A workflow step waits for a manager to choose who does it",
+      "A workflow step was taken from you",
+      "The workflow of an item you created ended",
+    ]) {
+      expect(html).toContain(`>${label}<`);
+    }
+    expect(html.match(/data-slot="switch"/g)).toHaveLength(8);
     // Every type can be turned off: none of the switches is disabled.
     expect(html).not.toContain(' data-disabled=""');
     expect(html).not.toContain('aria-disabled="true"');

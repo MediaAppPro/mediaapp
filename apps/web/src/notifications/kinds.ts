@@ -18,12 +18,23 @@ export type NotificationKinds = ReadonlyMap<string, KnownKind>;
 /** The id core's own notifications are sent under. */
 export const CORE_SENDER = "core";
 
-/**
- * Core's own types (#103). Core is always on, so they are always known.
- * There is no team page yet, so they open nothing.
- */
+/** A notification about an item opens its page. */
+const itemPage: NotificationKind = {
+  to: ({ itemId }) =>
+    typeof itemId === "string" ? `/items/${encodeURIComponent(itemId)}` : "",
+};
+
+/** Core's own types. Core is always on, so they are always known. */
 const CORE_KINDS: Readonly<Record<string, NotificationKind>> = {
+  // There is no team page yet, so it opens nothing (#103).
   team_no_lead: { to: () => "" },
+  // About an item's workflow (#173).
+  workflow_step_given: itemPage,
+  workflow_item_returned: itemPage,
+  workflow_team_waiting: itemPage,
+  workflow_needs_manager: itemPage,
+  workflow_step_taken: itemPage,
+  workflow_ended: itemPage,
 };
 
 /**

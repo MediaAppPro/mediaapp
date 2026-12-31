@@ -94,6 +94,19 @@ describe("the rail's menus", () => {
     }
   }
 
+  it("gives each notification the height it needs, a note included", async () => {
+    await opened("inbox-panel", "en", 1280, async (page) => {
+      await page.locator(`${POPUP} [data-slot="note"]`).first().waitFor();
+      const cut = await page
+        .locator(`${POPUP} [data-slot="item"]`)
+        .evaluateAll(
+          (rows) =>
+            rows.filter((row) => row.scrollHeight > row.clientHeight).length,
+        );
+      expect(cut).toBe(0);
+    });
+  }, 60_000);
+
   it("has every account entry within reach of the arrow keys", async () => {
     for (const [lng, onwards] of [
       ["en", "ArrowRight"],

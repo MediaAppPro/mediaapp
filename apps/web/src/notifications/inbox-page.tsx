@@ -316,6 +316,7 @@ export function Inbox(props: {
                       <NotificationRow
                         key={notification.id}
                         text={words.text(notification)}
+                        note={words.note(notification)}
                         detail={words.time(notification)}
                         place={words.place(notification)}
                         unread={unread}

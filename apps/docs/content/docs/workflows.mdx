@@ -275,6 +275,28 @@ shows nothing there.
 
 Whoever can open the item sees all of this, names and notes included, and nobody else.
 
+## Notifications
+
+What a workflow asks of people, and how it ends, reaches them in their
+[inbox](/docs/inbox). Each opens the item:
+
+| Notification            | Who gets it                                                                                                                               |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| A step is yours         | The person given a step by its rule, by a manager or by an exception, or whose own step someone else gave back                            |
+| An item came back       | The person who does the step it came back to, with the note of whoever returned it                                                        |
+| A step waits for a team | The members of the team. Nothing is sent for a step that anyone can take                                                                  |
+| A manager has to choose | The managers of the item's home workspace, when they choose who does a step, or when nobody can do it any more, as after someone left     |
+| A step was taken        | The person who had it, when an exception gives it to someone else, skips it, moves the item back or cancels the workflow, with the reason |
+| The workflow ended      | The person who created the item, when it is done, or rejected or cancelled, with the reason                                               |
+
+- Nobody is told about what they did themselves.
+- Every member can open every item, so people are told whether or not they can open its
+  home workspace. Only the request to choose someone stays with that workspace's
+  managers.
+- A long note is shortened in the notification. The item's page has all of it.
+- Each can be turned off in the
+  [notification settings](/docs/inbox#notification-settings).
+
 ## Changing an item's type or programme
 
 Only creating an item starts a workflow. So an item without one, running or ended,

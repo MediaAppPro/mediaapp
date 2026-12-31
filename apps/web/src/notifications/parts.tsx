@@ -10,6 +10,7 @@ import {
   actorName,
   formatTime,
   formatWhen,
+  notificationNote,
   notificationText,
   openNotifications,
 } from "./data.ts";
@@ -122,6 +123,7 @@ export function useNotificationWords(people: ReadonlyMap<string, string>) {
         notification,
         actorName(t, people, notification.actorId),
       ),
+    note: notificationNote,
     when: (notification: Notification) =>
       formatWhen(locale, notification.createdAt),
     time: (notification: Notification) =>
@@ -140,6 +142,8 @@ export function useNotificationWords(people: ReadonlyMap<string, string>) {
  */
 export function NotificationRow(props: {
   text: string;
+  /** What someone wrote with it, under the line; none when null. */
+  note: string | null;
   /** When it came, and anything else to say under the line. */
   detail: string;
   /**
@@ -163,6 +167,14 @@ export function NotificationRow(props: {
       >
         {props.text}
       </span>
+      {props.note === null ? null : (
+        <span
+          data-slot="note"
+          className="line-clamp-2 text-xs break-words max-lg:type-secondary"
+        >
+          <bdi dir="auto">{props.note}</bdi>
+        </span>
+      )}
       <span className="truncate text-xs text-muted-foreground max-lg:type-secondary">
         {props.detail}
         {props.place ? (
@@ -180,7 +192,12 @@ export function NotificationRow(props: {
   const opener =
     "flex min-inline-0 flex-1 flex-col gap-0.5 text-start outline-none after:absolute after:inset-0 after:rounded-[inherit] focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-ring";
   return (
-    <Item role="listitem" data-unread={props.unread ? "" : undefined}>
+    // The panel's list is limited in height: its rows scroll, not shrink.
+    <Item
+      role="listitem"
+      className="shrink-0"
+      data-unread={props.unread ? "" : undefined}
+    >
       <span
         aria-hidden="true"
         className={`block-2 inline-2 shrink-0 rounded-full ${props.unread ? "bg-primary" : ""}`}

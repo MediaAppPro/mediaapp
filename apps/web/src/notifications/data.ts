@@ -6,7 +6,12 @@ import { dateTimeFormat, formatDay } from "@mediaapp/ui";
 import type { TFunction } from "i18next";
 import type { Api } from "../api.ts";
 import { loadPeople } from "../items/data.ts";
-import { type NotificationKinds, kindOf, messagesOf } from "./kinds.ts";
+import {
+  CORE_SENDER,
+  type NotificationKinds,
+  kindOf,
+  messagesOf,
+} from "./kinds.ts";
 
 /** How many notifications the panel shows, before they are grouped. */
 export const PANEL_LIMIT = 30;
@@ -252,13 +257,29 @@ export function notificationText(
     if (typeof value === "string") values[name] = isolate(value);
     else if (typeof value === "number") values[name] = value;
   }
-  const { count } = notification.params;
+  const { count, state } = notification.params;
   const { ns, prefix } = messagesOf(known.moduleId);
   return t(`${prefix}.notifications.${known.type}`, {
     ns,
     replace: { ...values, actor: isolate(actor) },
     ...(typeof count === "number" ? { count } : {}),
+    // Core's own `workflow_ended` has a message for each way it ended.
+    ...(known.moduleId === CORE_SENDER && typeof state === "string"
+      ? { context: state }
+      : {}),
   });
+}
+
+/**
+ * What the person who caused one of core's own notifications wrote with it:
+ * the note of a return, or the reason for an exception or an end. As plain
+ * text, apart from the line, which a long title can fill.
+ */
+export function notificationNote(notification: Notification): string | null {
+  const { note } = notification.params;
+  return notification.moduleId === CORE_SENDER && typeof note === "string"
+    ? note
+    : null;
 }
 
 /**

@@ -103,13 +103,24 @@ export async function writeEvents(
  * for a duplicate of its first run.
  */
 export async function writeJob(tx: Transaction, job: QueuedJob): Promise<void> {
-  await tx.insert(outbox).values({
-    id: randomUUID(),
-    orgId: job.orgId,
-    kind: "job",
-    name: job.name,
-    body: job,
-  });
+  await writeJobs(tx, [job]);
+}
+
+/** Writes jobs to the outbox in `tx`, as `writeJob`, in one statement. */
+export async function writeJobs(
+  tx: Transaction,
+  jobs: readonly QueuedJob[],
+): Promise<void> {
+  if (jobs.length === 0) return;
+  await tx.insert(outbox).values(
+    jobs.map((job) => ({
+      id: randomUUID(),
+      orgId: job.orgId,
+      kind: "job" as const,
+      name: job.name,
+      body: job,
+    })),
+  );
 }
 
 /** The module a job key belongs to: the part before the first dot. */
