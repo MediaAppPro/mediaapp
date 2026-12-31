@@ -1,2 +1,8 @@
+/*
+ * The canvas's own styles (`@xyflow/react`) arrive with it, later than these;
+ * the theme's utilities still win over them.
+ */
+@layer theme, base, xyflow, components, utilities;
+
 /* Tailwind and the theme come from packages/ui. */
 @import "@mediaapp/ui/globals.css";

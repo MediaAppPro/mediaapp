@@ -48,8 +48,8 @@ export function itemPanelsFor(
     );
 }
 
-/** Keeps a panel that fails to itself. */
-class PanelBoundary extends Component<
+/** Keeps a panel, or another part of a page, that fails to itself. */
+export class PanelBoundary extends Component<
   { fallback: ReactNode; children: ReactNode },
   { failed: boolean }
 > {

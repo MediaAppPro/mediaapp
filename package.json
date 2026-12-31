@@ -34,6 +34,7 @@
       "@types/react": "^19.3.3",
       "@types/react-dom": "^19.3.0",
       "@vitejs/plugin-react": "^6.3.0",
+      "@xyflow/react": "13.1.0",
       "better-auth": "1.7.29",
       "bullmq": "^6.7.12",
       "class-variance-authority": "0.7.1",

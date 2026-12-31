@@ -16,6 +16,10 @@ const LOCALES = ["en", "ar"] as const;
 const READY: Partial<Record<LayoutPage, string>> = {
   loading: 'main [role="status"]',
   failed: '[role="alert"]',
+  // Its code arrives after the page.
+  "workflow-canvas": "[data-canvas] [data-step]",
+  "workflow-canvas-long": "[data-canvas] [data-step]",
+  "workflow-canvas-problems": "[data-canvas] [data-problem]",
 };
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
