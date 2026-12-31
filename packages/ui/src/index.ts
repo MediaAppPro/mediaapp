@@ -62,7 +62,11 @@ export {
   HoverCardContent,
   HoverCardTrigger,
 } from "./components/hover-card.tsx";
-export { PageHeader, PageHeaderLabel } from "./components/page-header.tsx";
+export {
+  PageHeader,
+  PageHeaderLabel,
+  PageHeaderPlace,
+} from "./components/page-header.tsx";
 export { PageTabs, pageTab } from "./components/page-tabs.tsx";
 export { CrossFade } from "./components/cross-fade.tsx";
 export { PasswordInput } from "./components/password-input.tsx";

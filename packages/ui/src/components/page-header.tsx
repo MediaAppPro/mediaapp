@@ -1,4 +1,5 @@
 import * as React from "react";
+import { createPortal } from "react-dom";
 import { cn } from "cn";
 
 import { isEmpty } from "../lib/nodes.ts";
@@ -10,6 +11,15 @@ import { Logo } from "./logo.tsx";
  * as the name of the workspace a page belongs to. A page does not set it.
  */
 const PageHeaderLabel = React.createContext<React.ReactNode>(null);
+
+/**
+ * Where the header's row is drawn below 1024px, when the app keeps something
+ * between it and the rest of the page, such as page tabs. The row is then
+ * before them in the document as it is on the screen, which is the order a
+ * screen reader and the Tab key follow. Null leaves the row in the page. A
+ * page does not set it.
+ */
+const PageHeaderPlace = React.createContext<HTMLElement | null>(null);
 
 /**
  * The top of a page on the sheet: its title, an optional line under it, and
@@ -34,27 +44,31 @@ function PageHeader({
 }) {
   const small = useSmallScreen();
   const label = React.useContext(PageHeaderLabel);
+  const place = React.useContext(PageHeaderPlace);
   if (small) {
+    const row = (
+      <header
+        data-slot="page-header"
+        className={cn("flex min-inline-0 items-center gap-3", className)}
+        {...props}
+      >
+        <span className="flex block-11 inline-11 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+          <Logo />
+        </span>
+        <div className="flex min-inline-0 flex-1 flex-col">
+          {isEmpty(label) ? null : label}
+          <h1 className="truncate type-title">{title}</h1>
+          {isEmpty(description) ? null : (
+            <p className="truncate type-secondary text-muted-foreground">
+              {description}
+            </p>
+          )}
+        </div>
+      </header>
+    );
     return (
       <>
-        <header
-          data-slot="page-header"
-          className={cn("flex min-inline-0 items-center gap-3", className)}
-          {...props}
-        >
-          <span className="flex block-11 inline-11 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-            <Logo />
-          </span>
-          <div className="flex min-inline-0 flex-1 flex-col">
-            {isEmpty(label) ? null : label}
-            <h1 className="truncate type-title">{title}</h1>
-            {isEmpty(description) ? null : (
-              <p className="truncate type-secondary text-muted-foreground">
-                {description}
-              </p>
-            )}
-          </div>
-        </header>
+        {place ? createPortal(row, place) : row}
         {isEmpty(children) ? null : (
           <div data-slot="page-header-actions" className="flex flex-col gap-2">
             {children}
@@ -90,4 +104,4 @@ function PageHeader({
   );
 }
 
-export { PageHeader, PageHeaderLabel };
+export { PageHeader, PageHeaderLabel, PageHeaderPlace };

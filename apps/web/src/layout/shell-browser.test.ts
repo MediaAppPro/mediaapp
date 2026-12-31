@@ -14,7 +14,10 @@
 // The update button: a press reloads the page, and it does not loop.
 //
 // Page tabs: they stay while their pages change, the new page is there at
-// once and only fades, and a row that does not fit scrolls.
+// once and only fades, and a row that does not fit scrolls. On the phone the
+// page's title is read before them.
+//
+// First-run setup: Create does not send a short name nobody saw.
 import { fileURLToPath } from "node:url";
 import { type Browser, type Page, chromium } from "playwright-core";
 import { type ViteDevServer, createServer } from "vite";
@@ -502,6 +505,66 @@ describe("the page tabs", () => {
     }
   }, 60_000);
 
+  it("come after the page's title on the phone, also when the page changes", async () => {
+    /** What `main` starts with, in the order it is read, and on the screen. */
+    const start = (page: Page) =>
+      page.evaluate(() => {
+        const parts = [
+          ...document.querySelectorAll<HTMLElement>(
+            "main h1, main nav[data-slot=page-tabs]",
+          ),
+        ].filter((part) => !part.closest("[inert]"));
+        const top = (part: HTMLElement) => part.getBoundingClientRect().top;
+        return {
+          read: parts.map((part) => part.tagName),
+          seen: parts
+            .toSorted((one, other) => top(one) - top(other))
+            .map((part) => part.tagName),
+        };
+      });
+    const titleFirst = { read: ["H1", "NAV"], seen: ["H1", "NAV"] };
+    const tabsFirst = { read: ["NAV", "H1"], seen: ["NAV", "H1"] };
+    for (const [lng, title] of [
+      ["en", "Roles"],
+      ["ar", "الأدوار"],
+    ] as const) {
+      for (const name of ["members", "items", "trash"]) {
+        await opened(name, lng, 390, async (page) => {
+          await page.locator('[data-slot="page-tabs"]').waitFor();
+          expect(await start(page)).toEqual(titleFirst);
+        });
+      }
+      // An item has no tabs, but a link back above its title from 1024px.
+      await opened("item", lng, 390, async (page) => {
+        const first = page.locator("main h1, main a").first();
+        expect(await first.evaluate((part) => part.tagName)).toBe("H1");
+      });
+      await opened(
+        "members",
+        lng,
+        390,
+        async (page) => {
+          await page.locator(tab("/settings/roles")).waitFor();
+          expect(await open(page, "/settings/roles", title)).toMatchObject({
+            kept: true,
+            focused: true,
+            fading: true,
+            outOfReach: true,
+          });
+          await page.waitForFunction(
+            () => !document.querySelector('[data-slot="cross-fade-picture"]'),
+          );
+          expect(await start(page)).toEqual(titleFirst);
+          // A wide window has the tabs above the title, and reads them so.
+          await page.setViewportSize({ width: 1280, height: 844 });
+          await page.locator("aside").waitFor();
+          expect(await start(page)).toEqual(tabsFirst);
+        },
+        true,
+      );
+    }
+  }, 120_000);
+
   it("show a lighter background under the pointer, which follows it", async () => {
     await opened("members", "ar", 1280, async (page) => {
       const mark = page.locator(
@@ -519,6 +582,34 @@ describe("the page tabs", () => {
       }
       await page.mouse.move(640, 700);
       expect(await mark.getAttribute("data-shown")).toBeNull();
+    });
+  }, 60_000);
+});
+
+describe("first-run setup", () => {
+  it("sends no short name that comes back as Create is pressed", async () => {
+    await opened("setup", "en", 1280, async (page) => {
+      const slug = page.locator('[name="organization.slug"]');
+      await page.locator("[name=token]").fill("from-the-log");
+      await page.locator("[name=name]").fill("Zainab M.");
+      await page.locator("[name=email]").fill("zainab@example.com");
+      await page.locator("[name=password]").fill("correct horse");
+      await page.locator('[name="organization.name"]').fill("North Studio");
+      expect(await slug.inputValue()).toBe("north-studio");
+
+      await slug.fill("");
+      await page.locator("button[type=submit]").click();
+      // Asked for, with the focus on it, and nothing was sent.
+      await page.getByText("This field is required.").waitFor();
+      expect(await slug.inputValue()).toBe("");
+      expect(
+        await slug.evaluate((input) => input === document.activeElement),
+      ).toBe(true);
+      expect(await page.locator("[aria-invalid=true]").count()).toBe(1);
+
+      // Left for another field, it still shows the suggestion again.
+      await page.locator("[name=name]").focus();
+      expect(await slug.inputValue()).toBe("north-studio");
     });
   }, 60_000);
 });

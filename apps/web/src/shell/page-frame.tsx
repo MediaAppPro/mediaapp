@@ -2,9 +2,9 @@
 // between them. It is outside the pages, so that its mark can slide from the
 // page someone leaves to the one they open, and the keyboard's place in it
 // is kept. The pages themselves cross-fade.
-import { CrossFade, PageTabs, pageTab } from "@mediaapp/ui";
+import { CrossFade, PageHeaderPlace, PageTabs, pageTab } from "@mediaapp/ui";
 import { Link, Outlet, isNotFound, useMatches } from "@tanstack/react-router";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useSettingsTabs } from "../settings-tabs.ts";
 
@@ -12,7 +12,7 @@ import { useSettingsTabs } from "../settings-tabs.ts";
 function SettingsNav() {
   const { t } = useTranslation();
   return (
-    <PageTabs aria-label={t("app.nav.settings")} className="max-lg:-order-1">
+    <PageTabs aria-label={t("app.nav.settings")}>
       {useSettingsTabs().map((tab) => (
         // A workspace's page has its number in the address.
         <Link key={tab.to} to={tab.to as never} className={pageTab}>
@@ -27,7 +27,7 @@ function SettingsNav() {
 function ItemsNav() {
   const { t } = useTranslation();
   return (
-    <PageTabs aria-label={t("app.nav.items")} className="max-lg:-order-1">
+    <PageTabs aria-label={t("app.nav.items")}>
       <Link to="/items" activeOptions={{ exact: true }} className={pageTab}>
         <span className="truncate">{t("app.items.all")}</span>
       </Link>
@@ -50,10 +50,12 @@ const ITEM_VIEWS: readonly string[] = [
 /**
  * The page, with the way between its neighbours above it. Below 1024px the
  * page's header comes first and the tabs under it
- * (ui-direction-f-small-screens.md, section 2); the order is the layout's.
+ * (ui-direction-f-small-screens.md, section 2): the header is drawn in a
+ * place of its own before them, so it is also read first (#151).
  */
 export function PageFrame() {
   const settings = useSettingsTabs().length > 0;
+  const [place, setPlace] = useState<HTMLElement | null>(null);
   const page = useMatches({
     select: (matches) => {
       // The page is the first route under the root, or under the workspace
@@ -77,12 +79,15 @@ export function PageFrame() {
   else if (ITEM_VIEWS.includes(page.route)) nav = <ItemsNav />;
   return (
     <>
+      {/* Empty from 1024px. It fades with the page its header is of. */}
+      <CrossFade on={page.key}>
+        <div ref={setPlace} className="contents" />
+      </CrossFade>
       {nav}
-      <CrossFade
-        on={page.key}
-        className="max-lg:*:data-[slot=page-header]:-order-2"
-      >
-        <Outlet />
+      <CrossFade on={page.key}>
+        <PageHeaderPlace value={place}>
+          <Outlet />
+        </PageHeaderPlace>
       </CrossFade>
     </>
   );

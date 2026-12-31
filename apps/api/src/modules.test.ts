@@ -26,7 +26,9 @@ import {
   cookiesFrom,
   createTestCache,
   createTestDatabase,
+  doneInTime,
   serviceUrls,
+  slowCache,
   unreachableCache,
 } from "./testing.ts";
 
@@ -253,29 +255,6 @@ describe("modules", () => {
   describe("enabled state", () => {
     const notesKey = () => `module-enabled:${orgA}:notes`;
 
-    /** The same cache, with every write held back until `release`. */
-    const slowCache = () => {
-      let reached = (): void => undefined;
-      const atWrite = new Promise<void>((resolve) => (reached = resolve));
-      let release = (): void => undefined;
-      const held = new Promise<void>((resolve) => (release = resolve));
-      type Method = (...values: unknown[]) => unknown;
-      const slow = new Proxy(cache, {
-        get(target, property) {
-          const value: unknown = Reflect.get(target, property);
-          if (typeof value !== "function") return value;
-          const method = (value as Method).bind(target);
-          if (property !== "set") return method;
-          return async (...values: unknown[]) => {
-            reached();
-            await held;
-            return method(...values);
-          };
-        },
-      });
-      return { cache: slow, atWrite, release };
-    };
-
     it("takes effect at once when changed, despite the cache", async () => {
       await enable(orgA, "notes");
       expect(
@@ -311,7 +290,7 @@ describe("modules", () => {
       await enable(orgA, "notes");
       await cache.del(notesKey());
       const services = { db: database.client.db, cache };
-      const slow = slowCache();
+      const slow = slowCache(cache);
 
       const reading = isModuleEnabled(
         { ...services, cache: slow.cache },
@@ -331,32 +310,41 @@ describe("modules", () => {
       ).toBe("error.module.disabled");
     });
 
-    it("holds no row locked while a change waits for the cache", async () => {
-      // A slow Valkey must not keep the state's row locked: another change
-      // of the same module goes through meanwhile.
-      const services = { db: database.client.db, cache };
-      const slow = slowCache();
+    // The cached state is held before the transaction and again after it.
+    for (const [call, when] of [
+      [1, "before"],
+      [2, "after"],
+    ] as const) {
+      it(`holds no row locked while a change waits for the cache ${when} it`, async () => {
+        // A slow Valkey must not keep the state's row locked: another change
+        // of the same module goes through meanwhile.
+        await enable(orgA, "notes");
+        const services = { db: database.client.db, cache };
+        const slow = slowCache(cache, call);
 
-      const waiting = setModuleEnabled(
-        { ...services, cache: slow.cache },
-        app.modules,
-        orgA,
-        "notes",
-        false,
-      );
-      await slow.atWrite;
-      const meanwhile = enable(orgA, "notes").then(() => "done");
-      const late = new Promise<string>((resolve) =>
-        setTimeout(() => resolve("still waiting"), 3000),
-      );
-      expect(await Promise.race([meanwhile, late])).toBe("done");
-      // Nothing of the waiting change has happened yet.
-      expect(await isModuleEnabled(services, orgA, "notes")).toBe(true);
-
-      slow.release();
-      await waiting;
-      expect(await isModuleEnabled(services, orgA, "notes")).toBe(false);
-    });
+        const waiting = setModuleEnabled(
+          { ...services, cache: slow.cache },
+          app.modules,
+          orgA,
+          "notes",
+          false,
+        );
+        try {
+          await slow.atWrite;
+          // Only the second time has the waiting change happened.
+          expect(await isModuleEnabled(services, orgA, "notes")).toBe(
+            call === 1,
+          );
+          expect(await doneInTime(enable(orgA, "notes"))).toBe(true);
+          expect(await isModuleEnabled(services, orgA, "notes")).toBe(true);
+        } finally {
+          slow.release();
+          await waiting;
+        }
+        // Whichever of the two was written last.
+        expect(await isModuleEnabled(services, orgA, "notes")).toBe(call === 2);
+      });
+    }
 
     it("keeps the module's data while it is disabled", async () => {
       await enable(orgA, "notes");

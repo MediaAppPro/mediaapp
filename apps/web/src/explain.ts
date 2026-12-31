@@ -120,6 +120,25 @@ export const EXPLAINED_ERRORS: readonly string[] = [
 
 export const GENERAL_ERROR = "app.error.general";
 
+/**
+ * What the browsers, and Vite for a page's styles, say when a part of the
+ * app's own code did not arrive. There is no other sign of it than the text.
+ */
+const NOT_DOWNLOADED = [
+  "Failed to fetch dynamically imported module", // Chrome
+  "error loading dynamically imported module", // Firefox
+  "Importing a module script failed", // Safari
+  "Unable to preload CSS", // Vite
+];
+
+/** Whether a part of the app's code, such as a page's, did not arrive. */
+export function notDownloaded(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    NOT_DOWNLOADED.some((text) => error.message.startsWith(text))
+  );
+}
+
 /** The sentence for a failed request. */
 export function errorMessage(t: TFunction, error: unknown): string {
   if (!(error instanceof ApiError) || !EXPLAINED_ERRORS.includes(error.code)) {

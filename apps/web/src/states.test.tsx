@@ -202,7 +202,7 @@ describe("the states of the core pages", () => {
     );
     expect(first).toMatch(/role="alert"[^>]*>The service is not available/);
     expect(first).toMatch(/<button[^>]*>Try again<\/button>/);
-    // Anything else is the app's own: only loading it again clears that.
+    // The page's code did not arrive: only loading the app again clears that.
     const broken = faulty({
       loader: () => {
         throw new TypeError("Failed to fetch dynamically imported module");
@@ -211,7 +211,9 @@ describe("the states of the core pages", () => {
     const second = sheet(
       (await renderAt("/w/0/faulty/page", on, [broken])).html,
     );
-    expect(second).toMatch(/role="alert"[^>]*>This page could not be shown/);
+    expect(second).toMatch(
+      /role="alert"[^>]*>This page did not arrive\. Check your connection/,
+    );
     expect(second).toMatch(/<button[^>]*>Load again<\/button>/);
     // Never what the error itself says.
     expect(second).not.toContain("dynamically imported");
@@ -219,6 +221,15 @@ describe("the states of the core pages", () => {
     expect(sheet(arabic.html)).toMatch(/<button[^>]*>تحميل من جديد<\/button>/);
     // The frame stays: the rail is still there to leave by.
     expect(arabic.html).toContain("<aside");
+    // A fault in the page says nothing of the connection.
+    const wrong = faulty({
+      loader: () => {
+        throw new TypeError("x is undefined");
+      },
+    });
+    const third = sheet((await renderAt("/w/0/faulty/page", on, [wrong])).html);
+    expect(third).toMatch(/role="alert"[^>]*>This page could not be shown/);
+    expect(third).not.toContain("connection");
   });
 
   it("gives every page the same line while it waits", async () => {

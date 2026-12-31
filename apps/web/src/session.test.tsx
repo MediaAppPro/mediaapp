@@ -36,6 +36,7 @@ import {
   checkForm,
   errorMessage,
   issueMessage,
+  notDownloaded,
 } from "./explain.ts";
 import notes from "./fixtures/notes/index.ts";
 import {
@@ -1232,6 +1233,34 @@ describe("the pages before the app", () => {
     expect(await said(new ApiError(0, UNREACHABLE))).toContain(
       "Check your connection",
     );
+  });
+
+  it("names the connection when a part of the app did not arrive", async () => {
+    // As each browser says it, and Vite for a page's styles.
+    for (const text of [
+      "Failed to fetch dynamically imported module: https://x.example/a.js",
+      "error loading dynamically imported module: https://x.example/a.js",
+      "Importing a module script failed.",
+      "Unable to preload CSS for /assets/a.css",
+    ]) {
+      for (const [locale, sentence] of [
+        ["en", "Check your connection"],
+        ["ar", "تحقّق من اتصالك"],
+      ] as const) {
+        const options = {
+          i18n: await createI18n(locale, [notes]),
+          modules: [notes],
+          api: server({}).api,
+        };
+        const initial = await open(options, "failed", new TypeError(text));
+        const html = renderToString(<Session {...options} initial={initial} />);
+        expect(html).toContain(sentence);
+        expect(html).not.toContain(text);
+      }
+    }
+    // A fault in the app is not the connection's.
+    expect(notDownloaded(new TypeError("x is undefined"))).toBe(false);
+    expect(notDownloaded("Importing a module script failed.")).toBe(false);
   });
 
   it("opens the app at the address that was asked for", async () => {

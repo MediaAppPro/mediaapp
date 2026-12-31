@@ -20,7 +20,9 @@ import {
   cookiesFrom,
   createTestCache,
   createTestDatabase,
+  doneInTime,
   freshAddress,
+  slowCache,
   unreachableCache,
 } from "./testing.ts";
 
@@ -526,29 +528,6 @@ describe("organizations and invitations", () => {
     });
   });
 
-  /** The same cache, with every write and delete held back until `release`. */
-  const slowCache = () => {
-    let reached = (): void => undefined;
-    const atWrite = new Promise<void>((resolve) => (reached = resolve));
-    let release = (): void => undefined;
-    const held = new Promise<void>((resolve) => (release = resolve));
-    type Method = (...values: unknown[]) => unknown;
-    const slow = new Proxy(cache, {
-      get(target, property) {
-        const value: unknown = Reflect.get(target, property);
-        if (typeof value !== "function") return value;
-        const method = (value as Method).bind(target);
-        if (property !== "set" && property !== "del") return method;
-        return async (...values: unknown[]) => {
-          reached();
-          await held;
-          return method(...values);
-        };
-      },
-    });
-    return { cache: slow, atWrite, release };
-  };
-
   describe("removing members", () => {
     let orgC: string;
     let otherOwner: string;
@@ -669,7 +648,7 @@ describe("organizations and invitations", () => {
       );
       const leaverId = await userId("leaver1@gamma.example");
       const services = { db: database.client.db, cache };
-      const slow = slowCache();
+      const slow = slowCache(cache);
 
       const reading = findRole(
         { ...services, cache: slow.cache },
@@ -694,58 +673,67 @@ describe("organizations and invitations", () => {
       expect(response.json().code).toBe("error.organization.not_member");
     });
 
-    it("holds no row locked while a removal waits for the cache", async () => {
-      // A slow Valkey must not keep the remover's row locked: another
-      // removal by the same owner goes through meanwhile. Only the second
-      // owner is left in this organization by now.
-      await join(await invite(otherOwner, "leaver2@gamma.example"));
-      await join(await invite(otherOwner, "leaver3@gamma.example"));
-      const ownerId = await userId("owner2@gamma.example");
-      const services = { db: database.client.db, cache };
-      const slow = slowCache();
+    // The cached role is held before the transaction and again after it.
+    for (const [call, when, left] of [
+      [1, "before", 1],
+      [2, "after", 0],
+    ] as const) {
+      it(`holds no row locked while a removal waits for the cache ${when} it`, async () => {
+        // A slow Valkey must not keep the remover's row locked: another
+        // removal by the same owner goes through meanwhile. Only the second
+        // owner is left in this organization by now.
+        const slowly = `slow${call}@gamma.example`;
+        const quickly = `quick${call}@gamma.example`;
+        await join(await invite(otherOwner, slowly));
+        await join(await invite(otherOwner, quickly));
+        const ownerId = await userId("owner2@gamma.example");
+        const services = { db: database.client.db, cache };
+        const slow = slowCache(cache, call);
 
-      const waiting = removeMember(
-        { ...services, cache: slow.cache },
-        orgC,
-        ownerId,
-        await userId("leaver2@gamma.example"),
-      );
-      await slow.atWrite;
-      const meanwhile = removeMember(
-        services,
-        orgC,
-        ownerId,
-        await userId("leaver3@gamma.example"),
-      ).then(() => "done");
-      const late = new Promise<string>((resolve) =>
-        setTimeout(() => resolve("still waiting"), 3000),
-      );
-      expect(await Promise.race([meanwhile, late])).toBe("done");
-      // Nothing of the waiting removal has happened yet.
-      expect(await membershipCount(orgC, "leaver2@gamma.example")).toBe(1);
-
-      slow.release();
-      await waiting;
-      expect(await membershipCount(orgC, "leaver2@gamma.example")).toBe(0);
-    });
+        const waiting = removeMember(
+          { ...services, cache: slow.cache },
+          orgC,
+          ownerId,
+          await userId(slowly),
+        );
+        try {
+          await slow.atWrite;
+          const meanwhile = removeMember(
+            services,
+            orgC,
+            ownerId,
+            await userId(quickly),
+          );
+          expect(await doneInTime(meanwhile)).toBe(true);
+          expect(await membershipCount(orgC, slowly)).toBe(left);
+        } finally {
+          slow.release();
+          await waiting;
+        }
+        expect(await membershipCount(orgC, slowly)).toBe(0);
+      });
+    }
 
     it("removes no one while the cache cannot be told", async () => {
       // The role would stay cached, so the removal fails as a whole.
       await join(await invite(otherOwner, "leaver4@gamma.example"));
       const down = unreachableCache();
-      await expect(
-        removeMember(
-          { db: database.client.db, cache: down },
-          orgC,
-          await userId("owner2@gamma.example"),
-          await userId("leaver4@gamma.example"),
-        ),
-      ).rejects.toMatchObject({
-        code: "error.service.unavailable",
-        report: true,
-        cause: expect.any(Error) as unknown,
-      });
-      down.disconnect();
+      try {
+        await expect(
+          removeMember(
+            { db: database.client.db, cache: down },
+            orgC,
+            await userId("owner2@gamma.example"),
+            await userId("leaver4@gamma.example"),
+          ),
+        ).rejects.toMatchObject({
+          code: "error.service.unavailable",
+          report: true,
+          cause: expect.any(Error) as unknown,
+        });
+      } finally {
+        down.disconnect();
+      }
       expect(await membershipCount(orgC, "leaver4@gamma.example")).toBe(1);
     });
   });
@@ -1115,7 +1103,7 @@ describe("organizations and invitations", () => {
       await join(await invite(owner, "racer@epsilon.example"), "Racer");
       const racer = await userId("racer@epsilon.example");
       const services = { db: database.client.db, cache };
-      const slow = slowCache();
+      const slow = slowCache(cache);
 
       const reading = findRole({ ...services, cache: slow.cache }, orgD, racer);
       await slow.atWrite;
@@ -1134,58 +1122,65 @@ describe("organizations and invitations", () => {
       expect(await findRole(services, orgD, racer)).toBe("admin");
     });
 
-    it("holds no row locked while it waits for the cache", async () => {
-      // A slow Valkey must not keep the owners' rows locked: another change
-      // in the organization goes through meanwhile.
-      const racer = await userId("racer@epsilon.example");
-      const ownerId = await userId("owner@example.com");
-      const services = { db: database.client.db, cache };
-      const slow = slowCache();
+    // The cached role is held before the transaction and again after it.
+    for (const [call, when, role] of [
+      [1, "before", "admin"],
+      [2, "after", "member"],
+    ] as const) {
+      it(`holds no row locked while a change waits for the cache ${when} it`, async () => {
+        // A slow Valkey must not keep the owners' rows locked: another
+        // change in the organization goes through meanwhile.
+        const racer = await userId("racer@epsilon.example");
+        const ownerId = await userId("owner@example.com");
+        const services = { db: database.client.db, cache };
+        const slow = slowCache(cache, call);
 
-      const waiting = changeMemberRole(
-        { ...services, cache: slow.cache },
-        orgD,
-        ownerId,
-        racer,
-        "member",
-      );
-      await slow.atWrite;
-      const meanwhile = changeMemberRole(
-        services,
-        orgD,
-        ownerId,
-        await userId("member2@epsilon.example"),
-        "admin",
-      ).then(() => "done");
-      const late = new Promise<string>((resolve) =>
-        setTimeout(() => resolve("still waiting"), 3000),
-      );
-      expect(await Promise.race([meanwhile, late])).toBe("done");
-      // Nothing of the waiting change has happened yet.
-      expect(await roleOf("racer@epsilon.example")).toBe("admin");
-
-      slow.release();
-      await waiting;
-      expect(await roleOf("racer@epsilon.example")).toBe("member");
-      expect(await findRole(services, orgD, racer)).toBe("member");
-      // As the next test finds it.
-      await changeMemberRole(services, orgD, ownerId, racer, "admin");
-    });
+        const waiting = changeMemberRole(
+          { ...services, cache: slow.cache },
+          orgD,
+          ownerId,
+          racer,
+          "member",
+        );
+        try {
+          await slow.atWrite;
+          const meanwhile = changeMemberRole(
+            services,
+            orgD,
+            ownerId,
+            await userId("member2@epsilon.example"),
+            "admin",
+          );
+          expect(await doneInTime(meanwhile)).toBe(true);
+          expect(await roleOf("racer@epsilon.example")).toBe(role);
+        } finally {
+          slow.release();
+          await waiting;
+        }
+        expect(await roleOf("racer@epsilon.example")).toBe("member");
+        expect(await findRole(services, orgD, racer)).toBe("member");
+        // As the next test finds it.
+        await changeMemberRole(services, orgD, ownerId, racer, "admin");
+      });
+    }
 
     it("changes no role while the cache cannot be told", async () => {
       // The old role would stay cached, so the change fails as a whole.
       const racer = await userId("racer@epsilon.example");
       const down = unreachableCache();
-      await expect(
-        changeMemberRole(
-          { db: database.client.db, cache: down },
-          orgD,
-          await userId("owner@example.com"),
-          racer,
-          "member",
-        ),
-      ).rejects.toMatchObject({ code: "error.service.unavailable" });
-      down.disconnect();
+      try {
+        await expect(
+          changeMemberRole(
+            { db: database.client.db, cache: down },
+            orgD,
+            await userId("owner@example.com"),
+            racer,
+            "member",
+          ),
+        ).rejects.toMatchObject({ code: "error.service.unavailable" });
+      } finally {
+        down.disconnect();
+      }
       expect(await roleOf("racer@epsilon.example")).toBe("admin");
     });
 
@@ -1287,37 +1282,43 @@ describe("organizations and invitations", () => {
       const first = await userId("owner@example.com");
       const second = await userId("admin2@epsilon.example");
       const services = { db: database.client.db, cache };
-      for (let round = 0; round < 10; round += 1) {
+      try {
+        for (let round = 0; round < 10; round += 1) {
+          await restoreOwners(first, second);
+          expectOneRefused(
+            await Promise.allSettled([
+              removeMember(services, orgD, first, first),
+              removeMember(services, orgD, second, second),
+            ]),
+          );
+          expect(await ownerCount()).toBe(1);
+        }
+      } finally {
         await restoreOwners(first, second);
-        expectOneRefused(
-          await Promise.allSettled([
-            removeMember(services, orgD, first, first),
-            removeMember(services, orgD, second, second),
-          ]),
-        );
-        expect(await ownerCount()).toBe(1);
       }
-      await restoreOwners(first, second);
     });
 
     it("keeps one owner when one owner leaves while the other steps down", async () => {
       const first = await userId("owner@example.com");
       const second = await userId("admin2@epsilon.example");
       const services = { db: database.client.db, cache };
-      for (let round = 0; round < 10; round += 1) {
+      try {
+        for (let round = 0; round < 10; round += 1) {
+          await restoreOwners(first, second);
+          // Alternate who leaves, so both lock orders are taken.
+          const [leaving, stepping] =
+            round % 2 === 0 ? [first, second] : [second, first];
+          expectOneRefused(
+            await Promise.allSettled([
+              removeMember(services, orgD, leaving, leaving),
+              changeMemberRole(services, orgD, stepping, stepping, "member"),
+            ]),
+          );
+          expect(await ownerCount()).toBe(1);
+        }
+      } finally {
         await restoreOwners(first, second);
-        // Alternate who leaves, so both lock orders are taken.
-        const [leaving, stepping] =
-          round % 2 === 0 ? [first, second] : [second, first];
-        expectOneRefused(
-          await Promise.allSettled([
-            removeMember(services, orgD, leaving, leaving),
-            changeMemberRole(services, orgD, stepping, stepping, "member"),
-          ]),
-        );
-        expect(await ownerCount()).toBe(1);
       }
-      await restoreOwners(first, second);
     });
 
     it("tells a plain member nothing about who else is a member", async () => {

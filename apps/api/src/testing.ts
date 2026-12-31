@@ -235,6 +235,53 @@ export function unreachableCache(): Cache {
   return cache;
 }
 
+/**
+ * `cache` with its `call`th write or delete held back until `release`, to act
+ * out a slow Valkey at that point. `atWrite` resolves once that call is made.
+ * Release it in `finally`, so that a failed test leaves nothing waiting.
+ */
+export function slowCache(
+  cache: Cache,
+  call = 1,
+): { cache: Cache; atWrite: Promise<void>; release: () => void } {
+  let reached = (): void => undefined;
+  const atWrite = new Promise<void>((resolve) => (reached = resolve));
+  let release = (): void => undefined;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  let calls = 0;
+  type Method = (...values: unknown[]) => unknown;
+  const slow = new Proxy(cache, {
+    get(target, property) {
+      const value: unknown = Reflect.get(target, property);
+      if (typeof value !== "function") return value;
+      const method = (value as Method).bind(target);
+      if (property !== "set" && property !== "del") return method;
+      return async (...values: unknown[]) => {
+        calls += 1;
+        if (calls === call) {
+          reached();
+          await held;
+        }
+        return method(...values);
+      };
+    },
+  });
+  return { cache: slow, atWrite, release };
+}
+
+/** Whether `work` is done within three seconds; it rejects as `work` does. */
+export async function doneInTime(work: Promise<unknown>): Promise<boolean> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<boolean>((resolve) => {
+    timer = setTimeout(() => resolve(false), 3000);
+  });
+  try {
+    return await Promise.race([work.then(() => true), late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export const TEST_KEY = randomBytes(32);
 
 let addresses = 0;
