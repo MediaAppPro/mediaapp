@@ -531,6 +531,13 @@ describe("notifications about a workflow", () => {
     // How a newer server may say it ended.
     about(9, "ended", { state: "archived" }),
     about(10, "step_failed", { step: 6, note }),
+    // Steps with names of their own.
+    about(11, "step_given", { step: 2, stepName: "Facts" }),
+    about(12, "item_returned", { step: 3, stepName: "Facts", note }),
+    about(13, "team_waiting", { step: 3, stepName: "Facts" }),
+    about(14, "needs_manager", { step: 4, stepName: "Facts" }),
+    about(15, "step_taken", { step: 5, stepName: "Facts", note }),
+    about(16, "step_failed", { step: 6, stepName: "Facts", note }),
   ];
   const lines: Record<Locale, string[]> = {
     en: [
@@ -544,6 +551,12 @@ describe("notifications about a workflow", () => {
       "Zainab Mostafavi cancelled the workflow of “Lighting plan”",
       "The workflow of “Lighting plan” ended",
       "Step 6 failed in “Lighting plan”, and waits for you",
+      "Step 2, Facts, of “Lighting plan” is yours",
+      "Zainab Mostafavi sent “Lighting plan” back to you, at step 3, Facts",
+      "Step 3, Facts, of “Lighting plan” waits for your team",
+      "Step 4, Facts, of “Lighting plan” waits for you to choose who does it",
+      "Zainab Mostafavi took step 5, Facts, of “Lighting plan” from you",
+      "Step 6, Facts, failed in “Lighting plan”, and waits for you",
     ],
     ar: [
       "الخطوة 2 في «Lighting plan» لديك الآن",
@@ -556,6 +569,12 @@ describe("notifications about a workflow", () => {
       "ألغى Zainab Mostafavi سير عمل «Lighting plan»",
       "انتهى سير عمل «Lighting plan»",
       "فشلت الخطوة 6 في «Lighting plan»، وهي تنتظرك",
+      "الخطوة 2، Facts، في «Lighting plan» لديك الآن",
+      "أعاد إليك Zainab Mostafavi «Lighting plan»، عند الخطوة 3، Facts",
+      "الخطوة 3، Facts، في «Lighting plan» تنتظر فريقك",
+      "الخطوة 4، Facts، في «Lighting plan» تنتظر أن تختار من ينفّذها",
+      "أخذ منك Zainab Mostafavi الخطوة 5، Facts، في «Lighting plan»",
+      "فشلت الخطوة 6، Facts، في «Lighting plan»، وهي تنتظرك",
     ],
   };
 
@@ -566,10 +585,10 @@ describe("notifications about a workflow", () => {
       );
       for (const line of lines[locale]) expect(html).toContain(`>${line}<`);
       // Under the line, so that a long title does not hide it.
-      expect(html.match(/data-slot="note"/g)).toHaveLength(5);
+      expect(html.match(/data-slot="note"/g)).toHaveLength(8);
       expect(
         html.match(/>The &lt;b&gt;sound&lt;\/b&gt; is low<\/bdi>/g),
-      ).toHaveLength(5);
+      ).toHaveLength(8);
     });
   }
 

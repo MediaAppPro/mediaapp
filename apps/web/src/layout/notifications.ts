@@ -58,7 +58,7 @@ const workflowRows: [
     },
   ],
   ["team_waiting", 2, 1, 6, { step: 4 }],
-  ["needs_manager", 3, 3, 27, { step: 2 }],
+  ["needs_manager", 3, 3, 27, { step: 2, stepName: "Facts" }],
   [
     "step_failed",
     null,

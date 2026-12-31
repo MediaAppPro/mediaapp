@@ -21,6 +21,12 @@ On a definition's page:
 
 - **Add a step** offers core's step types and those of the modules that are on.
   The first step is always "Create".
+- **Work outside the app** is for work that no part of the app does, such as filming or
+  a phone call. A person does it and reports it as done. It works with every module
+  turned off, and can carry instructions for whoever does it.
+- Each step can have a **name** of its own, up to 100 characters. It tells one approval
+  from another, and is shown wherever the step is. Without one, a step has the name of
+  its type.
 - Each step has its settings and how the person is chosen. Where it is always
   the same person, the page can name someone else for some programmes, except in
   a programme's own definition.
@@ -35,12 +41,12 @@ On a definition's page:
 ### The canvas
 
 The canvas draws the steps in order, in the reading direction: each as a box with its
-number, its name and who does it. A line runs from every step to the next, and a dashed
+number, its name and who does it. A step with a name of its own also says which type it is. A line runs from every step to the next, and a dashed
 line runs from an approval back to the step it returns to. The layout is automatic:
 nobody places a box or draws a line.
 
 - **+** after a step adds one there, from the same step types as the list.
-- Choosing a step opens its form: its settings, who does it and, for an approval, the
+- Choosing a step opens its form: its name, its settings, who does it and, for an approval, the
   step it returns to. The form also moves the step earlier or later, or removes it.
 - What is missing or wrong is shown on the step's box and in its form.
 
@@ -74,14 +80,21 @@ POST /api/workflows
   "typeId": "…",
   "steps": [
     { "type": "core/create", "performer": { "kind": "team", "teamId": "…" } },
-    { "type": "core/approve", "performer": { "kind": "anyone" }, "returnTo": 1 }
+    {
+      "type": "core/work",
+      "name": "Film the introduction",
+      "settings": { "instructions": "Two cameras. Keep the long takes." },
+      "performer": { "kind": "assigned", "teamId": "…" }
+    },
+    { "type": "core/approve", "performer": { "kind": "anyone" }, "returnTo": 2 }
   ]
 }
 ```
 
 | Field       | What it holds                                                                                                   |
 | ----------- | --------------------------------------------------------------------------------------------------------------- |
-| `type`      | The full name of the step type: `core/create`, `core/approve`, or one of a module that is on                    |
+| `name`      | The step's own name: one line, up to 100 characters. Left out or null, the step has its type's                  |
+| `type`      | The full name of the step type: `core/create`, `core/work`, `core/approve`, or one of a module that is on       |
 | `settings`  | What the step type asks for, checked against its schema; left out when there is nothing to fill in              |
 | `performer` | How the person who does the step is chosen; left out for a step the system does                                 |
 | `returnTo`  | For an approval: the number of the earlier step, counted from 1, that the item goes back to when it is returned |
@@ -96,6 +109,9 @@ A `performer` is one of these:
 | `person`   | Always the person in `userId`. `exceptions` names another person for a programme: `[{ "programmeId": "…", "userId": "…" }]` |
 
 A definition has at most 50 steps.
+
+`core/work` has one setting, `instructions`: up to 2000 characters, or left out. Its one
+outcome is `done`.
 
 ## The check
 
@@ -312,9 +328,11 @@ shows nothing there.
   - The person who has it, or whose step it always is, can no longer do it.
   - A manager has to choose who does it.
   - Nobody has taken it yet.
+- **Instructions** of a step for work outside the app, to the person who has it, or who
+  can take it while nobody has.
 - **Your buttons:** **Take this step**, **Give it back**, **Choose who does it**, and one
-  for each outcome. Only what you may do now is shown. An outcome first says what happens
-  to the item, and asks for the note.
+  for each outcome. Only what you may do now is shown. An outcome first says which
+  step it finishes and what happens to the item, and asks for the note.
 - **A step the system is doing** says so.
 - **A failed step** is marked **Failed** and says why. A manager of the item's home
   workspace has the button **Start it again**.
@@ -328,7 +346,8 @@ shows nothing there.
   approval that passed by itself says so, and a manager's exceptions are marked
   **Exception**.
 
-Whoever can open the item sees all of this, names and notes included, and nobody else.
+Whoever can open the item sees all of this but the buttons and the instructions, names and
+notes included, and nobody else.
 
 ## Notifications
 
@@ -346,6 +365,7 @@ What a workflow asks of people, and how it ends, reaches them in their
 | The workflow ended      | The person who created the item, when it is done, or rejected or cancelled, with the reason                                               |
 
 - Nobody is told about what they did themselves.
+- The notifications about a step give its number, and its own name if it has one.
 - Every member can open every item, so people are told whether or not they can open its
   home workspace. Only the request to choose someone and a failed step stay with that
   workspace's managers.

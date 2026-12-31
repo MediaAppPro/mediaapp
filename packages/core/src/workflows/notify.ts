@@ -21,8 +21,9 @@ const RECIPIENTS = 500;
 
 /**
  * The most bytes a title and a note take in a notification, as JSON. Both
- * fit in its parameters (`NOTIFY_PARAMS_BYTES`) with room for the rest,
- * whatever the script; the whole note is on the item's page.
+ * fit in its parameters (`NOTIFY_PARAMS_BYTES`) with room for the rest, the
+ * longest name of a step included, whatever the script; the whole note is on
+ * the item's page.
  */
 const TITLE_BYTES = 1600;
 const NOTE_BYTES = 2000;
@@ -59,6 +60,18 @@ const about = (
   groupKey: `core.item:${itemId}`,
 });
 
+/** Which step it is: its place, and its own name if it has one. */
+const placed = ({
+  position,
+  name,
+}: {
+  position: number;
+  name: string | null;
+}) => ({
+  step: position,
+  ...(name === null ? {} : { stepName: name }),
+});
+
 const noted = (note: string) => ({ note: excerpt(note, NOTE_BYTES) });
 
 /** The unfinished step of a run, and who can do it now. */
@@ -66,6 +79,7 @@ interface Standing extends Subject, Record<string, unknown> {
   /** The item's home workspace. */
   home_id: string;
   position: number;
+  name: string | null;
   performer: (typeof WORKFLOW_PERFORMERS)[number] | null;
   team_id: string | null;
   held: boolean;
@@ -95,7 +109,7 @@ async function standings(
 ): Promise<Standing[]> {
   const { rows } = await tx.execute<Standing>(
     sql`select i.id as item_id, i.title, i.workspace_id as home_id,
-               o.position, s.performer, s.team_id,
+               o.position, s.name, s.performer, s.team_id,
                o.state = 'claimed' as held, o.assignee_id as holder_id,
                ${holderActive(orgId)} as holder_active,
                who.id as person_id,
@@ -123,7 +137,7 @@ async function standings(
                and i.trashed_at is null offset 0
           ) i
           cross join lateral (
-            select s.org_id, s.performer, s.team_id, s.user_id
+            select s.org_id, s.name, s.performer, s.team_id, s.user_id
               from core.workflow_steps s
              where s.org_id = o.org_id and s.definition_id = r.definition_id
                and s.version = r.version and s.position = o.position offset 0
@@ -200,7 +214,7 @@ async function managersOf(
   return steps.flatMap((step) => {
     const to = managers.get(step.home_id) ?? [];
     const input = {
-      ...about(step, { step: step.position, ...params }),
+      ...about(step, { ...placed(step), ...params }),
       workspace: step.home_id,
     };
     return Array.from(
@@ -239,7 +253,7 @@ export async function tellOfSteps(
     const unmanaged: Standing[] = [];
     for (const step of steps) {
       const waits = waitsFor(step);
-      const params = { step: step.position };
+      const params = placed(step);
       if (waits.kind === "person") {
         told.push({
           type:
@@ -376,7 +390,7 @@ async function subjectOf(
   return rows[0];
 }
 
-/** Tells `userId` that an exception took the step at `position` from them. */
+/** Tells `userId` that an exception took the step `step` from them. */
 export async function tellOfTaking(
   tx: Transaction,
   orgId: string,
@@ -384,11 +398,11 @@ export async function tellOfTaking(
   runId: string,
   {
     userId,
-    position,
+    step,
     reason,
   }: {
     userId: string;
-    position: number;
+    step: { position: number; name: string | null };
     reason: string;
   },
 ): Promise<void> {
@@ -398,7 +412,7 @@ export async function tellOfTaking(
     {
       type: "workflow_step_taken",
       input: {
-        ...about(item, { step: position, ...noted(reason) }),
+        ...about(item, { ...placed(step), ...noted(reason) }),
         to: [userId],
       },
     },

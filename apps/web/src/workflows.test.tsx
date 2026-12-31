@@ -24,6 +24,8 @@ import { createI18n } from "./i18n.ts";
 import { kinds, programmes, types } from "./layout/items.ts";
 import { layoutTeams } from "./layout/teams.ts";
 import {
+  APPROVALS,
+  WORK_NAME,
   layoutWorkflow,
   problems,
   stepTypes,
@@ -69,6 +71,7 @@ async function renderAt(
   role: Bootstrap["role"],
   locale: Locale = "en",
   empty = false,
+  kind: Parameters<typeof layoutWorkflow>[0] = "complete",
 ) {
   const calls: unknown[] = [];
   const api = (async (route: unknown, input?: { params?: object }) => {
@@ -78,7 +81,7 @@ async function renderAt(
     }
     if (route === workflowRoutes.listWorkflowStepTypes) return { stepTypes };
     if (route === workflowRoutes.getWorkflow) {
-      const workflow = layoutWorkflow(false);
+      const workflow = layoutWorkflow(kind);
       const { workflowId } = input?.params as { workflowId: string };
       if (workflowId === workflow.id) return workflow;
       throw new ApiError(404, WORKFLOW_ERRORS.notFound);
@@ -170,6 +173,29 @@ describe("Settings → Workflows", () => {
     }
   });
 
+  it("tells four approvals apart by their own names, and says what they are", async () => {
+    const path = `/settings/workflows/${workflows[0]?.id}`;
+    for (const locale of ["en", "ar"] as const) {
+      const { html } = await renderAt(path, "admin", locale, false, "named");
+      const { t } = await createI18n(locale, []);
+      const cards = html.split("data-step=").slice(1);
+      const type = (key: string) => t(`app.workflow.step.${key}`);
+      const [create, work, ...approvals] = cards as [string, string];
+      // One without a name goes by its type's, said once.
+      expect(create).toContain(`>1. ${type("create")}<`);
+      expect(create).not.toContain("data-step-type");
+      expect(work).toContain(`>2. ${WORK_NAME}<`);
+      expect(work).toMatch(new RegExp(`data-step-type[^>]*>${type("work")}<`));
+      expect(approvals).toHaveLength(4);
+      approvals.forEach((card, index) => {
+        expect(card).toContain(`>${index + 3}. ${APPROVALS[index]}<`);
+        expect(card).toMatch(
+          new RegExp(`data-step-type[^>]*>${type("approve")}<`),
+        );
+      });
+    }
+  });
+
   it("does not find a definition that is not there", async () => {
     const { html } = await renderAt(
       `/settings/workflows/${id("0fff")}`,
@@ -203,8 +229,10 @@ describe("the draft of a definition", () => {
   const input = (steps: readonly DraftStep[]) => toInput(stepTypes, steps);
 
   it("sends a saved definition back as it was", () => {
-    const { steps } = layoutWorkflow(false);
-    expect(input(draftOf(stepTypes, steps))).toEqual(steps);
+    for (const kind of ["complete", "named"] as const) {
+      const { steps } = layoutWorkflow(kind);
+      expect(input(draftOf(stepTypes, steps))).toEqual(steps);
+    }
   });
 
   it("starts a step with the defaults, and leaves out what is not filled in", () => {
@@ -219,6 +247,20 @@ describe("the draft of a definition", () => {
       input([{ ...(step as DraftStep), settings: { days: "two" } }])[0]
         ?.settings,
     ).toEqual({ days: "two" });
+  });
+
+  it("sends a name without the space around it, and none for an empty one", () => {
+    const [step] = draft("core/approve") as [DraftStep];
+    expect(step.name).toBe("");
+    const nameOf = (name: string) => input([{ ...step, name }])[0]?.name;
+    expect(nameOf("  Facts ")).toBe("Facts");
+    expect(nameOf("   ")).toBeNull();
+    // What was pasted with characters that cannot be seen can be saved too.
+    const pasted = nameOf("Facts\tcheck\u2028again \ud83d");
+    expect(pasted).toBe("Facts check again \ufffd");
+    const { body } = workflowRoutes.saveWorkflow.schema;
+    const steps = input([{ ...step, name: "Facts\tcheck" }]);
+    expect(body.safeParse({ steps }).success).toBe(true);
   });
 
   it("keeps the settings of a type that is gone", () => {

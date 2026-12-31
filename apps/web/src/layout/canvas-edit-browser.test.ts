@@ -196,13 +196,13 @@ describe("changing a workflow definition on the canvas", () => {
           await pick(`${FORM} [data-choice=team]`, 0);
 
           // The approval first; the focus goes on in its form.
-          await pick(ADD, 0, 0);
+          await pick(ADD, 1, 0);
           expect(plain(await focusedText(page))).toBe(`2. ${approve}`);
           await pick(`${FORM} [data-choice=performer]`, 2);
           await pick(`${FORM} [data-choice=team]`, 1);
 
           // The shoot is added before it, in its place.
-          await pick(ADD, 1, 0);
+          await pick(ADD, 2, 0);
           const shoot = plain(await focusedText(page)).slice(3);
           expect(await titles(page)).toEqual([
             `1. ${create}`,
@@ -216,7 +216,7 @@ describe("changing a workflow definition on the canvas", () => {
           await pick(`${FORM} [data-choice=person]`, 0);
 
           // A copy at the end, and gone again; the focus is on what is left.
-          await pick(ADD, 2, 2);
+          await pick(ADD, 3, 2);
           expect(await page.locator(BOX).count()).toBe(4);
           await inOrder(page, lng, []);
           await press(`${FORM} [data-remove]`);
@@ -289,7 +289,7 @@ describe("changing a workflow definition on the canvas", () => {
         const problem = (code: string) =>
           text[`app.workflow.problem.${code}`] as string;
         // An approval after the first step, with nothing filled in.
-        await pick(ADD, 0, 0);
+        await pick(ADD, 1, 0);
         await press("[data-save]");
         await page.locator(`${BOX} [data-problem]`).waitFor();
         const missing = ["performer_missing", "return_missing"].map(problem);
@@ -344,7 +344,7 @@ describe("changing a workflow definition on the canvas", () => {
       await press(ADD, 1);
       await page.locator(`${MENU} [role^=menuitem]`).first().waitFor();
       // Every type the organization can use but "create".
-      expect(await page.locator(`${MENU} [role^=menuitem]`).count()).toBe(3);
+      expect(await page.locator(`${MENU} [role^=menuitem]`).count()).toBe(4);
       await page.keyboard.press("ArrowDown");
       await page.keyboard.press("Escape");
       await page.locator(MENU).waitFor({ state: "detached" });
@@ -403,7 +403,7 @@ describe("changing a workflow definition on the canvas", () => {
       expect(await card.locator("[data-choice=team]").count()).toBe(1);
       // A step added and one moved here are there too.
       await page.locator("[data-add-step]").click();
-      await page.locator(`${MENU} [role^=menuitem]`).nth(2).click();
+      await page.locator(`${MENU} [role^=menuitem]`).nth(3).click();
       await page.locator("ol [data-step]").nth(4).waitFor();
       await card.locator("[data-move=down]").click();
 
@@ -439,7 +439,7 @@ describe("changing a workflow definition on the canvas", () => {
   it("asks before what was changed is lost", async () => {
     await opened("workflow-canvas", "en", async (page) => {
       const { pick } = mouse(page);
-      await pick(ADD, 2, 3);
+      await pick(ADD, 3, 3);
       const members = page.getByRole("link", { name: "Members" });
       await members.click();
       const dialog = page.getByRole("dialog");
@@ -561,7 +561,7 @@ describe("changing a workflow definition on the canvas", () => {
     await opened("workflow-canvas", "en", async (page) => {
       while ((await page.locator(`${ADD}:disabled`).count()) === 0) {
         await page.locator(ADD).first().focus();
-        await take(page, 2);
+        await take(page, 3);
       }
       const count = await page.locator(BOX).count();
       expect(await page.locator(`${ADD}:disabled`).count()).toBe(count);

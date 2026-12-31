@@ -59,7 +59,9 @@ import {
   type StepProblem,
   type StepProblems,
   type WorkflowPageData,
+  stepName,
   stepText,
+  typeName,
 } from "../workflow-admin.ts";
 import {
   ADD_GAP,
@@ -73,12 +75,7 @@ import {
 } from "../workflow-layout.ts";
 import { isolate } from "../workspace-admin.ts";
 import { StepPalette, StepsFull } from "./workflow-palette.tsx";
-import {
-  knownProblems,
-  performerText,
-  problemText,
-  stepName,
-} from "./workflow-step.tsx";
+import { knownProblems, performerText, problemText } from "./workflow-step.tsx";
 
 /** Between what is shown and the canvas's edges, in pixels. */
 const MARGIN = 24;
@@ -108,6 +105,8 @@ const EditingContext = createContext<Editing | null>(null);
 interface BoxData extends Record<string, unknown> {
   number: number;
   title: string;
+  /** What kind of step it is, for one with a name of its own. */
+  type: string | null;
   chosen: boolean;
   performer: string;
   /** Whether someone else does it in some programmes. */
@@ -188,12 +187,17 @@ function StepBox({ id: key, data }: NodeProps<StepNode>) {
             aria-current={data.chosen || undefined}
             aria-describedby={`${id}-text`}
             onClick={() => editing?.onChoose(key)}
-            className="cursor-pointer text-start outline-none after:absolute after:inset-0 after:rounded-xl focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-ring"
+            className="max-inline-full cursor-pointer text-start outline-none after:absolute after:inset-0 after:rounded-xl focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-ring"
           >
             {data.title}
           </button>
         </h3>
         <div id={`${id}-text`} className="flex flex-col gap-2 break-words">
+          {data.type === null ? null : (
+            <p data-step-type className="text-muted-foreground">
+              {data.type}
+            </p>
+          )}
           <p className="text-muted-foreground">{data.performer}</p>
           {data.exceptions ? (
             <p className="text-xs text-muted-foreground">
@@ -371,11 +375,11 @@ export default function WorkflowCanvas(props: {
   const layout = useMemo(() => layoutSteps(steps, rtl), [steps, rtl]);
   const nodes = useMemo(() => {
     const titles = new Map(
-      steps.map(({ key, type }, index) => [
-        key,
+      steps.map((step, index) => [
+        step.key,
         t("app.workflow.step.numbered", {
           number: index + 1,
-          name: stepName(t, data.stepTypes, type),
+          name: stepName(t, data.stepTypes, step),
         }),
       ]),
     );
@@ -395,6 +399,10 @@ export default function WorkflowCanvas(props: {
         data: {
           number: index + 1,
           title: titles.get(step.key) ?? "",
+          type:
+            step.name.trim() === ""
+              ? null
+              : typeName(t, data.stepTypes, step.type),
           chosen: step.key === chosen,
           performer: system
             ? t("app.workflow.step.system")
@@ -403,7 +411,8 @@ export default function WorkflowCanvas(props: {
             !system &&
             step.performer.kind === "person" &&
             step.performer.exceptions.length > 0,
-          returnTo: returnTo === undefined ? null : isolate(returnTo),
+          // Not isolated again: a name inside is, and the number stays before it.
+          returnTo: returnTo ?? null,
           problems: problemLines(t, step, data, problems.get(step.key) ?? []),
           arrives: layout.arrives,
           leaves: layout.leaves,

@@ -181,7 +181,7 @@ export async function checkWorkflow(
   if (input[0]?.type !== CREATE) {
     problems.push({ step: 1, code: "create_missing" });
   }
-  for (const [index, { type, settings, performer, returnTo }] of [
+  for (const [index, { name, type, settings, performer, returnTo }] of [
     ...input.entries(),
   ]) {
     const position = index + 1;
@@ -219,6 +219,7 @@ export async function checkWorkflow(
     }
 
     steps.push({
+      name: name || null,
       type,
       settings: "values" in read ? read.values : {},
       performer: chosen ?? null,

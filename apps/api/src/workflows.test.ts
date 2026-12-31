@@ -708,6 +708,20 @@ describe("workflow definitions", () => {
             settings: [],
           },
           {
+            type: "core/work",
+            moduleId: "core",
+            name: "app.workflow.step.work",
+            performedBy: "person",
+            settings: [
+              {
+                name: "instructions",
+                kind: "text",
+                required: false,
+                maxLength: 2000,
+              },
+            ],
+          },
+          {
             type: "core/approve",
             moduleId: "core",
             name: "app.workflow.step.approve",
@@ -876,6 +890,7 @@ describe("workflow definitions", () => {
           const { stepTypes } = response.json();
           expect(stepTypes.map(({ type }: { type: string }) => type)).toEqual([
             "core/create",
+            "core/work",
             "core/approve",
           ]);
         } else {

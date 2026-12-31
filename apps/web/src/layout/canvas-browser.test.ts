@@ -18,6 +18,7 @@ import {
   view,
 } from "./canvas.ts";
 import { focusedText, plain, reach } from "./keyboard.ts";
+import { APPROVALS, WORK_NAME } from "./workflows.ts";
 
 const TITLE = `${BOX} [data-step-title]`;
 const FORM = "section[data-step-form]";
@@ -134,6 +135,45 @@ describe("the canvas of a workflow definition", () => {
         expect(
           await page.locator(".react-flow__attribution a").isVisible(),
         ).toBe(true);
+      });
+    }, 60_000);
+
+    it(`tells four approvals apart by their own names, in ${lng}`, async () => {
+      await opened("workflow-canvas-named", { lng }, async (page) => {
+        const said = (await page.locator(BOX).allInnerTexts()).map((box) =>
+          plain(box).split("\n").filter(Boolean),
+        );
+        const type = (key: string) => text[`app.workflow.step.${key}`];
+        // One without a name of its own goes by its type's, said once.
+        expect(said[0]?.[0]).toBe(`1. ${type("create")}`);
+        expect(await page.locator(`${BOX} [data-step-type]`).count()).toBe(5);
+        expect(said[1]?.slice(0, 2)).toEqual([`2. ${WORK_NAME}`, type("work")]);
+        expect(said.slice(2).map((box) => box.slice(0, 2))).toEqual(
+          APPROVALS.map((name, index) => [
+            `${index + 3}. ${name}`,
+            type("approve"),
+          ]),
+        );
+        // The step an approval returns to is named too.
+        for (const box of said.slice(2)) {
+          expect(box.at(-1)).toBe(
+            (text["app.workflow.canvas.returns"] as string).replace(
+              "{{step}}",
+              `2. ${WORK_NAME}`,
+            ),
+          );
+        }
+        // Even the longest name stays in its box, and the canvas shows all.
+        expect(
+          await page
+            .locator(BOX)
+            .evaluateAll((boxes) =>
+              boxes.map((box) => box.scrollWidth - box.clientWidth),
+            ),
+        ).toEqual(said.map(() => 0));
+        await page.locator("[data-canvas-control=fit]").click();
+        const { boxes, canvas } = await places(page);
+        for (const box of boxes) expect(inside(box, canvas)).toBe(true);
       });
     }, 60_000);
 
@@ -261,6 +301,50 @@ describe("the canvas of a workflow definition", () => {
       });
     }, 60_000);
   }
+
+  it("puts the number before the name in Arabic, whatever the name's script", async () => {
+    await opened("workflow-canvas-named", { lng: "ar" }, async (page) => {
+      for (const name of ["Opening", "التصوير"]) {
+        await page.locator("[data-canvas-control=fit]").click();
+        await page.locator(`${BOX} [data-step-title]`).nth(1).click();
+        await page.locator("[data-step-form] [data-step-name]").fill(name);
+        await page
+          .locator(`${BOX} [data-step-title]`, { hasText: name })
+          .first()
+          .waitFor();
+        const gaps = await page.locator(BOX).evaluateAll(
+          (boxes, own) =>
+            // The title of the second step, and what returns to it.
+            [boxes[1], boxes[2]].map((box) => {
+              const texts = document.createTreeWalker(
+                box as Element,
+                NodeFilter.SHOW_TEXT,
+              );
+              while (texts.nextNode()) {
+                const text = texts.currentNode as Text;
+                const at = text.data.indexOf(own);
+                if (at < 0) continue;
+                const placeOf = (from: number, to: number) => {
+                  const range = document.createRange();
+                  range.setStart(text, from);
+                  range.setEnd(text, to);
+                  return range.getBoundingClientRect();
+                };
+                const number = text.data.lastIndexOf("2", at);
+                return (
+                  placeOf(number, number + 1).left -
+                  placeOf(at, at + own.length).right
+                );
+              }
+              return null;
+            }),
+          name,
+        );
+        // To the right of the name, which is before it in this direction.
+        for (const gap of gaps) expect(gap).toBeGreaterThan(-1);
+      }
+    });
+  }, 60_000);
 
   it("is one of two views, kept for the person", async () => {
     const asked: string[] = [];

@@ -30,6 +30,7 @@ import { type Api, ApiError } from "./api.ts";
 import { APP_NAMESPACE } from "./i18n.ts";
 import { entryName, loadLists } from "./items/data.ts";
 import { listTeams } from "./team-admin.ts";
+import { isolate } from "./workspace-admin.ts";
 
 /** The first step of every definition. */
 export const CREATE = "core/create";
@@ -164,6 +165,29 @@ export function outcomeText(
   });
 }
 
+/**
+ * A step's name: its own, or its type's, or the bare type while its module is
+ * off. Its own is set apart from the text around it.
+ */
+export function stepName(
+  t: TFunction,
+  stepTypes: readonly WorkflowStepTypeInfo[],
+  { name, type }: Pick<DraftStep, "name" | "type">,
+): string {
+  const own = name.trim();
+  return own === "" ? typeName(t, stepTypes, type) : isolate(own);
+}
+
+/** The name of a step type, or the bare type while its module is off. */
+export function typeName(
+  t: TFunction,
+  stepTypes: readonly WorkflowStepTypeInfo[],
+  type: string,
+): string {
+  const found = stepTypes.find((one) => one.type === type);
+  return found ? stepText(t, found) : type;
+}
+
 export type PerformerKind = WorkflowPerformerInput["kind"];
 
 /**
@@ -180,6 +204,8 @@ export function performerKinds(type: string): PerformerKind[] {
 export interface DraftStep {
   /** Names the step on the page, wherever it moves. */
   key: string;
+  /** Its own name, as it was typed; empty when it goes by its type's. */
+  name: string;
   type: string;
   /** What is filled in; a number as it was typed. */
   settings: Record<string, unknown>;
@@ -230,7 +256,14 @@ export function newStep(
       (field.kind === "switch" && field.required ? false : undefined);
     if (start !== undefined) settings[field.name] = toControl(field, start);
   }
-  return { key: nextKey(), type, settings, performer: NOBODY, returnTo: null };
+  return {
+    key: nextKey(),
+    name: "",
+    type,
+    settings,
+    performer: NOBODY,
+    returnTo: null,
+  };
 }
 
 /** A saved definition's steps, to edit; `keys` name the steps already shown. */
@@ -239,12 +272,13 @@ export function draftOf(
   steps: readonly WorkflowStep[],
   keys: readonly string[] = steps.map(nextKey),
 ): DraftStep[] {
-  return steps.map(({ type, settings, performer, returnTo }, index) => {
+  return steps.map(({ name, type, settings, performer, returnTo }, index) => {
     const fields = new Map(
       fieldsOf(stepTypes, type)?.map((field) => [field.name, field]),
     );
     return {
       key: keys[index] as string,
+      name: name ?? "",
       type,
       settings: Object.fromEntries(
         Object.entries(settings).map(([name, value]) => {
@@ -289,15 +323,26 @@ function toPerformer({
   }
 }
 
+/**
+ * A name as the server takes it: one line. What is pasted may hold a tab or
+ * another character that cannot be seen, which nobody could put right.
+ */
+const oneLine = (text: string) =>
+  text
+    .toWellFormed()
+    .replace(/[\p{Cc}\u2028\u2029]+/gu, " ")
+    .trim();
+
 /** The draft as a save sends it. */
 export function toInput(
   stepTypes: readonly WorkflowStepTypeInfo[],
   steps: readonly DraftStep[],
 ): WorkflowStepInput[] {
-  return steps.map(({ type, settings, performer, returnTo }) => {
+  return steps.map(({ name, type, settings, performer, returnTo }) => {
     const declared = stepTypes.find((one) => one.type === type);
     const place = steps.findIndex(({ key }) => key === returnTo) + 1;
     return {
+      name: oneLine(name) || null,
       type,
       // Only what the type declares now; all of it while the type is gone.
       settings: declared

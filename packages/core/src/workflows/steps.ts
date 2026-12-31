@@ -1,6 +1,7 @@
 import {
   type StepSettingsSchema,
   stepSettingsProblems,
+  workStepSettings,
 } from "@mediaapp/shared";
 import type { ModuleContext } from "../modules/manifest.ts";
 
@@ -28,7 +29,7 @@ interface StepTypeFields {
   /** Lower-case kebab, unique in the module, never changes. */
   readonly id: string;
   /**
-   * The message with its name, such as `projects.steps.free`: a key that
+   * The message with its name, such as `mam.steps.catalogue`: a key that
    * starts with `<module-id>.`, in the web package's messages in both
    * languages.
    */
@@ -72,10 +73,14 @@ export function defineWorkflowStep<const S extends WorkflowStepType>(
   return step;
 }
 
+/** The step of core's own for work done outside the app. */
+export const WORK_STEP = "core/work";
+
 /**
  * Core's own step types (module contract, section 14): `core/create` is the
- * first step of every workflow, and `core/approve` the approval. The web app
- * has their names.
+ * first step of every workflow, `core/work` is work done outside the app, which
+ * a person reports as done, and `core/approve` the approval. The web app has
+ * their names.
  */
 export const CORE_WORKFLOW_STEPS: readonly WorkflowStepType[] = [
   defineWorkflowStep({
@@ -83,6 +88,13 @@ export const CORE_WORKFLOW_STEPS: readonly WorkflowStepType[] = [
     name: "app.workflow.step.create",
     performedBy: "person",
     outcomes: ["created"],
+  }),
+  defineWorkflowStep({
+    id: "work",
+    name: "app.workflow.step.work",
+    performedBy: "person",
+    settings: workStepSettings,
+    outcomes: ["done"],
   }),
   defineWorkflowStep({
     id: "approve",

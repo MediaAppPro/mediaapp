@@ -1599,6 +1599,8 @@ export const workflowSteps = coreSchema
       position: integer("position").notNull(),
       /** The full name, `<module-id>/<step>` or `core/<step>`. */
       stepType: text("step_type").notNull(),
+      /** The step's own name; null when it goes by its type's. */
+      name: text("name"),
       settings: jsonb("settings").$type<Record<string, unknown>>().notNull(),
       /** Null for a step the system does. */
       performer: text("performer", { enum: WORKFLOW_PERFORMERS }),
@@ -1631,6 +1633,10 @@ export const workflowSteps = coreSchema
         foreignColumns: [team.orgId, team.id],
       }),
       check("workflow_steps_position", sql`${table.position} >= 1`),
+      check(
+        "workflow_steps_name",
+        sql`char_length(${table.name}) between 1 and 100`,
+      ),
       check(
         "workflow_steps_settings",
         sql`jsonb_typeof(${table.settings}) = 'object'`,
@@ -2000,10 +2006,11 @@ export const workflowStepsView = coreSchema
     holderId: uuid("holder_id"),
     teamId: uuid("team_id"),
     enteredAt: timestamp("entered_at", { withTimezone: true }).notNull(),
+    stepName: text("step_name"),
   })
   .with({ securityInvoker: true })
   .as(
-    sql`select o.org_id, o.id, o.item_id, s.step_type, o.position, o.state, case when o.state = 'claimed' then o.assignee_id end as holder_id, case when o.state = 'waiting' and s.performer = 'team' then s.team_id end as team_id, o.entered_at from core.workflow_run_steps o cross join lateral (select r.definition_id, r.version from core.workflow_runs r where r.org_id = o.org_id and r.id = o.run_id offset 0) r cross join lateral (select s.step_type, s.performer, s.team_id from core.workflow_steps s where s.org_id = o.org_id and s.definition_id = r.definition_id and s.version = r.version and s.position = o.position offset 0) s cross join lateral (select 1 from core.items i where i.org_id = o.org_id and i.id = o.item_id and i.trashed_at is null offset 0) i where o.finished_at is null`,
+    sql`select o.org_id, o.id, o.item_id, s.step_type, o.position, o.state, case when o.state = 'claimed' then o.assignee_id end as holder_id, case when o.state = 'waiting' and s.performer = 'team' then s.team_id end as team_id, o.entered_at, s.name as step_name from core.workflow_run_steps o cross join lateral (select r.definition_id, r.version from core.workflow_runs r where r.org_id = o.org_id and r.id = o.run_id offset 0) r cross join lateral (select s.step_type, s.name, s.performer, s.team_id from core.workflow_steps s where s.org_id = o.org_id and s.definition_id = r.definition_id and s.version = r.version and s.position = o.position offset 0) s cross join lateral (select 1 from core.items i where i.org_id = o.org_id and i.id = o.item_id and i.trashed_at is null offset 0) i where o.finished_at is null`,
   );
 
 /** What happened to a step, and what its history row says besides. */

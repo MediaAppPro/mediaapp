@@ -423,6 +423,7 @@ describe("what modules read of running workflows", () => {
         "holder_id",
         "team_id",
         "entered_at",
+        "step_name",
       ]);
       const waiting = {
         org_id: orgA,
@@ -433,6 +434,7 @@ describe("what modules read of running workflows", () => {
         state: "waiting",
         holder_id: null,
         team_id: team,
+        step_name: null,
       };
       expect(row).toMatchObject(waiting);
       const [{ entered_at }] = (await readAs(
