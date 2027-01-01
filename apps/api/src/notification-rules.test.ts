@@ -452,9 +452,6 @@ describe("the organization's rules for notifications", () => {
   it("stay in their organization", async () => {
     await setRule("off");
     await choose(ana, true, CHANGED);
-    await done("PUT", "/api/notifications/email-frequency", ana, {
-      emailFrequency: "weekly",
-    });
     await workIn(orgB);
     try {
       const { types } = await done("GET", RULES, ana);
@@ -464,7 +461,6 @@ describe("the organization's rules for notifications", () => {
         enabled: false,
         fixed: false,
       });
-      expect((await done("GET", TYPES, ana)).emailFrequency).toBe("each");
       await send([ana], { orgId: orgB });
       expect(await received([ana], orgB)).toEqual([1]);
     } finally {
@@ -554,25 +550,35 @@ describe("the organization's rules for notifications", () => {
   describe("how email reaches a person", () => {
     const FREQUENCY = "/api/notifications/email-frequency";
 
-    it("is one for each until they choose a summary", async () => {
-      const chosen = async (person: Person) =>
-        (await done("GET", TYPES, person)).emailFrequency as string;
-      expect(await chosen(plain)).toBe("each");
-      for (const emailFrequency of ["daily", "weekly", "each", "daily"]) {
-        expect(await done("PUT", FREQUENCY, plain, { emailFrequency })).toEqual(
-          { emailFrequency },
-        );
-        expect(await chosen(plain)).toBe(emailFrequency);
+    /** A summary, chosen while summaries could be. */
+    const chose = (person: Person, frequency: string) =>
+      asUser(person, (tx) =>
+        tx.execute(
+          sql`insert into core.notification_email_choices (org_id, user_id, frequency) values (${orgA}, ${person.id}, ${frequency})
+              on conflict (org_id, user_id) do update set frequency = excluded.frequency`,
+        ),
+      );
+
+    it("is one for each, also for who chose a summary before", async () => {
+      const shown = async () =>
+        (await done("GET", TYPES, plain)).emailFrequency as string;
+      expect(await shown()).toBe("each");
+      for (const frequency of ["daily", "weekly"]) {
+        await chose(plain, frequency);
+        expect(await shown()).toBe("each");
       }
-      expect(await chosen(chosenOn)).toBe("each");
-      const hourly = await call("PUT", FREQUENCY, plain, {
-        emailFrequency: "hourly",
-      });
-      expect(hourly.statusCode).toBe(400);
+      expect(
+        await done("PUT", FREQUENCY, plain, { emailFrequency: "each" }),
+      ).toEqual({ emailFrequency: "each" });
+      // No summary can be chosen until there are any.
+      for (const emailFrequency of ["daily", "weekly", "hourly"]) {
+        const refused = await call("PUT", FREQUENCY, plain, { emailFrequency });
+        expect(refused.statusCode).toBe(400);
+      }
     });
 
     it("is theirs alone, for an owner too", async () => {
-      await done("PUT", FREQUENCY, plain, { emailFrequency: "daily" });
+      await chose(plain, "daily");
       await asUser(ana, async (tx) => {
         const read = await tx.execute(
           sql`select 1 from core.notification_email_choices`,

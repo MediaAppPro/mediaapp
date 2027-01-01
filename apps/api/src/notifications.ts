@@ -34,6 +34,8 @@ export function registerNotifications(
   const routes = app.withTypeProvider<ZodTypeProvider>();
   const s = notificationRoutes;
   const { db, notificationChannels: channels } = services;
+  // Read at startup, like the rest of the environment.
+  const emailConfigured = services.email?.transport !== undefined;
   const trustedOrigin = {
     preValidation: (request: FastifyRequest) => access.checkOrigin(request),
   };
@@ -103,12 +105,13 @@ export function registerNotifications(
   routes.route({
     ...s.listNotificationTypes,
     async handler(request) {
-      return listNotificationSettings(
+      const settings = await listNotificationSettings(
         db,
         registry,
         await recipient(request),
         channels,
       );
+      return { ...settings, emailConfigured };
     },
   });
 
@@ -143,7 +146,14 @@ export function registerNotifications(
     ...s.listNotificationRules,
     async handler(request) {
       const { orgId, userId } = await recipient(request);
-      return listNotificationRules(db, registry, orgId, userId, channels);
+      const rules = await listNotificationRules(
+        db,
+        registry,
+        orgId,
+        userId,
+        channels,
+      );
+      return { ...rules, emailConfigured };
     },
   });
 

@@ -105,7 +105,11 @@ const runtime = createModuleRuntime({
   errorReporter,
   email: {
     service: email,
-    kinds: coreEmailKinds({ db: database.db, publicUrl }),
+    kinds: coreEmailKinds({
+      db: database.db,
+      publicUrl,
+      registry: app.modules,
+    }),
   },
   ...(process.env["NODE_ENV"] === "production"
     ? {}

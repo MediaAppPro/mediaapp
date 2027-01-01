@@ -15,6 +15,7 @@ import {
   EMAIL_SEND_JOB,
   EmailDeliveryBusy,
   type EmailKinds,
+  type EmailSendData,
   failQueuedEmail,
   sendQueuedEmail,
 } from "../email/send.ts";
@@ -26,6 +27,7 @@ import {
 } from "../error-reporting/reporter.ts";
 import { ITEMS_INDEX_JOB } from "../items/common.ts";
 import { indexItems } from "../items/jobs.ts";
+import { NOTIFICATION_EMAIL } from "../email/notification.ts";
 import {
   NOTIFICATION_DELIVERY_JOB,
   deliverNotification,
@@ -75,14 +77,17 @@ export interface ModuleRuntimeOptions {
   pollMs?: number;
   /** Rows the relay claims at a time. Defaults to 100. */
   batchSize?: number;
-  /** Jobs each worker runs at once. Defaults to 10. */
+  /**
+   * Jobs each worker runs at once. Defaults to 10; the worker of notification
+   * emails runs 5 at most.
+   */
   concurrency?: number;
   /** Passed to every handler's `ctx`; see `createModuleContext`. */
   slowTransactionMs?: number;
   /**
    * The install's email and the kinds of email core sends, for the
-   * `core.email-send` job. Without a transport, queued emails fail as
-   * `error.email.not_configured`.
+   * `core.email-send` job. Without a transport, notifications queue no email,
+   * and emails queued before fail as `error.email.not_configured`.
    */
   email?: { service?: EmailService | undefined; kinds?: EmailKinds };
   /** Where failed jobs and relay errors are reported. Defaults to none. */
@@ -132,6 +137,13 @@ export const EMAIL_JOB_OPTIONS: JobsOptions = {
   backoff: { type: "exponential", delay: EMAIL_FIRST_RETRY_MS },
 };
 
+/** Notification emails sent at once. */
+const NOTIFICATION_EMAILS_AT_ONCE = 5;
+
+const isNotificationEmail = ({ name, data }: QueuedJob): boolean =>
+  name === EMAIL_SEND_JOB &&
+  (data as EmailSendData).type === NOTIFICATION_EMAIL;
+
 /** Core's jobs that leave something to mark as failed. */
 const GIVEN_UP_JOBS: ReadonlySet<string> = new Set([
   EMAIL_SEND_JOB,
@@ -171,6 +183,13 @@ export function createModuleRuntime({
 }: ModuleRuntimeOptions): ModuleRuntime {
   const events = new Queue<Delivery>("events", { connection, prefix });
   const jobs = new Queue<QueuedJob>("jobs", { connection, prefix });
+  // One change can notify hundreds of people. Their emails have a queue and a
+  // worker of their own, so that a slow mail server holds up neither the
+  // inbox nor any other job (#202).
+  const notificationEmails = new Queue<QueuedJob>("notification-emails", {
+    connection,
+    prefix,
+  });
 
   const subscribers = new Map<string, string[]>();
   for (const manifest of registry.modules) {
@@ -249,7 +268,9 @@ export function createModuleRuntime({
     // 2. Hand them to BullMQ with no transaction open. The outbox id is the
     // job id, so a row relayed twice is added once.
     const deliveries = [];
-    const runs = [];
+    type Run = { name: string; data: QueuedJob; opts: JobsOptions };
+    const runs: Run[] = [];
+    const emails: Run[] = [];
     for (const row of claimed) {
       if (row.kind === "event") {
         const event = row.body as EventEnvelope;
@@ -262,7 +283,7 @@ export function createModuleRuntime({
         }
       } else {
         const job = row.body as QueuedJob;
-        runs.push({
+        (isNotificationEmail(job) ? emails : runs).push({
           name: job.name,
           data: job,
           opts: {
@@ -274,6 +295,7 @@ export function createModuleRuntime({
     }
     if (deliveries.length > 0) await events.addBulk(deliveries);
     if (runs.length > 0) await jobs.addBulk(runs);
+    if (emails.length > 0) await notificationEmails.addBulk(emails);
 
     // 3. Delete them in a second transaction.
     await asRelay(services.db, (tx) =>
@@ -362,7 +384,11 @@ export function createModuleRuntime({
       return;
     }
     if (queued.name === NOTIFICATION_DELIVERY_JOB) {
-      await deliverNotification(services, registry, queued);
+      await deliverNotification(
+        { ...services, email: email?.service },
+        registry,
+        queued,
+      );
       return;
     }
     if (queued.name === WORKFLOW_STEP_JOB) {
@@ -458,10 +484,12 @@ export function createModuleRuntime({
   }
 
   async function readGivenUp(): Promise<void> {
-    for (let start = 0; !stopped; start += FAILED_PAGE) {
-      const failed = await jobs.getFailed(start, start + FAILED_PAGE - 1);
-      for (const job of failed) noteGivenUp(job);
-      if (failed.length < FAILED_PAGE) return;
+    for (const queue of [jobs, notificationEmails]) {
+      for (let start = 0; !stopped; start += FAILED_PAGE) {
+        const failed = await queue.getFailed(start, start + FAILED_PAGE - 1);
+        for (const job of failed) noteGivenUp(job);
+        if (failed.length < FAILED_PAGE) break;
+      }
     }
   }
 
@@ -510,6 +538,11 @@ export function createModuleRuntime({
           concurrency,
         }),
         new Worker<QueuedJob>("jobs", run, { connection, prefix, concurrency }),
+        new Worker<QueuedJob>(notificationEmails.name, run, {
+          connection,
+          prefix,
+          concurrency: Math.min(concurrency, NOTIFICATION_EMAILS_AT_ONCE),
+        }),
       ];
       for (const worker of workers) {
         const report = reportJobFailures(errorReporter, worker.name);
@@ -543,7 +576,9 @@ export function createModuleRuntime({
       clearTimeout(timer);
       await relaying;
       await Promise.all(workers.map((worker) => worker.close()));
-      await Promise.all([events.close(), jobs.close()]);
+      await Promise.all(
+        [events, jobs, notificationEmails].map((queue) => queue.close()),
+      );
     },
   };
 }

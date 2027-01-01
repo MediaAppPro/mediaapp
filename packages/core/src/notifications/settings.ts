@@ -1,10 +1,12 @@
 // What people are notified about, by type and channel (#202): the
 // organization's rules, which its owners and admins set, and each person's
 // own choices where a rule allows one.
-import type {
-  ChannelSetting,
-  EmailFrequency,
-  NotificationRule,
+import {
+  type ChannelSetting,
+  type EmailFrequency,
+  type NotificationRule,
+  OFFERED_EMAIL_FREQUENCIES,
+  type OfferedEmailFrequency,
 } from "@mediaapp/shared";
 import { and, eq, sql } from "drizzle-orm";
 import type { Database, Transaction } from "../db/client.ts";
@@ -211,8 +213,18 @@ export interface NotificationSettingsTable {
     moduleId: string;
     settings: Record<string, ChannelSetting>;
   }[];
-  emailFrequency: EmailFrequency;
+  /** How email reaches them now: one that is offered. */
+  emailFrequency: OfferedEmailFrequency;
 }
+
+/**
+ * What a choice means now (#202): one for a summary, made before summaries
+ * were sent, is kept and means an email for each until they are.
+ */
+const frequencyNow = (
+  chosen: EmailFrequency | undefined,
+): OfferedEmailFrequency =>
+  OFFERED_EMAIL_FREQUENCIES.find((offered) => offered === chosen) ?? "each";
 
 /** The person's settings, and which of them the organization decided. */
 export function listNotificationSettings(
@@ -263,7 +275,7 @@ export function listNotificationSettings(
           }),
         ),
       })),
-      emailFrequency: email?.frequency ?? "each",
+      emailFrequency: frequencyNow(email?.frequency),
     };
   });
 }
@@ -324,8 +336,8 @@ export function setNotificationPreference(
 export function setEmailFrequency(
   db: Database,
   recipient: Recipient,
-  frequency: EmailFrequency,
-): Promise<{ emailFrequency: EmailFrequency }> {
+  frequency: OfferedEmailFrequency,
+): Promise<{ emailFrequency: OfferedEmailFrequency }> {
   return asRecipient(db, recipient, async (tx) => {
     await tx
       .insert(notificationEmailChoices)

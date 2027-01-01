@@ -164,6 +164,8 @@ const typeRules: [
 /** The rules, as the server lists them for the organization. */
 export const notificationRules = {
   channels: ["inbox", "email"],
+  // The line that says so is on both pages.
+  emailConfigured: false,
   types: typeRules.map(([type, moduleId, inbox, email]) => ({
     type: `${moduleId}.${type}`,
     moduleId,
@@ -187,7 +189,8 @@ export const notificationSettings = {
       email: settingUnder(rules.email),
     },
   })),
-  emailFrequency: "daily" as const,
+  emailFrequency: "each" as const,
+  emailConfigured: notificationRules.emailConfigured,
 };
 
 export const mutes = [

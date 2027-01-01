@@ -70,7 +70,7 @@ export function wordsOf(locale: Locale, email: string) {
   return { text, html, plural };
 }
 
-/** The parts of a simple email: a heading, paragraphs and one button. */
+/** The parts of a simple email: a heading, paragraphs and a button. */
 export interface EmailLayout {
   locale: Locale;
   /** Already escaped, as are the other parts. */
@@ -78,7 +78,7 @@ export interface EmailLayout {
   heading: string;
   /** Paragraphs before the button. */
   intro: readonly string[];
-  action: { label: string; href: string };
+  action?: { label: string; href: string };
   /** Small paragraphs after the button. */
   notes: readonly string[];
 }
@@ -105,7 +105,11 @@ export function htmlEmail(layout: EmailLayout): string {
     `<div dir="${dir}" style="max-width: 560px; margin: 0 auto; padding: 32px 24px; background: #ffffff; border-radius: 8px; text-align: start;">`,
     `<h1 style="margin: 0 0 16px; font-size: 20px; line-height: 1.3; color: #1f1f1f;">${layout.heading}</h1>`,
     ...layout.intro.map((paragraph) => `<p style="${text}">${paragraph}</p>`),
-    `<p style="margin: 24px 0;"><a href="${layout.action.href}" style="display: inline-block; padding: 12px 20px; background: #1f1f1f; color: #ffffff; font-size: 16px; text-decoration: none; border-radius: 6px;">${layout.action.label}</a></p>`,
+    ...(layout.action
+      ? [
+          `<p style="margin: 24px 0;"><a href="${layout.action.href}" style="display: inline-block; padding: 12px 20px; background: #1f1f1f; color: #ffffff; font-size: 16px; text-decoration: none; border-radius: 6px;">${layout.action.label}</a></p>`,
+        ]
+      : []),
     ...layout.notes.map((paragraph) => `<p style="${small}">${paragraph}</p>`),
     "</div>",
     "</body>",
