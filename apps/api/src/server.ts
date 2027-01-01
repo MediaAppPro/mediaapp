@@ -117,11 +117,12 @@ const runtime = createModuleRuntime({
 });
 app.addHook("onClose", () => runtime.close());
 // Core's daily work, such as emptying the trash of items and deleting old
-// notifications and records of emails.
+// notifications and records of emails, and the summaries that are due.
 const dailyJobs = createDailyJobs({
   connection: queueConnection,
   jobs: coreDailyJobs(database.db, {
     emailRecordRetentionDays: env.emailRecordRetentionDays,
+    encryptionKey: env.encryptionKey,
   }),
   log: app.log,
   errorReporter,

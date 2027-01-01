@@ -1,11 +1,10 @@
-// Notifications by email (#202). The delivery job queues one for each person
-// the email channel reaches, in the transaction that fills the inbox; the
-// `core.email-send` job renders and sends it.
-import { createHash } from "node:crypto";
-import { LOCALES, ORGANIZATION_PARAM } from "@mediaapp/shared";
-import { type SQL, and, eq, sql } from "drizzle-orm";
+// Notifications by email (#202). In the transaction that fills the inbox, the
+// delivery job queues an email for each person the email channel reaches, or
+// keeps the notification for their next summary if they chose one. The
+// `core.email-send` job renders and sends the email.
+import { type EmailFrequency, LOCALES } from "@mediaapp/shared";
+import { type SQL, sql } from "drizzle-orm";
 import type { Database, Transaction } from "../db/client.ts";
-import { membership, organization } from "../db/schema.ts";
 import { isPlainAddress } from "../email/config.ts";
 import {
   NOTIFICATION_EMAIL,
@@ -21,11 +20,11 @@ import type { ModuleRegistry } from "../modules/registry.ts";
 import { languageFor } from "../organizations/settings.ts";
 import { workspaceLabels } from "../workspaces/access.ts";
 import type { NotificationDelivery } from "./delivery.ts";
+import { emailIdOf } from "./email-id.ts";
+import { SETTINGS_PATH, memberIn, organizationLink } from "./email-parts.ts";
 import { asRecipient, shownModules } from "./inbox.ts";
 import { type NotificationToRender, renderNotification } from "./render.ts";
-
-/** The page of a person's own notification settings in the web app. */
-const SETTINGS_PATH = "/account/notifications";
+import { addToSummaries } from "./summaries.ts";
 
 /**
  * What a queued email is about, and for whom. It travels sealed, so what it
@@ -36,28 +35,16 @@ interface QueuedNotification extends Omit<NotificationToRender, "workspace"> {
   workspaceId: string | null;
 }
 
-/**
- * The email's id: the same each time one source is delivered to one person,
- * so a delivery that runs again finds it queued. A UUID of version 8, made
- * from a hash.
- */
-function emailIdOf(sourceId: string, userId: string): string {
-  const bytes = createHash("sha256")
-    .update(`${NOTIFICATION_EMAIL}\0${sourceId}\0${userId}`)
-    .digest()
-    .subarray(0, 16);
-  bytes.writeUInt8((bytes.readUInt8(6) & 0x0f) | 0x80, 6);
-  bytes.writeUInt8((bytes.readUInt8(8) & 0x3f) | 0x80, 8);
-  return bytes
-    .toString("hex")
-    .replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, "$1-$2-$3-$4-$5");
-}
+/** The email about one source's notification to one person. */
+const emailOf = (sourceId: string, userId: string) =>
+  emailIdOf(NOTIFICATION_EMAIL, sourceId, userId);
 
 /**
  * Queues, in `tx`, an email for each member that `reached` (a condition on
  * `core.membership m`) selects, in their own language or else the
- * organization's. Nothing is queued for someone who has one for this source
- * already.
+ * organization's; for one who chose a summary, it goes in their next one
+ * instead. Someone who has either for this source already gets nothing more,
+ * whatever they have chosen since.
  */
 export async function queueNotificationEmails(
   tx: Transaction,
@@ -66,22 +53,52 @@ export async function queueNotificationEmails(
   delivery: NotificationDelivery,
   reached: SQL,
 ): Promise<void> {
+  const { sourceId, type, moduleId, actorId, params, target } = delivery;
+  // One run at a time for a source: between two, a person may have changed
+  // their choice, and the later must see what the earlier wrote.
+  await tx.execute(
+    sql`select pg_advisory_xact_lock(hashtextextended(${`core.notification-email:${sourceId}`}, 0))`,
+  );
   const { rows } = await tx.execute<{
     id: string;
     email: string;
     locale: string | null;
+    frequency: EmailFrequency;
   }>(sql`
-    select u.id::text as id, u.email, u.locale
+    select u.id::text as id, u.email, u.locale,
+           coalesce(c.frequency, 'each') as frequency
       from core.membership m
       join auth.user u on u.id = m.user_id
+      left join core.notification_email_choices c
+        on c.org_id = m.org_id and c.user_id = m.user_id
      where ${reached}
-     -- Two runs at once then wait for each other rather than deadlock.
+       and not exists (
+         select 1 from core.notification_summary_items i
+          where i.org_id = m.org_id and i.user_id = m.user_id
+            and i.source_id = ${sourceId})
      order by m.user_id`);
   // One address that email cannot be sent to must not hold up the others.
-  const people = rows.filter(({ email }) => isPlainAddress(email));
+  const reachable = rows.filter(({ email }) => isPlainAddress(email));
+  const people = reachable.filter(({ frequency }) => frequency === "each");
+  const later = reachable.flatMap(({ id, frequency }) =>
+    frequency === "each" ? [] : [{ id, frequency }],
+  );
+  if (later.length > 0) {
+    const ids = later.map(({ id }) => emailOf(sourceId, id));
+    const sent = await tx.execute<{ id: string }>(
+      sql`select id::text from core.email_deliveries
+           where id = any(${sql.param(ids)}::uuid[])`,
+    );
+    const already = new Set(sent.rows.map(({ id }) => id));
+    await addToSummaries(
+      tx,
+      orgId,
+      delivery,
+      later.filter(({ id }) => !already.has(emailOf(sourceId, id))),
+    );
+  }
   if (people.length === 0) return;
   const fallback = await languageFor(tx, orgId, null);
-  const { sourceId, type, moduleId, actorId, params, target } = delivery;
   await queueEmails(
     tx,
     encryptionKey,
@@ -96,7 +113,7 @@ export async function queueNotificationEmails(
         workspaceId: delivery.workspaceId ?? null,
       };
       return {
-        id: emailIdOf(sourceId, userId),
+        id: emailOf(sourceId, userId),
         orgId,
         type: NOTIFICATION_EMAIL,
         to: email,
@@ -120,14 +137,7 @@ export function notificationEmail(services: {
   publicUrl: string;
   registry: ModuleRegistry;
 }): EmailKind {
-  const { db, registry } = services;
-  // Each link names the organization: whoever opens it may be working in
-  // another of theirs.
-  const absolute = (path: string, orgId: string) => {
-    const url = new URL(path, services.publicUrl);
-    url.searchParams.set(ORGANIZATION_PARAM, orgId);
-    return url.href;
-  };
+  const { db, registry, publicUrl } = services;
   return {
     async render({ orgId, locale, secret }) {
       const withdrawn = () =>
@@ -138,13 +148,7 @@ export function notificationEmail(services: {
       ) as QueuedNotification;
       const recipient = { orgId, userId };
       const now = await asRecipient(db, recipient, async (tx) => {
-        const [member] = await tx
-          .select({ organizationName: organization.name })
-          .from(membership)
-          .innerJoin(organization, eq(organization.orgId, membership.orgId))
-          .where(
-            and(eq(membership.orgId, orgId), eq(membership.userId, userId)),
-          );
+        const member = await memberIn(tx, recipient);
         const modules = await shownModules(tx, registry, orgId);
         const labels = await workspaceLabels(
           tx,
@@ -169,8 +173,11 @@ export function notificationEmail(services: {
       return renderNotificationEmail(locale, {
         text: said.text,
         note: said.note,
-        link: said.link === null ? null : absolute(said.link, orgId),
-        settingsLink: absolute(SETTINGS_PATH, orgId),
+        link:
+          said.link === null
+            ? null
+            : organizationLink(publicUrl, said.link, orgId),
+        settingsLink: organizationLink(publicUrl, SETTINGS_PATH, orgId),
         organizationName: member.organizationName,
       });
     },

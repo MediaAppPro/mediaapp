@@ -64,6 +64,7 @@ export { deleteExpiredEmailRecords } from "./email/retention.ts";
 export { INVITATION_EMAIL } from "./email/invitation.ts";
 export { coreEmailKinds } from "./email/kinds.ts";
 export { NOTIFICATION_EMAIL } from "./email/notification.ts";
+export { NOTIFICATION_SUMMARY_EMAIL } from "./email/notification-summary.ts";
 export {
   EMAIL_ATTEMPTS,
   EMAIL_FIRST_RETRY_MS,
@@ -209,7 +210,12 @@ export {
   setEmailFrequency,
   setNotificationPreference,
   setNotificationRule,
+  setSummaryTimes,
 } from "./notifications/settings.ts";
+export {
+  SUMMARY_LISTED,
+  queueNotificationSummaries,
+} from "./notifications/summaries.ts";
 export { NOTIFICATION_CHANNELS } from "./notifications/channels.ts";
 export type { NotificationChannel } from "./notifications/channels.ts";
 export { CORE_NOTIFICATIONS } from "./notifications/core-types.ts";

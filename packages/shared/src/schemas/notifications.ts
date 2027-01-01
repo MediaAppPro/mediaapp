@@ -5,6 +5,7 @@
 import * as z from "zod";
 import { id, timestamp } from "./common.ts";
 import { moduleId } from "./modules.ts";
+import { timeZone } from "./organization.ts";
 import { defineRoutes } from "./routes.ts";
 import { workspaceLabel } from "./workspaces.ts";
 
@@ -171,15 +172,34 @@ export const NOTIFICATION_RULES = [
 export const notificationRule = z.enum(NOTIFICATION_RULES);
 export type NotificationRule = z.infer<typeof notificationRule>;
 
+/** The summaries there are. */
+export const SUMMARY_FREQUENCIES = ["daily", "weekly"] as const;
+export type SummaryFrequency = (typeof SUMMARY_FREQUENCIES)[number];
+
 /** How email reaches a person: one for each notification, or a summary. */
-export const EMAIL_FREQUENCIES = ["each", "daily", "weekly"] as const;
+export const EMAIL_FREQUENCIES = ["each", ...SUMMARY_FREQUENCIES] as const;
 export const emailFrequency = z.enum(EMAIL_FREQUENCIES);
 export type EmailFrequency = z.infer<typeof emailFrequency>;
 
-/** Those a person can choose now: summaries are not sent yet (#202). */
-export const OFFERED_EMAIL_FREQUENCIES = ["each"] as const;
-const offeredEmailFrequency = z.enum(OFFERED_EMAIL_FREQUENCIES);
-export type OfferedEmailFrequency = z.infer<typeof offeredEmailFrequency>;
+/** The hour summaries are sent at, on the clock of their time zone. */
+const summaryHour = z.number().int().min(0).max(23);
+/** The day of the weekly summary, as ISO 8601 counts: Monday is 1. */
+const summaryWeekday = z.number().int().min(1).max(7);
+
+/** When an organization's summaries are sent (#202). */
+export const notificationSummaryTimes = z.object({
+  hour: summaryHour,
+  timeZone: z.string(),
+  weekday: summaryWeekday,
+});
+export type NotificationSummaryTimes = z.infer<typeof notificationSummaryTimes>;
+
+/** When they are sent until an owner or admin sets it. */
+export const DEFAULT_SUMMARY_TIMES: NotificationSummaryTimes = {
+  hour: 8,
+  timeZone: "UTC",
+  weekday: 1,
+};
 
 /** Whether the install can send email at all; without it, nobody gets any. */
 const emailConfigured = z.boolean();
@@ -280,7 +300,7 @@ export const notificationRoutes = defineRoutes({
               settings: z.record(notificationChannel, channelSetting),
             }),
           ),
-          emailFrequency: offeredEmailFrequency,
+          emailFrequency,
           emailConfigured,
         }),
       },
@@ -302,8 +322,8 @@ export const notificationRoutes = defineRoutes({
     method: "PUT",
     url: "/api/notifications/email-frequency",
     schema: {
-      body: z.strictObject({ emailFrequency: offeredEmailFrequency }),
-      response: { 200: z.object({ emailFrequency: offeredEmailFrequency }) },
+      body: z.strictObject({ emailFrequency }),
+      response: { 200: z.object({ emailFrequency }) },
     },
   },
 
@@ -323,6 +343,7 @@ export const notificationRoutes = defineRoutes({
               rules: z.record(notificationChannel, notificationRule),
             }),
           ),
+          summaries: notificationSummaryTimes,
           emailConfigured,
         }),
       },
@@ -336,6 +357,21 @@ export const notificationRoutes = defineRoutes({
       params: typeInChannel,
       body: z.strictObject({ rule: notificationRule }),
       response: { 200: z.object({ rule: notificationRule }) },
+    },
+  },
+
+  // Each field is changed only when it is sent. An unknown time zone is
+  // refused with `error.organization.time_zone_invalid`.
+  setSummaryTimes: {
+    method: "PATCH",
+    url: "/api/organizations/current/notification-summaries",
+    schema: {
+      body: z.strictObject({
+        hour: summaryHour.optional(),
+        timeZone: timeZone.optional(),
+        weekday: summaryWeekday.optional(),
+      }),
+      response: { 200: notificationSummaryTimes },
     },
   },
 

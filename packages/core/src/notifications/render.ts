@@ -11,7 +11,7 @@ import {
   notificationNote,
   notificationText,
 } from "@mediaapp/shared";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import type { Database, Transaction } from "../db/client.ts";
 import { membership, organization, user, workspaces } from "../db/schema.ts";
 import type { ModuleRegistry } from "../modules/registry.ts";
@@ -48,71 +48,109 @@ function kindIn(
   return Object.hasOwn(types, name) ? types[name]?.kind : undefined;
 }
 
-/** The name of a member; undefined for someone who has left. */
-async function memberName(
+/** The names of those of `userIds` who are members, by id. */
+async function memberNames(
   tx: Transaction,
   orgId: string,
-  userId: string | null,
-): Promise<string | undefined> {
-  if (userId === null) return undefined;
-  const [row] = await tx
-    .select({ name: user.name })
+  userIds: Iterable<string | null>,
+): Promise<ReadonlyMap<string, string>> {
+  const ids = [...new Set(userIds)].filter((id) => id !== null);
+  if (ids.length === 0) return new Map();
+  const rows = await tx
+    .select({ id: user.id, name: user.name })
     .from(membership)
     .innerJoin(user, eq(user.id, membership.userId))
-    .where(and(eq(membership.orgId, orgId), eq(membership.userId, userId)));
-  return row?.name.trim() ? row.name : undefined;
+    .where(and(eq(membership.orgId, orgId), inArray(membership.userId, ids)));
+  return new Map(
+    rows.filter(({ name }) => name.trim()).map(({ id, name }) => [id, name]),
+  );
 }
 
 /**
- * A notification of the recipient's in one language. A type whose module is
- * off, or whose line cannot be made, gets a line that names the item, or else
- * the workspace or the organization; a key is never shown. Names are read as
- * the recipient may read them, so a workspace they cannot open is not named.
+ * The recipient's notifications in one language, in their order. A type
+ * whose module is off, or whose line cannot be made, gets a line that names
+ * the item, or else the workspace or the organization; a key is never shown.
+ * Names are read as the recipient may read them, so a workspace they cannot
+ * open is not named.
  */
-export function renderNotification(
+export function renderNotifications(
+  db: Database,
+  registry: ModuleRegistry,
+  recipient: Recipient,
+  notifications: readonly NotificationToRender[],
+  locale: Locale,
+): Promise<RenderedNotification[]> {
+  const { orgId } = recipient;
+  return asRecipient(db, recipient, async (tx) => {
+    const modules = await shownModules(tx, registry, orgId);
+    const numbers = new Set(
+      notifications.flatMap(({ workspace }) =>
+        workspace ? [workspace.number] : [],
+      ),
+    );
+    const named =
+      numbers.size === 0
+        ? []
+        : await tx
+            .select({
+              number: workspaces.number,
+              name: workspaces.name,
+              archivedAt: workspaces.archivedAt,
+            })
+            .from(workspaces)
+            .where(
+              and(
+                eq(workspaces.orgId, orgId),
+                inArray(workspaces.number, [...numbers]),
+              ),
+            );
+    const byNumber = new Map(named.map((one) => [one.number, one]));
+    const [own] = await tx
+      .select({ name: organization.name })
+      .from(organization)
+      .where(eq(organization.orgId, orgId));
+    const people = await memberNames(
+      tx,
+      orgId,
+      notifications.map(({ actorId }) => actorId),
+    );
+    return notifications.map((notification) => {
+      const { actorId, moduleId } = notification;
+      const kind = kindIn(registry, modules, notification);
+      const workspace = notification.workspace
+        ? byNumber.get(notification.workspace.number)
+        : undefined;
+      const link = notificationLink(kind, notification);
+      return {
+        text: notificationText(kind, notification, locale, {
+          actor: actorId === null ? undefined : people.get(actorId),
+          place: workspace?.name ?? own?.name,
+        }),
+        note: notificationNote(notification),
+        link:
+          link !== null && workspace && workspace.archivedAt === null
+            ? linkInWorkspace(link, moduleId, workspace.number)
+            : link,
+      };
+    });
+  });
+}
+
+/** `renderNotifications` for one. */
+export async function renderNotification(
   db: Database,
   registry: ModuleRegistry,
   recipient: Recipient,
   notification: NotificationToRender,
   locale: Locale,
 ): Promise<RenderedNotification> {
-  const { orgId } = recipient;
-  return asRecipient(db, recipient, async (tx) => {
-    const kind = kindIn(
-      registry,
-      await shownModules(tx, registry, orgId),
-      notification,
-    );
-    const [workspace] = notification.workspace
-      ? await tx
-          .select({
-            number: workspaces.number,
-            name: workspaces.name,
-            archivedAt: workspaces.archivedAt,
-          })
-          .from(workspaces)
-          .where(
-            and(
-              eq(workspaces.orgId, orgId),
-              eq(workspaces.number, notification.workspace.number),
-            ),
-          )
-      : [];
-    const [named] = await tx
-      .select({ name: organization.name })
-      .from(organization)
-      .where(eq(organization.orgId, orgId));
-    const link = notificationLink(kind, notification);
-    return {
-      text: notificationText(kind, notification, locale, {
-        actor: await memberName(tx, orgId, notification.actorId),
-        place: workspace?.name ?? named?.name,
-      }),
-      note: notificationNote(notification),
-      link:
-        link !== null && workspace && workspace.archivedAt === null
-          ? linkInWorkspace(link, notification.moduleId, workspace.number)
-          : link,
-    };
-  });
+  const [rendered] = await renderNotifications(
+    db,
+    registry,
+    recipient,
+    [notification],
+    locale,
+  );
+  if (!rendered) throw new Error("the notification was not rendered");
+  return rendered;
 }

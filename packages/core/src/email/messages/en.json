@@ -12,5 +12,13 @@
   "notification": {
     "action": "Open in MediaApp",
     "settings": "Your notification settings in {{organization}}"
+  },
+  "notification_summary": {
+    "daily": "Your daily summary from {{organization}}",
+    "weekly": "Your weekly summary from {{organization}}",
+    "more_one": "{{count}} more unread notification is in your inbox.",
+    "more_other": "{{count}} more unread notifications are in your inbox.",
+    "inbox": "Open the inbox",
+    "settings": "Your notification settings in {{organization}}"
   }
 }

@@ -15,6 +15,7 @@ import {
   pgPolicy,
   pgSchema,
   primaryKey,
+  smallint,
   text,
   timestamp,
   unique,
@@ -23,10 +24,13 @@ import {
 } from "drizzle-orm/pg-core";
 import {
   type AccessSubject,
+  DEFAULT_SUMMARY_TIMES,
   EMAIL_FREQUENCIES,
   type Locale,
   NOTIFICATION_RULES,
   type Role,
+  SUMMARY_FREQUENCIES,
+  TIME_ZONE_MAX,
 } from "@mediaapp/shared";
 import { EMAIL_RECORD_RETENTION } from "../email/retention-days.ts";
 import { user } from "./auth-schema.ts";
@@ -419,6 +423,12 @@ const ownRow = (table: { orgId: AnyColumn; userId: AnyColumn }) =>
  */
 const notificationDelivery = sql`current_setting('app.notification_delivery', true) = 'on'`;
 
+/**
+ * Set by the job that sends summaries when they are due (#202). It finds the
+ * organizations with something waiting, and then works in one at a time.
+ */
+const notificationSummaries = sql`current_setting('app.notification_summaries', true) = 'on'`;
+
 /** How long a notification is kept, read or not (#92, decision 2). */
 export const NOTIFICATION_RETENTION_DAYS = 90;
 
@@ -520,6 +530,11 @@ export const notifications = coreSchema
         for: "insert",
         withCheck: sql`${notificationDelivery} and ${table.orgId} = ${currentOrg}`,
       }),
+      // Whether what waits for a summary has been read.
+      pgPolicy("notifications_summaries_read", {
+        for: "select",
+        using: sql`${notificationSummaries} and ${table.orgId} = ${currentOrg}`,
+      }),
       pgPolicy("notifications_retention_read", {
         for: "select",
         using: notificationRetention(table.createdAt),
@@ -598,6 +613,153 @@ export const notificationEmailChoices = coreSchema
         for: "all",
         using: ownRow(table),
         withCheck: ownRow(table),
+      }),
+      pgPolicy("notification_email_choices_deliver", {
+        for: "select",
+        using: sql`${notificationDelivery} and ${table.orgId} = ${currentOrg}`,
+      }),
+    ],
+  )
+  .enableRLS();
+
+/**
+ * When an organization's summaries are sent (#202): the hour on the clock of
+ * a time zone, and the day of the weekly one. No row means
+ * `DEFAULT_SUMMARY_TIMES`. Everyone in the organization reads it; only
+ * owners, admins and core write it.
+ */
+export const notificationSummaryTimes = coreSchema
+  .table(
+    "notification_summary_times",
+    {
+      orgId: uuid("org_id")
+        .primaryKey()
+        .references(() => organization.orgId, { onDelete: "cascade" }),
+      hour: smallint("hour").notNull().default(DEFAULT_SUMMARY_TIMES.hour),
+      /** An IANA name, as `timeZoneName` gives it. */
+      timeZone: text("time_zone")
+        .notNull()
+        .default(DEFAULT_SUMMARY_TIMES.timeZone),
+      /** As ISO 8601 counts: Monday is 1. */
+      weekday: smallint("weekday")
+        .notNull()
+        .default(DEFAULT_SUMMARY_TIMES.weekday),
+      updatedAt: timestamp("updated_at", { withTimezone: true })
+        .notNull()
+        .defaultNow(),
+    },
+    (table) => [
+      check(
+        "notification_summary_times_hour",
+        sql`${table.hour} between 0 and 23`,
+      ),
+      check(
+        "notification_summary_times_time_zone",
+        sql`length(${table.timeZone}) between 1 and ${sql.raw(String(TIME_ZONE_MAX))}`,
+      ),
+      check(
+        "notification_summary_times_weekday",
+        sql`${table.weekday} between 1 and 7`,
+      ),
+      ...accessRulePolicies("notification_summary_times", table.orgId),
+    ],
+  )
+  .enableRLS();
+
+/**
+ * What waits for a person's next summary, and what the last ones held
+ * (#202): one row per notification that email reaches them with while they
+ * have a summary chosen. It holds what the notification says, because one
+ * that goes to email only is nowhere else. `email_id` is set once its
+ * summary is queued; the row is then kept for some days, so that a delivery
+ * that runs again finds it.
+ */
+export const notificationSummaryItems = coreSchema
+  .table(
+    "notification_summary_items",
+    {
+      orgId: uuid("org_id")
+        .notNull()
+        .references(() => organization.orgId, { onDelete: "cascade" }),
+      /** The recipient. */
+      userId: uuid("user_id")
+        .notNull()
+        .references(() => user.id, { onDelete: "cascade" }),
+      /** What caused it, as in `notifications`. */
+      sourceId: uuid("source_id").notNull(),
+      /** The summary it goes out in, whatever the person chooses later. */
+      frequency: text("frequency", { enum: SUMMARY_FREQUENCIES }).notNull(),
+      type: text("type").notNull(),
+      moduleId: text("module_id").notNull(),
+      actorId: uuid("actor_id").references(() => user.id, {
+        onDelete: "set null",
+      }),
+      params: jsonb("params").$type<Record<string, unknown>>().notNull(),
+      target: jsonb("target").$type<{
+        route: string;
+        params: Record<string, unknown>;
+      }>(),
+      workspaceId: uuid("workspace_id"),
+      createdAt: timestamp("created_at", { withTimezone: true })
+        .notNull()
+        .defaultNow(),
+      emailId: uuid("email_id").references(
+        (): AnyPgColumn => emailDelivery.id,
+        { onDelete: "cascade" },
+      ),
+    },
+    (table) => [
+      primaryKey({ columns: [table.userId, table.sourceId] }),
+      index("notification_summary_items_waiting_idx")
+        .on(table.orgId, table.frequency, table.createdAt)
+        .where(sql`${table.emailId} is null`),
+      index("notification_summary_items_email_idx").on(table.emailId),
+      foreignKey({
+        name: "notification_summary_items_workspace_fk",
+        columns: [table.orgId, table.workspaceId],
+        foreignColumns: [workspaces.orgId, workspaces.id],
+      }),
+      check(
+        "notification_summary_items_frequency",
+        sql`${table.frequency} in ('daily', 'weekly')`,
+      ),
+      check(
+        "notification_summary_items_type",
+        sql`length(${table.type}) <= 128`,
+      ),
+      check(
+        "notification_summary_items_params",
+        sql`jsonb_typeof(${table.params}) = 'object' and octet_length(${table.params}::text) <= 8192`,
+      ),
+      check(
+        "notification_summary_items_target",
+        sql`${table.target} is null or octet_length(${table.target}::text) <= 2048`,
+      ),
+      // The email is made as its recipient.
+      pgPolicy("notification_summary_items_own", {
+        for: "select",
+        using: ownRow(table),
+      }),
+      pgPolicy("notification_summary_items_deliver_read", {
+        for: "select",
+        using: sql`${notificationDelivery} and ${table.orgId} = ${currentOrg}`,
+      }),
+      pgPolicy("notification_summary_items_deliver", {
+        for: "insert",
+        withCheck: sql`${notificationDelivery} and ${table.orgId} = ${currentOrg}`,
+      }),
+      pgPolicy("notification_summary_items_find", {
+        for: "select",
+        using: notificationSummaries,
+      }),
+      pgPolicy("notification_summary_items_queue", {
+        for: "update",
+        using: sql`${notificationSummaries} and ${table.orgId} = ${currentOrg}`,
+        withCheck: sql`${notificationSummaries} and ${table.orgId} = ${currentOrg}`,
+      }),
+      pgPolicy("notification_summary_items_remove", {
+        for: "delete",
+        using: sql`${notificationSummaries} and ${table.orgId} = ${currentOrg}`,
       }),
     ],
   )

@@ -128,6 +128,9 @@ export function hasWorkspaceForm(
  *   The row belongs to its recipient, who keeps it after losing access to
  *   that workspace; the inbox then names no workspace (`workspaceHidden`).
  *   Delivery already left out everyone who could not open it.
+ * - `notification_summary_items`: the workspace a notification that waits for
+ *   a summary is about (#202). Like an inbox row, it belongs to its
+ *   recipient; the summary leaves out what they can no longer open.
  * - `invitation`: the workspace a person joins on acceptance. An
  *   invitation is the organization's, read and written only by those who
  *   manage its members, before the person belongs to any workspace.
@@ -142,6 +145,7 @@ export const CORE_WORKSPACE_POLICY_EXEMPT: readonly string[] = [
   "items",
   "item_history",
   "notifications",
+  "notification_summary_items",
   "invitation",
 ];
 

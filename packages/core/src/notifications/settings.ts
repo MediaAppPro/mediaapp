@@ -3,10 +3,10 @@
 // own choices where a rule allows one.
 import {
   type ChannelSetting,
+  DEFAULT_SUMMARY_TIMES,
   type EmailFrequency,
   type NotificationRule,
-  OFFERED_EMAIL_FREQUENCIES,
-  type OfferedEmailFrequency,
+  type NotificationSummaryTimes,
 } from "@mediaapp/shared";
 import { and, eq, sql } from "drizzle-orm";
 import type { Database, Transaction } from "../db/client.ts";
@@ -14,10 +14,12 @@ import {
   notificationEmailChoices,
   notificationPreferences,
   notificationRules,
+  notificationSummaryTimes,
 } from "../db/schema.ts";
 import { CoreError } from "../errors.ts";
 import type { NotificationTypeDeclaration } from "../modules/manifest.ts";
 import type { ModuleRegistry } from "../modules/registry.ts";
+import { timeZoneName } from "../organizations/settings.ts";
 import { asAccessAdministrator } from "../workspaces/access.ts";
 import {
   NOTIFICATION_CHANNELS,
@@ -119,6 +121,22 @@ export async function notificationRuleFor(
   return row?.rule ?? channel.startsAt(declaration);
 }
 
+/** When the organization's summaries are sent. `tx` is scoped to it. */
+export async function summaryTimesOf(
+  tx: Transaction,
+  orgId: string,
+): Promise<NotificationSummaryTimes> {
+  const [row] = await tx
+    .select({
+      hour: notificationSummaryTimes.hour,
+      timeZone: notificationSummaryTimes.timeZone,
+      weekday: notificationSummaryTimes.weekday,
+    })
+    .from(notificationSummaryTimes)
+    .where(eq(notificationSummaryTimes.orgId, orgId));
+  return row ?? DEFAULT_SUMMARY_TIMES;
+}
+
 /** One type in one channel. */
 export interface NotificationCell {
   /** The full key, `<module-id>.<type>`. */
@@ -134,6 +152,8 @@ export interface NotificationRulesTable {
     moduleId: string;
     rules: Record<string, NotificationRule>;
   }[];
+  /** When the organization's summaries are sent. */
+  summaries: NotificationSummaryTimes;
 }
 
 /** The rules, for `actorId`, who must be an owner or admin. */
@@ -159,6 +179,7 @@ export function listNotificationRules(
           ]),
         ),
       })),
+      summaries: await summaryTimesOf(tx, orgId),
     };
   });
 }
@@ -195,6 +216,55 @@ export function setNotificationRule(
   });
 }
 
+/**
+ * Changes when the organization's summaries are sent, by `actorId`, who must
+ * be an owner or admin: the fields that are given, and no other. The time
+ * zone is kept as `timeZoneName` gives it; an unknown one is refused with
+ * `error.organization.time_zone_invalid`, and so is one that only the runtime
+ * knows: PostgreSQL works out when a summary is due.
+ */
+export function setSummaryTimes(
+  db: Database,
+  orgId: string,
+  actorId: string,
+  changes: {
+    hour?: number | undefined;
+    timeZone?: string | undefined;
+    weekday?: number | undefined;
+  },
+): Promise<NotificationSummaryTimes> {
+  return asAccessAdministrator(db, orgId, actorId, async (tx) => {
+    const { hour, weekday } = changes;
+    const timeZone =
+      changes.timeZone === undefined
+        ? undefined
+        : timeZoneName(changes.timeZone);
+    if (changes.timeZone !== undefined) {
+      const known = await tx.execute(
+        sql`select 1 from pg_timezone_names where name = ${timeZone ?? null}`,
+      );
+      if (known.rows.length === 0) {
+        throw new CoreError("error.organization.time_zone_invalid", 400);
+      }
+    }
+    const set = {
+      ...(hour === undefined ? {} : { hour }),
+      ...(timeZone === undefined ? {} : { timeZone }),
+      ...(weekday === undefined ? {} : { weekday }),
+    };
+    if (Object.keys(set).length > 0) {
+      await tx
+        .insert(notificationSummaryTimes)
+        .values({ orgId, ...set })
+        .onConflictDoUpdate({
+          target: notificationSummaryTimes.orgId,
+          set: { ...set, updatedAt: sql`now()` },
+        });
+    }
+    return summaryTimesOf(tx, orgId);
+  });
+}
+
 /** What a person gets under `rule`, given their own choice, if any. */
 const settingOf = (
   rule: NotificationRule,
@@ -213,18 +283,9 @@ export interface NotificationSettingsTable {
     moduleId: string;
     settings: Record<string, ChannelSetting>;
   }[];
-  /** How email reaches them now: one that is offered. */
-  emailFrequency: OfferedEmailFrequency;
+  /** How email reaches them. */
+  emailFrequency: EmailFrequency;
 }
-
-/**
- * What a choice means now (#202): one for a summary, made before summaries
- * were sent, is kept and means an email for each until they are.
- */
-const frequencyNow = (
-  chosen: EmailFrequency | undefined,
-): OfferedEmailFrequency =>
-  OFFERED_EMAIL_FREQUENCIES.find((offered) => offered === chosen) ?? "each";
 
 /** The person's settings, and which of them the organization decided. */
 export function listNotificationSettings(
@@ -275,7 +336,7 @@ export function listNotificationSettings(
           }),
         ),
       })),
-      emailFrequency: frequencyNow(email?.frequency),
+      emailFrequency: email?.frequency ?? "each",
     };
   });
 }
@@ -336,8 +397,8 @@ export function setNotificationPreference(
 export function setEmailFrequency(
   db: Database,
   recipient: Recipient,
-  frequency: OfferedEmailFrequency,
-): Promise<{ emailFrequency: OfferedEmailFrequency }> {
+  frequency: EmailFrequency,
+): Promise<{ emailFrequency: EmailFrequency }> {
   return asRecipient(db, recipient, async (tx) => {
     await tx
       .insert(notificationEmailChoices)

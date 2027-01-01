@@ -4,8 +4,8 @@ description: Setting up outgoing email, what works without it, and how to check 
 ---
 
 MediaApp sends email through a mail server (SMTP) of your choice. It is set
-once for the whole install, in the environment. It sends invitations, an
-email for each notification, and the test email.
+once for the whole install, in the environment. It sends invitations,
+notifications, one by one or summed up, and the test email.
 
 Email is optional. Set both variables to turn it on:
 
@@ -88,6 +88,18 @@ email.
   their organizations is asked before MediaApp switches, because that changes
   all their open tabs. Someone who is not a member is told so, and sees nothing
   of it.
+
+Someone who chose a summary gets one email for the day or the week instead,
+[at the hour the organization set](/docs/inbox#when-summaries-are-sent):
+
+- It holds the notifications of that time that they have not read, and those
+  that go to email only. Nothing is sent when there are none.
+- They are listed by day, newest first, each with its link. Of those in the
+  inbox, it lists the newest, up to 100 notifications in all, and says how many
+  more are there. Those that go to email only are always all listed.
+- What they read, and what they can no longer open, before the email goes out
+  is left out.
+- After a time when the server was down, it is sent once the server is back.
 
 A change that concerns many people sends one email to each, up to five at a
 time. They have a queue of their own, so invitations and the inbox do not wait

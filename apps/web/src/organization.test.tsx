@@ -42,7 +42,7 @@ import {
   matchingZones,
   timeZones,
   zoneLabel,
-} from "./pages/organization.tsx";
+} from "./pages/time-zone-choice.tsx";
 import { createAppRouter } from "./router.tsx";
 
 const ORG = "0198f2c4-7b8e-7a51-9b3c-2f4d6e8a0c12";

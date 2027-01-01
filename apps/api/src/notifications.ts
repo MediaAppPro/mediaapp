@@ -14,6 +14,7 @@ import {
   setEmailFrequency,
   setNotificationPreference,
   setNotificationRule,
+  setSummaryTimes,
 } from "@mediaapp/core/host";
 import { notificationRoutes } from "@mediaapp/shared";
 import type { FastifyInstance, FastifyRequest } from "fastify";
@@ -171,6 +172,15 @@ export function registerNotifications(
         request.body.rule,
         channels,
       );
+    },
+  });
+
+  routes.route({
+    ...s.setSummaryTimes,
+    ...trustedOrigin,
+    async handler(request) {
+      const { orgId, userId } = await recipient(request);
+      return setSummaryTimes(db, orgId, userId, request.body);
     },
   });
 

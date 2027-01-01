@@ -86,6 +86,29 @@ describe("daily jobs", () => {
     }
   });
 
+  it("runs one that says so every quarter of an hour", async () => {
+    const often = createDailyJobs({
+      connection,
+      prefix,
+      log: quietLog,
+      jobs: [
+        {
+          name: "core.often",
+          at: "every quarter of an hour",
+          run: async () => undefined,
+        },
+      ],
+    });
+    try {
+      await often.start();
+      expect(await queue.getJobSchedulers()).toMatchObject([
+        { key: "core.often", pattern: "*/15 * * * *", tz: "UTC" },
+      ]);
+    } finally {
+      await often.close();
+    }
+  });
+
   it("refuses a time that is not HH:MM", () => {
     expect(() =>
       createDailyJobs({

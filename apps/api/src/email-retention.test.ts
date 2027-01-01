@@ -10,6 +10,7 @@ import {
 } from "@mediaapp/core/host";
 import { sql } from "drizzle-orm";
 import {
+  TEST_KEY,
   type TestDatabase,
   createTestDatabase,
   insertBareOrganization,
@@ -146,9 +147,10 @@ describe("the retention of email records", () => {
   it("is a daily job with the install's number of days", async () => {
     await insertAged(31);
     const young = await insertAged(29);
-    const job = coreDailyJobs(db(), { emailRecordRetentionDays: 30 }).find(
-      ({ name }) => name === "core.email-record-retention",
-    );
+    const job = coreDailyJobs(db(), {
+      emailRecordRetentionDays: 30,
+      encryptionKey: TEST_KEY,
+    }).find(({ name }) => name === "core.email-record-retention");
     expect(await job?.run()).toBe(1);
     expect(await kept()).toEqual([young]);
   });

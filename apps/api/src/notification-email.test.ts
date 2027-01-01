@@ -427,17 +427,6 @@ describe("an email for each notification", () => {
       expect(await reached([person])).toEqual([true]);
     });
 
-    it("whoever chose a summary, as one for each", async () => {
-      const person = await addPerson("daily");
-      await asPerson(
-        person,
-        sql`insert into core.notification_email_choices (org_id, user_id, frequency) values (${orgA}, ${person.id}, 'daily')`,
-      );
-      await deliver(jobTo([person]));
-      await deliver(jobTo([person]));
-      expect(await sendAll()).toHaveLength(2);
-    });
-
     it("the others when one address cannot be sent to", async () => {
       const broken = await addPerson("broken");
       await db().execute(
