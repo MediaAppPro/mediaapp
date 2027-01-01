@@ -66,6 +66,44 @@ describe("loadEnv", () => {
     });
   });
 
+  describe("EMAIL_RECORD_RETENTION_DAYS", () => {
+    const daysOf = (value: string) =>
+      loadEnv({ ...valid, EMAIL_RECORD_RETENTION_DAYS: value })
+        .emailRecordRetentionDays;
+
+    it("is 90 when it is not set, or empty", () => {
+      expect(loadEnv(valid).emailRecordRetentionDays).toBe(90);
+      expect(daysOf("")).toBe(90);
+    });
+
+    it("is a whole number of days from 7 to 3650", () => {
+      expect(daysOf("7")).toBe(7);
+      expect(daysOf(" 30 ")).toBe(30);
+      expect(daysOf("3650")).toBe(3650);
+    });
+
+    for (const value of [
+      "6",
+      "0",
+      "-30",
+      "3651",
+      "99999999999999999999",
+      "30.5",
+      "1e2",
+      "0x20",
+      "30 days",
+      "ninety",
+      "NaN",
+      "Infinity",
+    ]) {
+      it(`refuses to start with "${value}", and says why`, () => {
+        expect(() => daysOf(value)).toThrow(
+          "EMAIL_RECORD_RETENTION_DAYS must be a whole number of days from 7 to 3650.",
+        );
+      });
+    }
+  });
+
   describe("TRUSTED_PROXIES", () => {
     it("trusts no proxy by default", () => {
       expect(loadEnv(valid).trustedProxies).toEqual([]);
