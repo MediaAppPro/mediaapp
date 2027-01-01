@@ -6,9 +6,8 @@
 import {
   type ChannelSetting,
   EMAIL_FREQUENCIES,
+  type EmailFrequency,
   type Notification,
-  OFFERED_EMAIL_FREQUENCIES,
-  type OfferedEmailFrequency,
   notificationRoutes,
 } from "@mediaapp/shared";
 import {
@@ -65,7 +64,7 @@ interface MuteSetting {
 
 export interface NotificationSettingsData {
   channels: string[];
-  emailFrequency: OfferedEmailFrequency;
+  emailFrequency: EmailFrequency;
   /** Whether the install can send email. */
   emailConfigured: boolean;
   types: TypeSetting[];
@@ -110,10 +109,6 @@ export async function loadNotificationSettings(
     people,
   };
 }
-
-/** The choices of how email reaches a person that can be made now. */
-const isOffered = (option: unknown): option is OfferedEmailFrequency =>
-  OFFERED_EMAIL_FREQUENCIES.some((offered) => offered === option);
 
 function Header() {
   const { t } = useTranslation();
@@ -176,7 +171,6 @@ export function NotificationSettings(props: {
   const { channels } = props.data;
   const typesId = useId();
   const emailId = useId();
-  const comingId = useId();
   // What is saved, and the choices on their way, which the page shows on top
   // of it: one that fails is dropped, and what is saved shows again.
   const [saved, setSaved] = useState<Chosen>(props.data);
@@ -288,9 +282,6 @@ export function NotificationSettings(props: {
             <p className="text-sm text-muted-foreground">
               {t("app.notifications.email.description")}
             </p>
-            <p id={comingId} className="text-sm text-muted-foreground">
-              {t("app.notifications.email.summaries_coming")}
-            </p>
             {props.data.emailConfigured ? null : (
               <p className="text-sm text-muted-foreground">
                 {t("app.notifications.email.not_configured")}
@@ -299,10 +290,10 @@ export function NotificationSettings(props: {
           </div>
           <SegmentedControl
             aria-labelledby={emailId}
-            aria-describedby={comingId}
             value={emailFrequency}
-            onValueChange={(chosen) => {
-              if (!isOffered(chosen) || chosen === emailFrequency) return;
+            onValueChange={(value) => {
+              const chosen = value as EmailFrequency;
+              if (chosen === emailFrequency) return;
               save(
                 (current) => ({ ...current, emailFrequency: chosen }),
                 () =>
@@ -316,11 +307,7 @@ export function NotificationSettings(props: {
             className="max-sm:grid-flow-row max-sm:rounded-3xl"
           >
             {EMAIL_FREQUENCIES.map((option) => (
-              <SegmentedControlItem
-                key={option}
-                value={option}
-                disabled={!isOffered(option)}
-              >
+              <SegmentedControlItem key={option} value={option}>
                 {t(`app.notifications.email.${option}`)}
               </SegmentedControlItem>
             ))}

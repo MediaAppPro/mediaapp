@@ -253,7 +253,11 @@ function fakeApi(
       };
     }
     if (route === notificationRoutes.listNotificationRules) {
-      return { ...tableOf(pager, "rules", (rule) => rule), emailConfigured };
+      return {
+        ...tableOf(pager, "rules", (rule) => rule),
+        emailConfigured,
+        summaries: { hour: 8, timeZone: "Asia/Riyadh", weekday: 1 },
+      };
     }
     if (route === notificationRoutes.listMutes) {
       return {
@@ -938,7 +942,7 @@ describe("the notification settings", () => {
     });
   }
 
-  it("show the summaries, which cannot be chosen yet, with a line", async () => {
+  it("offer one for each and both summaries", async () => {
     const html = await renderAt("/account/notifications");
     expect(html).toContain(">How email reaches you<");
     const options = [
@@ -952,15 +956,9 @@ describe("the notification settings", () => {
     ]);
     expect(options).toEqual([
       ["An email for each", true, false],
-      ["One summary a day", false, true],
-      ["One summary a week", false, true],
+      ["One summary a day", false, false],
+      ["One summary a week", false, false],
     ]);
-    const coming =
-      /<p id="([^"]+)"[^>]*>Daily and weekly summaries are coming/.exec(
-        html,
-      )?.[1];
-    expect(coming).toBeDefined();
-    expect(html).toContain(`aria-describedby="${coming ?? ""}"`);
   });
 
   it("have a column for a channel that is added", async () => {
@@ -1045,6 +1043,33 @@ describe("the organization's notification rules", () => {
       "حلول موعد ملاحظة لي، البريد الإلكتروني: متوقف",
     ]);
   });
+
+  for (const [locale, names] of [
+    ["en", ["Hour: 8:00 AM", "Time zone", "Weekly summary: Monday"]],
+    [
+      "ar",
+      ["الساعة: 8:00 ص", "المنطقة الزمنية", "يوم الملخّص الأسبوعي: الاثنين"],
+    ],
+  ] as const) {
+    it(`come with when summaries are sent: ${locale}`, async () => {
+      const html = plain(await renderAt(PATH, { bootstrap: admin, locale }));
+      const [hour, zone, weekday] = names;
+      for (const [hook, name] of [
+        ["summary-hour", hour],
+        ["summary-weekday", weekday],
+      ] as const) {
+        const tag = new RegExp(`<button[^>]*data-choice="${hook}"[^>]*>`).exec(
+          html,
+        )?.[0];
+        expect(
+          /aria-label="([^"]*)"/.exec(tag ?? "")?.[1]?.replaceAll(/\s/g, " "),
+        ).toBe(name);
+      }
+      const picker = /<button[^>]*data-time-zone.*?<\/button>/.exec(html)?.[0];
+      expect(picker).toContain(`>${zone}<`);
+      expect(picker).toContain("Asia/Riyadh");
+    });
+  }
 
   it("have a column for a channel that is added", async () => {
     const html = await renderAt(PATH, { bootstrap: admin, pager: true });

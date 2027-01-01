@@ -27,6 +27,7 @@ import {
 } from "../error-reporting/reporter.ts";
 import { ITEMS_INDEX_JOB } from "../items/common.ts";
 import { indexItems } from "../items/jobs.ts";
+import { NOTIFICATION_SUMMARY_EMAIL } from "../email/notification-summary.ts";
 import { NOTIFICATION_EMAIL } from "../email/notification.ts";
 import {
   NOTIFICATION_DELIVERY_JOB,
@@ -137,12 +138,18 @@ export const EMAIL_JOB_OPTIONS: JobsOptions = {
   backoff: { type: "exponential", delay: EMAIL_FIRST_RETRY_MS },
 };
 
-/** Notification emails sent at once. */
+/** The emails about notifications: one for each, and summaries. */
+const NOTIFICATION_EMAILS: ReadonlySet<string> = new Set([
+  NOTIFICATION_EMAIL,
+  NOTIFICATION_SUMMARY_EMAIL,
+]);
+
+/** Of those, how many are sent at once. */
 const NOTIFICATION_EMAILS_AT_ONCE = 5;
 
 const isNotificationEmail = ({ name, data }: QueuedJob): boolean =>
   name === EMAIL_SEND_JOB &&
-  (data as EmailSendData).type === NOTIFICATION_EMAIL;
+  NOTIFICATION_EMAILS.has((data as EmailSendData).type);
 
 /** Core's jobs that leave something to mark as failed. */
 const GIVEN_UP_JOBS: ReadonlySet<string> = new Set([

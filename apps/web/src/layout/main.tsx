@@ -13,6 +13,7 @@ import {
   WORKSPACE_PERMISSIONS,
   LOCALES,
   type NotificationRule,
+  type NotificationSummaryTimes,
   type SessionUser,
   accountRoutes,
   bootstrapRoutes,
@@ -517,6 +518,14 @@ function fakeApi(mode: "answer" | "wait" | "fail"): Api {
       );
       if (row) row.rules = { ...row.rules, [params.channel]: body.rule };
       return body;
+    }
+    if (route === notificationRoutes.setSummaryTimes) {
+      if (page === "notification-rules-refused") {
+        throw new ApiError(403, "error.permission.denied");
+      }
+      const { body } = input as { body: Partial<NotificationSummaryTimes> };
+      notificationRules.summaries = { ...notificationRules.summaries, ...body };
+      return notificationRules.summaries;
     }
     if (route === notificationRoutes.listMutes) return { mutes };
     if (route === notificationRoutes.addMute) {

@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { type NotificationTarget, notifyInput } from "@mediaapp/shared";
 import { type SQL, sql } from "drizzle-orm";
-import { DrizzleQueryError } from "drizzle-orm/errors";
 import {
   type Database,
   type Transaction,
@@ -24,6 +23,7 @@ import {
 } from "./channels.ts";
 import { CORE_NOTIFICATIONS, notificationTypesOf } from "./core-types.ts";
 import { queueNotificationEmails } from "./email.ts";
+import { withoutValues } from "./query-errors.ts";
 import { notificationRuleFor } from "./settings.ts";
 
 /** Core's job that turns one `ctx.notify` into rows of the inbox and emails. */
@@ -205,23 +205,8 @@ async function asDelivery<T>(
   try {
     return await delivering;
   } catch (error) {
-    throw withoutValues(error);
+    throw withoutValues(error, "the notification delivery");
   }
-}
-
-/**
- * A failed query's error quotes its values, which here are addresses and what
- * people wrote. A failed job's error is logged, reported and kept with the
- * job, so only what names the fault is left: PostgreSQL's code and
- * constraint, or the code of a lost connection.
- */
-function withoutValues(error: unknown): unknown {
-  if (!(error instanceof DrizzleQueryError)) return error;
-  const { code, constraint } = (error.cause ?? {}) as Record<string, unknown>;
-  const fault = [code, constraint].filter((part) => typeof part === "string");
-  return new Error(
-    `a query of the notification delivery failed: ${fault.join(" ") || "unknown"}`,
-  );
 }
 
 /**
@@ -298,11 +283,12 @@ export interface DeliveryServices extends MembershipServices {
  * actor, has the type on in the inbox and has not muted the group key; for
  * a workspace-scoped type, only to those who can open its workspace, with
  * the workspace's id on the row (#105). In the same transaction it queues an
- * email for each of the same people whom the email channel reaches (#202),
- * while the install has email set up. A recipient who already has a row or
- * an email for the source gets nothing more, so a repeated delivery adds
- * nothing for them; it would still reach someone who joined a notified team
- * since the first run (#65).
+ * email for each of the same people whom the email channel reaches, or keeps
+ * it for the summary they chose (#202), while the install has email set up.
+ * A recipient who already has a row, an email or a place in a summary for the
+ * source gets nothing more, so a repeated delivery adds nothing for them; it
+ * would still reach someone who joined a notified team since the first run
+ * (#65).
  * Returns how many rows it wrote to the inbox.
  */
 export async function deliverNotification(

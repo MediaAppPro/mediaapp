@@ -7,16 +7,20 @@ import {
 } from "../error-reporting/reporter.ts";
 import type { ModuleLogger } from "./manifest.ts";
 
+/** For work whose hour differs by organization: often enough to meet each. */
+const EVERY_QUARTER_HOUR = "every quarter of an hour";
+
 /**
  * Core's own work that runs once a day for the whole installation, such as
- * deleting old notifications. It runs with no organization; whatever it
+ * deleting old notifications, or looks several times an hour whose turn it
+ * is. It runs with no organization; whatever it
  * touches, it reaches under a setting of its own.
  */
 export interface DailyJob {
   /** Unique, `core.<name>`; also the id of its BullMQ job scheduler. */
   name: string;
-  /** When it runs, in UTC, as `HH:MM`. */
-  at: `${number}:${number}`;
+  /** When it runs: once a day in UTC, as `HH:MM`, or every quarter hour. */
+  at: `${number}:${number}` | typeof EVERY_QUARTER_HOUR;
   run(): Promise<unknown>;
 }
 
@@ -45,8 +49,9 @@ export interface DailyJobs {
 
 const AT = /^([01][0-9]|2[0-3]):([0-5][0-9])$/;
 
-/** A cron pattern for `HH:MM` every day. */
-function dailyPattern(at: string): string {
+/** A cron pattern for `HH:MM` every day, or for every quarter of an hour. */
+function patternOf(at: string): string {
+  if (at === EVERY_QUARTER_HOUR) return "*/15 * * * *";
   const match = AT.exec(at);
   if (!match) throw new Error(`a daily job runs at HH:MM in UTC, not "${at}"`);
   return `${Number(match[2])} ${Number(match[1])} * * *`;
@@ -68,7 +73,7 @@ export function createDailyJobs({
   if (byName.size !== jobs.length) {
     throw new Error("two daily jobs have the same name");
   }
-  const patterns = new Map(jobs.map((job) => [job.name, dailyPattern(job.at)]));
+  const patterns = new Map(jobs.map((job) => [job.name, patternOf(job.at)]));
   let queue: Queue | undefined;
   let worker: Worker | undefined;
   let closed = false;

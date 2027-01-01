@@ -120,23 +120,22 @@ for (const [lng, text] of [
               enabled: was !== "true",
             });
 
-            // The summaries are shown, and cannot be chosen yet.
+            // How email reaches them, with the arrows.
             const radio = (option: string) =>
               page.getByRole("radio", {
                 name: text[`app.notifications.email.${option}`] as string,
               });
-            for (const option of ["daily", "weekly"]) {
-              await radio(option).click({ force: true });
-            }
+            const frequency = named(notificationRoutes.setEmailFrequency);
             await radio("each").focus();
-            await page.keyboard.press("ArrowRight");
-            await page.keyboard.press("ArrowLeft");
-            expect(await radio("each").getAttribute("aria-checked")).toBe(
-              "true",
-            );
-            expect(
-              await sent(page, named(notificationRoutes.setEmailFrequency)),
-            ).toBeUndefined();
+            for (const option of ["daily", "weekly"]) {
+              await page.keyboard.press("ArrowDown");
+              expect(await radio(option).getAttribute("aria-checked")).toBe(
+                "true",
+              );
+              expect(await sent(page, frequency)).toEqual({
+                emailFrequency: option,
+              });
+            }
           },
         );
       }, 60_000);
@@ -169,6 +168,50 @@ for (const [lng, text] of [
         });
       }, 60_000);
 
+      it("the hour, the time zone and the day of summaries are chosen", async () => {
+        const hour = "[data-choice=summary-hour]";
+        const zone = "[data-time-zone]";
+        const day = "[data-choice=summary-weekday]";
+        await opened("notification-rules", lng, width, hour, async (page) => {
+          const times = named(notificationRoutes.setSummaryTimes);
+          const pick = async (control: string, nth: number) => {
+            if (width === 1280) {
+              await page.locator(control).focus();
+              await take(page, nth);
+            } else {
+              await page.locator(control).click();
+              await page
+                .locator("[data-slot=dropdown-menu-radio-item]")
+                .nth(nth)
+                .click();
+            }
+          };
+          const shows = (control: string, part: string) =>
+            page.waitForFunction(
+              ([selector, shown]) =>
+                document.querySelector(selector)?.textContent?.includes(shown),
+              [control, part] as const,
+            );
+          await pick(hour, 17);
+          await shows(hour, "5:00");
+          expect(await sent(page, times)).toEqual({ hour: 17 });
+
+          await page.locator(zone).click();
+          await page.locator("[data-time-zone-search]").fill("riyadh");
+          await page.getByRole("button", { name: /Asia\/Riyadh/ }).click();
+          await shows(zone, "Asia/Riyadh");
+          expect(await sent(page, times)).toEqual({ timeZone: "Asia/Riyadh" });
+
+          await pick(day, 3);
+          await shows(day, lng === "ar" ? "الخميس" : "Thursday");
+          expect(await sent(page, times)).toEqual({ weekday: 4 });
+          // Each of them stays.
+          await shows(hour, "5:00");
+          await shows(zone, "Asia/Riyadh");
+          expect(await page.getByRole("alert").count()).toBe(0);
+        });
+      }, 60_000);
+
       it("a refused rule goes back, with the reason under it", async () => {
         await opened(
           "notification-rules-refused",
@@ -186,6 +229,22 @@ for (const [lng, text] of [
             const reason = await choice.getAttribute("aria-describedby");
             expect(
               await page.locator(`[id="${reason ?? ""}"]`).textContent(),
+            ).toBe(text["app.error.permission.denied"]);
+
+            // So does a time of the summaries.
+            const day = page.locator("[data-choice=summary-weekday]");
+            const before = await day.textContent();
+            await day.click();
+            await page
+              .locator("[data-slot=dropdown-menu-radio-item]")
+              .nth(4)
+              .click();
+            await page.getByRole("alert").nth(1).waitFor();
+            expect(await day.textContent()).toBe(before);
+            expect(
+              await page
+                .locator(`[id="${await day.getAttribute("aria-describedby")}"]`)
+                .textContent(),
             ).toBe(text["app.error.permission.denied"]);
           },
         );

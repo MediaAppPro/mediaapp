@@ -81,6 +81,7 @@ export {
 } from "./schemas/common.ts";
 export type { Role } from "./schemas/common.ts";
 export {
+  DEFAULT_SUMMARY_TIMES,
   EMAIL_FREQUENCIES,
   NOTIFICATION_PAGE_MAX,
   NOTIFICATION_RULES,
@@ -90,7 +91,6 @@ export {
   NOTIFY_RECIPIENTS_MAX,
   NOTIFY_TEAMS_MAX,
   NOTIFY_TARGET_BYTES,
-  OFFERED_EMAIL_FREQUENCIES,
   emailFrequency,
   groupKey,
   notification,
@@ -98,19 +98,22 @@ export {
   notificationCursor,
   notificationRoutes,
   notificationRule,
+  notificationSummaryTimes,
   notificationTarget,
   notificationType,
   notifyInput,
   splitNotificationCursor,
+  SUMMARY_FREQUENCIES,
 } from "./schemas/notifications.ts";
 export type {
   ChannelSetting,
   EmailFrequency,
-  OfferedEmailFrequency,
   Notification,
   NotificationRule,
   NotificationTarget,
   NotifyInput,
+  NotificationSummaryTimes,
+  SummaryFrequency,
 } from "./schemas/notifications.ts";
 export {
   TIME_ZONE_MAX,

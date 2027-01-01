@@ -1,14 +1,20 @@
 // Settings → Notifications, `/settings/notifications` (#202), for owners and
 // admins: what the organization decides for each notification type in each
-// channel. A change is saved when it is made; what the server refuses is
+// channel, and when summaries are sent. A change is saved when it is made; what the server refuses is
 // shown where it was chosen, and the choice goes back to what is saved.
 import {
   NOTIFICATION_RULES,
   type NotificationRule,
+  type NotificationSummaryTimes,
   type RouteResponse,
   notificationRoutes,
 } from "@mediaapp/shared";
-import { EmptyState, PageHeader } from "@mediaapp/ui";
+import {
+  EmptyState,
+  PageHeader,
+  dateTimeFormat,
+  useLocale,
+} from "@mediaapp/ui";
 import {
   type ErrorComponentProps,
   getRouteApi,
@@ -21,8 +27,10 @@ import { errorMessage } from "../explain.ts";
 import { Choice } from "../items/choice.tsx";
 import type { NotificationKinds } from "../notifications/kinds.ts";
 import { NotificationTable, knownTypes } from "../notifications/table.tsx";
+import { deviceTimeZone } from "../time-zone.ts";
 import { SettingsHeader } from "./settings-nav.tsx";
 import { Failed, Loading } from "./states.tsx";
+import { TimeZoneChoice } from "./time-zone-choice.tsx";
 
 const route = getRouteApi("/settings/notifications");
 
@@ -99,6 +107,114 @@ function RuleCell(props: {
   );
 }
 
+/** The hours of a day, and a week's days from Monday, as ISO 8601 counts. */
+const HOURS = Array.from({ length: 24 }, (_, hour) => hour);
+const WEEKDAYS = [1, 2, 3, 4, 5, 6, 7];
+
+type SummaryChange = Partial<NotificationSummaryTimes>;
+
+/** When the organization's summaries are sent: three choices in a row. */
+function SummaryTimes(props: {
+  times: NotificationSummaryTimes;
+  onSet: (change: SummaryChange) => Promise<void>;
+}) {
+  const { t } = useTranslation();
+  const locale = useLocale();
+  const heading = useId();
+  const zone = useId();
+  const refusal = useId();
+  const [pending, setPending] = useState<readonly SummaryChange[]>([]);
+  /** The change that was refused last, and why. */
+  const [refused, setRefused] = useState<
+    { change: SummaryChange; failure: unknown } | undefined
+  >(undefined);
+  // What is saved, under the choices on their way.
+  const times = pending.reduce<NotificationSummaryTimes>(
+    (current, change) => ({ ...current, ...change }),
+    props.times,
+  );
+  const last = useRef<Promise<void>>(Promise.resolve());
+  const change = (mine: SummaryChange) => {
+    setRefused(undefined);
+    setPending((current) => [...current, mine]);
+    const settled = () =>
+      setPending((current) => current.filter((one) => one !== mine));
+    last.current = last.current
+      .then(() => props.onSet(mine))
+      .then(settled, (error: unknown) => {
+        settled();
+        setRefused({ change: mine, failure: error });
+      });
+  };
+  /** Ties the refusal to the choice it is about. */
+  const refusalOf = (field: keyof NotificationSummaryTimes) => {
+    const invalid = refused !== undefined && field in refused.change;
+    return { invalid, describedBy: invalid ? refusal : undefined };
+  };
+  // A day in January 2024, whose first was a Monday, in UTC.
+  const hourOf = dateTimeFormat(locale, {
+    timeStyle: "short",
+    timeZone: "UTC",
+  });
+  const weekdayOf = dateTimeFormat(locale, {
+    weekday: "long",
+    timeZone: "UTC",
+  });
+  return (
+    <section aria-labelledby={heading} className="flex flex-col gap-3">
+      <div className="flex flex-col gap-0.5">
+        <h2 id={heading} className="text-base font-semibold">
+          {t("app.notifications.summaries.title")}
+        </h2>
+        <p className="text-sm text-muted-foreground">
+          {t("app.notifications.summaries.description")}
+        </p>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <Choice
+          label={t("app.notifications.summaries.hour")}
+          value={String(times.hour)}
+          options={HOURS.map((hour) => ({
+            value: String(hour),
+            label: hourOf.format(Date.UTC(2024, 0, 1, hour)),
+          }))}
+          {...refusalOf("hour")}
+          hook="summary-hour"
+          onChange={(value) => change({ hour: Number(value) })}
+        />
+        <TimeZoneChoice
+          labelledBy={zone}
+          label={t("app.organization.time_zone")}
+          value={times.timeZone}
+          device={deviceTimeZone()}
+          {...refusalOf("timeZone")}
+          onChange={(timeZone) => change({ timeZone })}
+        />
+        <Choice
+          label={t("app.notifications.summaries.weekday")}
+          value={String(times.weekday)}
+          options={WEEKDAYS.map((weekday) => ({
+            value: String(weekday),
+            label: weekdayOf.format(Date.UTC(2024, 0, weekday)),
+          }))}
+          {...refusalOf("weekday")}
+          hook="summary-weekday"
+          onChange={(value) => change({ weekday: Number(value) })}
+        />
+      </div>
+      {refused === undefined ? null : (
+        <p
+          id={refusal}
+          role="alert"
+          className="text-xs font-medium text-destructive"
+        >
+          {errorMessage(t, refused.failure)}
+        </p>
+      )}
+    </section>
+  );
+}
+
 export function NotificationRulesView(props: {
   data: NotificationRulesData;
   /** Saves one; resolves once the page shows what is saved. */
@@ -107,6 +223,8 @@ export function NotificationRulesView(props: {
     channel: string,
     rule: NotificationRule,
   ) => Promise<void>;
+  /** The same for when summaries are sent. */
+  onSetSummaries: (change: SummaryChange) => Promise<void>;
 }) {
   const { t } = useTranslation();
   const heading = useId();
@@ -181,6 +299,12 @@ export function NotificationRulesView(props: {
           />
         )}
       </section>
+      {channels.includes("email") ? (
+        <SummaryTimes
+          times={props.data.summaries}
+          onSet={props.onSetSummaries}
+        />
+      ) : null}
     </>
   );
 }
@@ -199,6 +323,10 @@ export function NotificationRulesPage() {
           params: { type, channel },
           body: { rule },
         });
+        await router.invalidate();
+      }}
+      onSetSummaries={async (change) => {
+        await api(notificationRoutes.setSummaryTimes, { body: change });
         await router.invalidate();
       }}
     />

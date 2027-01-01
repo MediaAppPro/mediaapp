@@ -16,5 +16,17 @@
   "notification": {
     "action": "فتح في MediaApp",
     "settings": "إعدادات إشعاراتك في {{organization}}"
+  },
+  "notification_summary": {
+    "daily": "ملخّصك اليومي من {{organization}}",
+    "weekly": "ملخّصك الأسبوعي من {{organization}}",
+    "more_zero": "في صفحة إشعاراتك {{count}} إشعار آخر لم تقرأه.",
+    "more_one": "في صفحة إشعاراتك إشعار واحد آخر لم تقرأه.",
+    "more_two": "في صفحة إشعاراتك إشعاران آخران لم تقرأهما.",
+    "more_few": "في صفحة إشعاراتك {{count}} إشعارات أخرى لم تقرأها.",
+    "more_many": "في صفحة إشعاراتك {{count}} إشعارًا آخر لم تقرأه.",
+    "more_other": "في صفحة إشعاراتك {{count}} إشعار آخر لم تقرأه.",
+    "inbox": "فتح صفحة الإشعارات",
+    "settings": "إعدادات إشعاراتك في {{organization}}"
   }
 }

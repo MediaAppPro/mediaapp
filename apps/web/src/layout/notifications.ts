@@ -166,6 +166,7 @@ export const notificationRules = {
   channels: ["inbox", "email"],
   // The line that says so is on both pages.
   emailConfigured: false,
+  summaries: { hour: 8, timeZone: "UTC", weekday: 1 },
   types: typeRules.map(([type, moduleId, inbox, email]) => ({
     type: `${moduleId}.${type}`,
     moduleId,

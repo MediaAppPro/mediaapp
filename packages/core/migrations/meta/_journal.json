@@ -435,6 +435,20 @@
       "when": 1798762023480,
       "tag": "0061_email_record_retention",
       "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1798765109892,
+      "tag": "0062_notification_summaries",
+      "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "7",
+      "when": 1798765155869,
+      "tag": "0063_notification_summaries_rls",
+      "breakpoints": true
     }
   ]
 }
