@@ -60,6 +60,7 @@ export type {
   SmtpSettings,
 } from "./email/config.ts";
 export { readEmailConfig } from "./email/config.ts";
+export { deleteExpiredEmailRecords } from "./email/retention.ts";
 export { INVITATION_EMAIL } from "./email/invitation.ts";
 export { coreEmailKinds } from "./email/kinds.ts";
 export { NOTIFICATION_EMAIL } from "./email/notification.ts";

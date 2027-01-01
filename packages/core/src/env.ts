@@ -1,4 +1,5 @@
 import { isIP } from "node:net";
+import { EMAIL_RECORD_RETENTION } from "./email/retention-days.ts";
 import { readEmailConfig, type EmailConfig } from "./email/config.ts";
 import {
   readErrorReportingConfig,
@@ -24,6 +25,8 @@ export interface Env {
   trustedProxies: string[];
   /** Outgoing email. Never stops boot: unset or invalid turns email off. */
   email: EmailConfig;
+  /** How many days the record of a sent email is kept. */
+  emailRecordRetentionDays: number;
   /** Sentry. Off unless a DSN is set. */
   errorReporting: ErrorReportingConfig;
 }
@@ -89,6 +92,19 @@ function decodeProxies(value: string | undefined): string[] {
   return entries;
 }
 
+function decodeRetentionDays(value: string | undefined): number {
+  const text = value?.trim();
+  if (!text) return EMAIL_RECORD_RETENTION.default;
+  const { min, max } = EMAIL_RECORD_RETENTION;
+  const days = /^\d{1,6}$/.test(text) ? Number(text) : Number.NaN;
+  if (!(days >= min && days <= max)) {
+    throw new Error(
+      `EMAIL_RECORD_RETENTION_DAYS must be a whole number of days from ${min} to ${max}.`,
+    );
+  }
+  return days;
+}
+
 /**
  * Reads and validates the boot configuration. Fails fast on anything missing
  * or not valid, except email, which reports its own status.
@@ -106,6 +122,9 @@ export function loadEnv(source: Source = process.env): Env {
     ...(publicUrl ? { publicUrl: decodePublicUrl(publicUrl) } : {}),
     trustedProxies: decodeProxies(source["TRUSTED_PROXIES"]),
     email: readEmailConfig(source),
+    emailRecordRetentionDays: decodeRetentionDays(
+      source["EMAIL_RECORD_RETENTION_DAYS"],
+    ),
     errorReporting: readErrorReportingConfig(source),
   };
 }

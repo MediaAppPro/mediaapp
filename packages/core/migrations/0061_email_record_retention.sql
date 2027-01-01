@@ -1,0 +1,4 @@
+CREATE INDEX "email_deliveries_created_idx" ON "core"."email_deliveries" USING btree ("created_at");--> statement-breakpoint
+CREATE INDEX "invitation_email_delivery_idx" ON "core"."invitation" USING btree ("email_delivery_id") WHERE "core"."invitation"."email_delivery_id" is not null;--> statement-breakpoint
+CREATE POLICY "email_deliveries_retention_read" ON "core"."email_deliveries" AS PERMISSIVE FOR SELECT TO public USING (current_setting('app.email_retention', true) = 'on' and "core"."email_deliveries"."status" <> 'queued' and "core"."email_deliveries"."created_at" < now() - make_interval(days => 7));--> statement-breakpoint
+CREATE POLICY "email_deliveries_retention_delete" ON "core"."email_deliveries" AS PERMISSIVE FOR DELETE TO public USING (current_setting('app.email_retention', true) = 'on' and "core"."email_deliveries"."status" <> 'queued' and "core"."email_deliveries"."created_at" < now() - make_interval(days => 7));

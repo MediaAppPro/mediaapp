@@ -428,6 +428,13 @@
       "when": 1798747691396,
       "tag": "0060_notification_rules_rls",
       "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1798762023480,
+      "tag": "0061_email_record_retention",
+      "breakpoints": true
     }
   ]
 }

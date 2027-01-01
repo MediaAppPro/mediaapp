@@ -28,6 +28,7 @@ import {
   NOTIFICATION_RULES,
   type Role,
 } from "@mediaapp/shared";
+import { EMAIL_RECORD_RETENTION } from "../email/retention-days.ts";
 import { user } from "./auth-schema.ts";
 
 export * from "./auth-schema.ts";
@@ -207,6 +208,10 @@ export const invitation = coreSchema
         .defaultNow(),
     },
     (table) => [
+      // Deleting an email's record looks here for the invitation it belonged to.
+      index("invitation_email_delivery_idx")
+        .on(table.emailDeliveryId)
+        .where(sql`${table.emailDeliveryId} is not null`),
       uniqueIndex("invitation_pending_email")
         .on(table.orgId, table.email)
         .where(sql`${table.acceptedAt} is null and ${table.revokedAt} is null`),
@@ -2258,9 +2263,17 @@ export const EMAIL_DELIVERY_STATUSES = ["queued", "sent", "failed"] as const;
 export type EmailDeliveryStatus = (typeof EMAIL_DELIVERY_STATUSES)[number];
 
 /**
- * One email core sends, and how it went (#104). Kept permanently: no policy
- * allows a delete. Holds the recipient, the type, the times and the result
- * only; never a subject, a body, a token or a link.
+ * Set by the daily retention job. It reaches every organization's records,
+ * but none that still waits to be sent, and none younger than the lowest
+ * number of days an install can choose.
+ */
+const emailRetention = (table: { status: AnyColumn; createdAt: AnyColumn }) =>
+  sql`current_setting('app.email_retention', true) = 'on' and ${table.status} <> 'queued' and ${table.createdAt} < now() - make_interval(days => ${sql.raw(String(EMAIL_RECORD_RETENTION.min))})`;
+
+/**
+ * One email core sends, and how it went (#104). Only the daily retention job
+ * deletes one. Holds the recipient, the type, the times and the result only;
+ * never a subject, a body, a token or a link.
  */
 export const emailDelivery = coreSchema
   .table(
@@ -2294,6 +2307,7 @@ export const emailDelivery = coreSchema
     },
     (table) => [
       index("email_deliveries_org_idx").on(table.orgId, table.createdAt),
+      index("email_deliveries_created_idx").on(table.createdAt),
       check(
         "email_deliveries_status",
         sql`${table.status} in ('queued', 'sent', 'failed')`,
@@ -2319,6 +2333,14 @@ export const emailDelivery = coreSchema
         for: "update",
         using: sql`${table.orgId} = ${currentOrg}`,
         withCheck: sql`${table.orgId} = ${currentOrg}`,
+      }),
+      pgPolicy("email_deliveries_retention_read", {
+        for: "select",
+        using: emailRetention(table),
+      }),
+      pgPolicy("email_deliveries_retention_delete", {
+        for: "delete",
+        using: emailRetention(table),
       }),
     ],
   )
