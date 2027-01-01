@@ -22,6 +22,7 @@ export type {
   NotificationParams,
 } from "./notifications/kind.ts";
 export { LOCALES } from "./locales.ts";
+export { ORGANIZATION_PARAM } from "./organization-link.ts";
 export type { Locale } from "./locales.ts";
 export type {
   AppError,

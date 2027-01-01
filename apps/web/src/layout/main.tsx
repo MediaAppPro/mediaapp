@@ -15,6 +15,7 @@ import {
   type NotificationRule,
   type SessionUser,
   accountRoutes,
+  bootstrapRoutes,
   emailRoutes,
   itemRoutes,
   itemTypeRoutes,
@@ -44,7 +45,7 @@ import type { Member, PendingInvitation } from "../member-admin.ts";
 import type { ModuleState } from "../module-admin.ts";
 import { applyTheme, deviceStore } from "../preferences.ts";
 import { createAppRouter } from "../router.tsx";
-import type { SessionState } from "../session.ts";
+import type { Organization, SessionState } from "../session.ts";
 import { createUpdates } from "../updates.ts";
 import { workflowViewKey } from "../workflow-view.ts";
 import { tabStore } from "../workspace-choice.ts";
@@ -202,6 +203,11 @@ function fakeApi(mode: "answer" | "wait" | "fail"): Api {
     if (mode === "wait") return new Promise(() => {});
     if (mode === "fail") throw new ApiError(503, "error.service.unavailable");
     if (route === accountRoutes.listMembers) return { members };
+    // The organization switched to at a link.
+    if (route === accountRoutes.selectOrganization) return undefined;
+    if (route === bootstrapRoutes.getBootstrap) {
+      return { ...owner(ALL), orgId: linkedOrganization.orgId };
+    }
     if (route === accountRoutes.passPrimaryOwner) {
       const { userId } = input?.body as { userId: string };
       members = members.map((one) => ({
@@ -988,6 +994,14 @@ const inside: Partial<Record<LayoutPage, Inside>> = {
   "more-update": { path: "/", bootstrap: owner(ALL), api: "answer" },
 };
 
+/** The organization a link is for, with a long name. */
+const linkedOrganization: Organization = {
+  orgId: "0198f2c4-7b8e-7a51-9b3c-2f4d6e8a0c13",
+  slug: "south",
+  name: "South Documentary and Current Affairs Productions",
+  role: "member",
+};
+
 /** A page before the app: the steps of the session. */
 const before: Partial<Record<LayoutPage, SessionState | "failed">> = {
   "sign-in": { status: "signed-out" },
@@ -1021,6 +1035,13 @@ const before: Partial<Record<LayoutPage, SessionState | "failed">> = {
       },
     ],
   },
+  "link-switch": {
+    status: "link-switch",
+    user,
+    organization: linkedOrganization,
+    current: "North Studio Productions",
+  },
+  "link-not-member": { status: "link-not-member", user },
   "load-failed": "failed",
 };
 
@@ -1169,6 +1190,15 @@ if (root && app) {
         i18n={i18n}
         modules={installed}
         api={fakeApi("answer")}
+        {...(page === "link-switch"
+          ? {
+              history: createMemoryHistory({
+                initialEntries: [
+                  `/items/trash?org=${linkedOrganization.orgId}`,
+                ],
+              }),
+            }
+          : {})}
         initial={{
           state,
           router: null,

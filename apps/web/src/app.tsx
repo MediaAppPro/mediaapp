@@ -14,8 +14,16 @@ import type { ErrorIds, ErrorSink } from "./error-forwarder.ts";
 import { errorMessage, notDownloaded } from "./explain.ts";
 import { loadModuleMessages } from "./i18n.ts";
 import { directionOf } from "./locale.ts";
+import {
+  linkedOrganizationOf,
+  withoutOrganization,
+} from "./organization-link.ts";
 import { EntryPage } from "./pages/entry.tsx";
 import { InvitationPage, InvitationReopen } from "./pages/invitation.tsx";
+import {
+  NotYourOrganization,
+  SwitchOrganization,
+} from "./pages/linked-organization.tsx";
 import { Organizations } from "./pages/organizations.tsx";
 import { applyProfile } from "./profile.ts";
 import { ProfileSaver, createSaveProfile } from "./profile-saver.ts";
@@ -26,6 +34,7 @@ import {
   type SessionState,
   acceptInvitation,
   afterRefusal,
+  atLinkedOrganization,
   chooseOrganization,
   loadInvitation,
   refusalToShow,
@@ -136,6 +145,8 @@ export function errorIdsOf(state: SessionState | "failed"): ErrorIds {
     case "ready":
       return { userId: state.user.id, orgId: state.bootstrap.orgId };
     case "organizations":
+    case "link-switch":
+    case "link-not-member":
       return { userId: state.user.id };
     case "invitation":
       return state.user ? { userId: state.user.id } : {};
@@ -195,25 +206,37 @@ export function reloadWhenRestored(page: RestorablePage = window): void {
  * language and colour scheme come first. For a ready session the step is
  * the app itself: the enabled modules' messages, the router for this user
  * and organization, and the page that was asked for, loaded before
- * anything is drawn.
+ * anything is drawn. Every step comes through here, so this is where a link
+ * that names an organization is held to it, before the app opens in another.
  */
 export async function open(
   options: SessionOptions,
-  state: SessionState | "failed",
+  asked: SessionState | "failed",
   /** Why it failed, for a `failed` state whose reason is known. */
   error?: unknown,
 ): Promise<Opened> {
-  if (state === "failed") {
+  if (asked === "failed") {
     // The error report drops expected refusals; see `error-reporting.ts`.
     if (error !== undefined) options.errors?.report(error);
-    return { state, router: null, error };
+    return { state: asked, router: null, error };
   }
+  const { i18n, modules, api, history, workspace, updates } = options;
+  const linked = history ? linkedOrganizationOf(history.location) : null;
+  const state =
+    linked === null ? asked : await atLinkedOrganization(api, asked, linked);
   options.errors?.identify(errorIdsOf(state));
-  if (state.status === "ready" || state.status === "organizations") {
-    await applyProfile(options.i18n, state.user);
+  if (
+    state.status === "ready" ||
+    state.status === "organizations" ||
+    state.status === "link-switch" ||
+    state.status === "link-not-member"
+  ) {
+    await applyProfile(i18n, state.user);
   }
   if (state.status !== "ready") return { state, router: null };
-  const { i18n, modules, api, history, workspace, updates } = options;
+  if (history && linked !== null) {
+    history.replace(withoutOrganization(history.location));
+  }
   const ready = workspace
     ? await settleWorkspace(
         api,
@@ -319,6 +342,8 @@ export function Session(props: SessionOptions & { initial: Opened }) {
   const signedIn =
     state !== "failed" &&
     (state.status === "organizations" ||
+      state.status === "link-switch" ||
+      state.status === "link-not-member" ||
       (state.status === "invitation" && state.user !== null));
 
   let page: ReactNode;
@@ -397,6 +422,29 @@ export function Session(props: SessionOptions & { initial: Opened }) {
         organizations={state.organizations}
         onChoose={(orgId) => settle(chooseOrganization(api, user, orgId))}
         onSignOut={leave}
+      />
+    );
+  } else if (state.status === "link-switch") {
+    const { user, organization, current } = state;
+    page = (
+      <SwitchOrganization
+        organization={organization.name}
+        current={current}
+        onSwitch={() =>
+          settle(chooseOrganization(api, user, organization.orgId))
+        }
+        onLeave={props.leave ?? leaveToStart}
+      />
+    );
+  } else if (state.status === "link-not-member") {
+    page = (
+      <NotYourOrganization
+        user={state.user}
+        onSignOut={async () => {
+          await signOut(api);
+          await settle(Promise.resolve({ status: "signed-out" }));
+        }}
+        onLeave={props.leave ?? leaveToStart}
       />
     );
   } else {

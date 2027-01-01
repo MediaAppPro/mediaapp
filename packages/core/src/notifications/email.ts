@@ -2,7 +2,7 @@
 // the email channel reaches, in the transaction that fills the inbox; the
 // `core.email-send` job renders and sends it.
 import { createHash } from "node:crypto";
-import { LOCALES } from "@mediaapp/shared";
+import { LOCALES, ORGANIZATION_PARAM } from "@mediaapp/shared";
 import { type SQL, and, eq, sql } from "drizzle-orm";
 import type { Database, Transaction } from "../db/client.ts";
 import { membership, organization } from "../db/schema.ts";
@@ -121,7 +121,13 @@ export function notificationEmail(services: {
   registry: ModuleRegistry;
 }): EmailKind {
   const { db, registry } = services;
-  const absolute = (path: string) => new URL(path, services.publicUrl).href;
+  // Each link names the organization: whoever opens it may be working in
+  // another of theirs.
+  const absolute = (path: string, orgId: string) => {
+    const url = new URL(path, services.publicUrl);
+    url.searchParams.set(ORGANIZATION_PARAM, orgId);
+    return url.href;
+  };
   return {
     async render({ orgId, locale, secret }) {
       const withdrawn = () =>
@@ -163,8 +169,8 @@ export function notificationEmail(services: {
       return renderNotificationEmail(locale, {
         text: said.text,
         note: said.note,
-        link: said.link === null ? null : absolute(said.link),
-        settingsLink: absolute(SETTINGS_PATH),
+        link: said.link === null ? null : absolute(said.link, orgId),
+        settingsLink: absolute(SETTINGS_PATH, orgId),
         organizationName: member.organizationName,
       });
     },

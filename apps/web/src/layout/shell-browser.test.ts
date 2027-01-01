@@ -17,10 +17,15 @@
 // once and only fades, and a row that does not fit scrolls. On the phone the
 // page's title is read before them.
 //
+// A link for another organization: the question is answered with the keyboard.
+//
 // First-run setup: Create does not send a short name nobody saw.
 import { fileURLToPath } from "node:url";
 import { type Browser, type Page, chromium } from "playwright-core";
 import { type ViteDevServer, createServer } from "vite";
+import arabic from "../messages/ar.json" with { type: "json" };
+import english from "../messages/en.json" with { type: "json" };
+import { focusedText, plain, reach, sent } from "./keyboard.ts";
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
 const POPUP =
@@ -71,6 +76,44 @@ async function opened<T>(
     await page.close();
   }
 }
+
+describe("a link for another organization", () => {
+  const SELECT = "POST /api/session/organization";
+  for (const [lng, text] of [
+    ["en", english as Record<string, string>],
+    ["ar", arabic as Record<string, string>],
+  ] as const) {
+    it(`asks, and switches only when it is told to, with the keyboard: ${lng}`, async () => {
+      await opened("link-switch", lng, 390, async (page) => {
+        const title = plain(await page.locator("h1").textContent());
+        expect(title).toBe(
+          text["app.link.switch.title"]?.replace(
+            "{{organization}}",
+            "South Documentary and Current Affairs Productions",
+          ),
+        );
+        // No button has the focus yet, so a key pressed too soon does nothing.
+        await page.keyboard.press("Enter");
+        await reach(page, "main button");
+        expect(await focusedText(page)).toBe(text["app.link.switch.submit"]);
+        await page.keyboard.press("Tab");
+        expect(await focusedText(page)).toBe(text["app.link.switch.stay"]);
+        expect(await sent(page, SELECT)).toBeUndefined();
+
+        await page.keyboard.press("Shift+Tab");
+        await page.keyboard.press("Enter");
+        // The page the link is for, inside the app.
+        await page
+          .locator("h1", { hasText: text["app.items.trash"] ?? "" })
+          .first()
+          .waitFor({ timeout: 10_000 });
+        expect(await sent(page, SELECT)).toEqual({
+          orgId: "0198f2c4-7b8e-7a51-9b3c-2f4d6e8a0c13",
+        });
+      });
+    }, 60_000);
+  }
+});
 
 describe("the rail's menus", () => {
   for (const lng of ["en", "ar"]) {
