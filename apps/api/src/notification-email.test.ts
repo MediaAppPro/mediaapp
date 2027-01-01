@@ -44,7 +44,6 @@ import {
 } from "./testing.ts";
 
 const PUBLIC_URL = "https://media.example.com";
-const SETTINGS = `${PUBLIC_URL}/account/notifications`;
 const SHARED = "notes.note_shared";
 const PLANNED = "notes.note_planned";
 
@@ -114,6 +113,8 @@ describe("an email for each notification", () => {
   let cache: Cache;
   let app: FastifyInstance;
   let orgA: string;
+  /** Both of an email's links name the organization they are for. */
+  const settingsLink = () => `${PUBLIC_URL}/account/notifications?org=${orgA}`;
   let orgB: string;
   let cookie: string;
   /** The owner of the first organization, who causes what is sent. */
@@ -475,7 +476,8 @@ describe("an email for each notification", () => {
         html: '<html lang="ar" dir="rtl">',
       },
     };
-    const link = `${PUBLIC_URL}/items/0198f2c4-7b8e-7a51-9b3c-2f4d6e8a0f90`;
+    const itemLink = () =>
+      `${PUBLIC_URL}/items/0198f2c4-7b8e-7a51-9b3c-2f4d6e8a0f90?org=${orgA}`;
 
     beforeEach(() => setRule("on", { type: "core.workflow_item_returned" }));
 
@@ -493,18 +495,18 @@ describe("an email for each notification", () => {
             note,
             "",
             `${words.action}:`,
-            link,
+            itemLink(),
             "",
             `${words.settings}:`,
-            SETTINGS,
+            settingsLink(),
             "",
           ].join("\n"),
         );
         const html = plain(message?.html);
         expect(html).toContain(words.html);
-        expect(html).toContain(`href="${link}"`);
+        expect(html).toContain(`href="${itemLink()}"`);
         expect(html).toContain(`>${words.action}</a>`);
-        expect(html).toContain(`href="${SETTINGS}"`);
+        expect(html).toContain(`href="${settingsLink()}"`);
         // What people wrote is text: none of it is markup.
         expect(html).toContain(
           "&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt; &amp;amp; &lt;b&gt;louder&lt;/b&gt;<br>and slower",
@@ -548,7 +550,7 @@ describe("an email for each notification", () => {
       );
       expect(message?.text).not.toContain("Open in MediaApp");
       expect(message?.html).not.toContain("Open in MediaApp");
-      expect(message?.html).toContain(SETTINGS);
+      expect(message?.html).toContain(settingsLink());
     });
   });
 

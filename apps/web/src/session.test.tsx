@@ -1294,6 +1294,174 @@ const ready = (role: Bootstrap["role"]): SessionState => ({
   bootstrap: { ...bootstrap, role, primaryOwner: role === "owner" },
 });
 
+describe("a link that names an organization", () => {
+  /** The page of `org`, as the link in an email names it. */
+  const linkTo = (org: string) => `/notes/list?a=1&org=${org}#end`;
+
+  /** Opens the app at a link, as the page does, and what it asked for. */
+  async function openLink(
+    table: Parameters<typeof server>[0],
+    path: string,
+    locale: Locale = "en",
+  ) {
+    const { api, calls } = server(table);
+    const history = createMemoryHistory({ initialEntries: [path] });
+    const options = {
+      i18n: await createI18n(locale, [notes]),
+      modules: [notes],
+      api,
+      history,
+    };
+    const show = async (state: SessionState | "failed") => {
+      const opened = await open(options, state);
+      const html = renderToString(<Session {...options} initial={opened} />);
+      return { opened, html: html.replace(/[\u2068\u2069]/g, "") };
+    };
+    const shown = await show(await loadStart(api, history.location, () => {}));
+    const sentTo = (route: string) =>
+      calls.filter((call) => call.route === route).map((call) => call.body);
+    return { api, history, show, sentTo, ...shown };
+  }
+
+  const inNorth = {
+    [GET_SESSION]: [200, { user }] as Answer,
+    [GET_BOOTSTRAP]: [200, bootstrap] as Answer,
+    [GET_ORGANIZATIONS]: [200, [north, south]] as Answer,
+  };
+  const inSouth = { ...bootstrap, orgId: south.orgId, orgName: south.name };
+
+  it("opens its page in the organization the person works in", async () => {
+    const at = await openLink(inNorth, linkTo(north.orgId));
+    expect(at.opened.state).toMatchObject({ status: "ready" });
+    // The name has done its work; the rest of the address stays.
+    expect(at.history.location.href).toBe("/notes/list?a=1#end");
+    expect(at.sentTo(GET_ORGANIZATIONS)).toHaveLength(0);
+    expect(at.sentTo(SELECT)).toHaveLength(0);
+  });
+
+  it("asks before it switches to another of theirs, then opens the page", async () => {
+    const path = linkTo(south.orgId);
+    const at = await openLink(
+      {
+        ...inNorth,
+        [GET_BOOTSTRAP]: [
+          [200, bootstrap],
+          [200, inSouth],
+        ],
+        [SELECT]: [204],
+      },
+      path,
+    );
+    expect(at.opened.router).toBeNull();
+    expect(at.html).toMatch(/<h1[^>]*>Switch to South Desk\?<\/h1>/);
+    expect(at.html).toContain("You are working in North Studio.");
+    // Nothing has switched, and loading again asks again.
+    expect(at.sentTo(SELECT)).toHaveLength(0);
+    expect(at.history.location.href).toBe(path);
+
+    const chosen = await chooseOrganization(at.api, user, south.orgId);
+    const { opened } = await at.show(chosen);
+    expect(at.sentTo(SELECT)).toEqual([{ orgId: south.orgId }]);
+    expect(opened.state).toMatchObject({
+      status: "ready",
+      bootstrap: { orgId: south.orgId },
+    });
+    expect(at.history.location.href).toBe("/notes/list?a=1#end");
+  });
+
+  it("asks in Arabic", async () => {
+    const { html } = await openLink(inNorth, linkTo(south.orgId), "ar");
+    expect(html).toContain("هل تريد الانتقال إلى South Desk؟");
+    expect(html).toContain("أنت تعمل الآن في North Studio.");
+  });
+
+  it("says so to someone who does not belong to it, and shows nothing of it", async () => {
+    // Unknown to the server, or cut short: all three read the same.
+    for (const org of [south.orgId, user.id, "0198f2c4"]) {
+      const at = await openLink(
+        { ...inNorth, [GET_ORGANIZATIONS]: [200, [north]] },
+        linkTo(org),
+      );
+      expect(at.opened.state).toEqual({ status: "link-not-member", user });
+      expect(at.html).toMatch(
+        /<h1[^>]*>This link is for another organization<\/h1>/,
+      );
+      expect(at.html).toContain("This account is not a member of it.");
+      expect(at.html).toContain(user.email);
+      expect(at.html).not.toContain(org);
+      expect(at.html).not.toContain("South Desk");
+      expect(at.sentTo(SELECT)).toHaveLength(0);
+    }
+  });
+
+  describe("opened by someone signed out", () => {
+    const signedOut: Answer = [401, refused("error.auth.unauthenticated")];
+    const signingIn = (organizations: Organization[], then: Answer[]) => ({
+      [GET_SESSION]: [
+        [200, null],
+        [200, { user }],
+      ] as Answer[],
+      [GET_BOOTSTRAP]: [signedOut, notSelected, ...then],
+      [SETUP]: [200, { open: false }] as Answer,
+      [SIGN_IN]: [200, { user }] as Answer,
+      [GET_ORGANIZATIONS]: [200, organizations] as Answer,
+      [SELECT]: [204] as Answer,
+    });
+    const credentials = { email: user.email, password: "correct horse" };
+
+    it("opens in its organization after they sign in", async () => {
+      const path = linkTo(south.orgId);
+      const at = await openLink(
+        signingIn([north, south], [[200, inSouth]]),
+        path,
+      );
+      expect(at.html).toMatch(/<h1[^>]*>Sign in<\/h1>/);
+      expect(at.history.location.href).toBe(path);
+
+      const { opened } = await at.show(await signIn(at.api, credentials));
+      // No organization was selected, so there is nothing to ask about.
+      expect(opened.state).toMatchObject({
+        status: "ready",
+        bootstrap: { orgId: south.orgId },
+      });
+      expect(at.sentTo(SELECT)).toEqual([{ orgId: south.orgId }]);
+      expect(at.history.location.href).toBe("/notes/list?a=1#end");
+    });
+
+    it("says so after they sign in, when they do not belong to it", async () => {
+      const other = { ...south, orgId: user.id, name: "East Desk" };
+      // With one organization, which is opened for them, and with several.
+      for (const theirs of [[north], [north, other]]) {
+        const at = await openLink(
+          signingIn(theirs, [[200, bootstrap]]),
+          linkTo(south.orgId),
+        );
+        const shown = await at.show(await signIn(at.api, credentials));
+        expect(shown.opened.state).toEqual({ status: "link-not-member", user });
+        expect(at.sentTo(SELECT)).not.toContainEqual({ orgId: south.orgId });
+      }
+    });
+  });
+
+  it("without one, as in an older email, opens as before", async () => {
+    for (const path of ["/notes/list?a=1#end", "/notes/list?org="]) {
+      const at = await openLink(inNorth, path);
+      expect(at.opened.state).toMatchObject({
+        status: "ready",
+        bootstrap: { orgId: north.orgId },
+      });
+      expect(at.history.location.href).toBe(path);
+      expect(at.sentTo(GET_ORGANIZATIONS)).toHaveLength(0);
+    }
+    // With several to choose from, the choice is still theirs.
+    const several = await openLink(
+      { ...inNorth, [GET_BOOTSTRAP]: notSelected },
+      "/notes/list",
+    );
+    expect(several.opened.state).toMatchObject({ status: "organizations" });
+  });
+});
+
 describe("the modules page", () => {
   it("is not for an owner or admin who is not the primary owner", async () => {
     const other: SessionState = {

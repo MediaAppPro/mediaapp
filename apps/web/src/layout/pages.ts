@@ -93,6 +93,8 @@ export const LAYOUT_PAGES = [
   "invitation",
   "invitation-reopen",
   "organizations",
+  "link-switch",
+  "link-not-member",
   "load-failed",
 ] as const;
 

@@ -49,6 +49,18 @@ export type SessionState =
     }
   | { status: "ready"; user: SessionUser; bootstrap: Bootstrap }
   /**
+   * At a link that is for another organization of theirs than the one they
+   * work in (`current`, its name): they are asked before anything switches.
+   */
+  | {
+      status: "link-switch";
+      user: SessionUser;
+      organization: Organization;
+      current: string;
+    }
+  /** At a link that is for an organization they do not belong to. */
+  | { status: "link-not-member"; user: SessionUser }
+  /**
    * At an invitation link. `invitation` is null when the link is unknown,
    * expired, used or replaced; `user` is who is signed in, if anyone.
    */
@@ -255,6 +267,33 @@ export async function loadSession(api: Api): Promise<SessionState> {
     return openChosen(api, user, only.orgId);
   }
   return { status: "organizations", user, organizations };
+}
+
+/**
+ * Where someone signed in stands at a link that names an organization
+ * (#206). With none selected, as after signing in, nothing is switched: the
+ * link's is selected and opened. With another selected they are asked. One
+ * that is not among theirs is not told apart from one that does not exist.
+ */
+export async function atLinkedOrganization(
+  api: Api,
+  state: SessionState,
+  orgId: string,
+): Promise<SessionState> {
+  if (state.status !== "ready" && state.status !== "organizations") {
+    return state;
+  }
+  const { user } = state;
+  if (state.status === "ready" && state.bootstrap.orgId === orgId) return state;
+  const organizations =
+    state.status === "organizations"
+      ? state.organizations
+      : await api(accountRoutes.listOrganizations);
+  const organization = organizations.find((one) => one.orgId === orgId);
+  if (!organization) return { status: "link-not-member", user };
+  if (state.status === "organizations") return openChosen(api, user, orgId);
+  const current = state.bootstrap.orgName;
+  return { status: "link-switch", user, organization, current };
 }
 
 /**
